@@ -6,7 +6,7 @@ import { applyTheme } from './theme.js';
 import { createStatus } from './status.js';
 
 applyTheme('brightflow');
-const status = createStatus({ onBoard: (board) => canvas.show(board) });
+const status = createStatus({ onBoard: (board) => canvas.show(board), onResize: () => canvas.redraw() });
 const canvas = createCanvas({
   root: document.querySelector('#canvas'),
   renderCard,
