@@ -569,6 +569,27 @@
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": null
+    },
+    {
+      "number": 122,
+      "title": "Port the engine client",
+      "url": "https://github.com/acme/engine/pull/122",
+      "bodyText": "Moves the engine client to the new endpoint.",
+      "isDraft": false,
+      "createdAt": "2026-12-18T09:00:00Z",
+      "updatedAt": "2026-12-18T11:00:00Z",
+      "additions": 9,
+      "deletions": 4,
+      "baseRefName": "feat/old-api",
+      "headRefName": "port-engine-client",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "engine", "nameWithOwner": "acme/engine", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
     }
   ],
   "branches": [
@@ -603,6 +624,17 @@
         "committedDate": "2026-12-15T08:00:00Z"
       },
       "ci": "PENDING",
+      "mergedPr": null
+    },
+    {
+      "repository": { "name": "engine", "nameWithOwner": "acme/engine", "defaultBranchRef": { "name": "main" } },
+      "name": "feat/old-api",
+      "headCommit": {
+        "message": "Stub the engine client",
+        "author": { "name": "Me", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+        "committedDate": "2026-12-17T09:00:00Z"
+      },
+      "ci": null,
       "mergedPr": null
     }
   ]

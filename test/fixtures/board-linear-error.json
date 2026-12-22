@@ -1,0 +1,665 @@
+{
+  "builtAt": "2026-12-22T10:00:00Z",
+  "sources": {
+    "github": {
+      "fetchedAt": "2026-12-22T09:55:00Z",
+      "error": null
+    },
+    "linear": {
+      "fetchedAt": null,
+      "error": "Linear did not answer: request timed out after 30 seconds"
+    }
+  },
+  "groups": [
+    {
+      "id": "my-prs",
+      "title": "My CBH PRs"
+    },
+    {
+      "id": "could-review",
+      "title": "Things I could Review"
+    },
+    {
+      "id": "my-tasks",
+      "title": "My tasks"
+    },
+    {
+      "id": "open-todos",
+      "title": "Open todos"
+    },
+    {
+      "id": "in-review",
+      "title": "In review"
+    },
+    {
+      "id": "linked",
+      "title": "Linked"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pr:acme/engine#104",
+      "kind": "pr",
+      "title": "Bump the CLI parser",
+      "url": "https://github.com/acme/engine/pull/104",
+      "group": "my-prs",
+      "subgroup": "acme/engine",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 104,
+      "repo": "acme/engine",
+      "author": "me-user",
+      "mine": true,
+      "description": "Bumps the parser to 2.1.",
+      "labels": [],
+      "comments": 0,
+      "additions": 4,
+      "deletions": 4,
+      "updatedAt": "2026-12-17T12:00:00Z",
+      "ci": null,
+      "approved": true,
+      "turn": "ready",
+      "reviews": [
+        {
+          "login": "kim",
+          "avatarUrl": "https://avatars.example.com/u/kim",
+          "verdict": "approved",
+          "isBot": false
+        }
+      ]
+    },
+    {
+      "id": "pr:acme/engine#122",
+      "kind": "pr",
+      "title": "Port the engine client",
+      "url": "https://github.com/acme/engine/pull/122",
+      "group": "my-prs",
+      "subgroup": "acme/engine",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 122,
+      "repo": "acme/engine",
+      "author": "me-user",
+      "mine": true,
+      "description": "Moves the engine client to the new endpoint.",
+      "labels": [],
+      "comments": 0,
+      "additions": 9,
+      "deletions": 4,
+      "updatedAt": "2026-12-18T11:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#101",
+      "kind": "pr",
+      "title": "Retry failed uploads",
+      "url": "https://github.com/acme/rocket/pull/101",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 101,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Uploads that fail get retried with backoff.",
+      "labels": [
+        {
+          "name": "backend",
+          "color": "1d76db"
+        }
+      ],
+      "comments": 2,
+      "additions": 84,
+      "deletions": 12,
+      "updatedAt": "2026-12-21T16:00:00Z",
+      "ci": "SUCCESS",
+      "approved": true,
+      "turn": "ready",
+      "reviews": [
+        {
+          "login": "alex",
+          "avatarUrl": "https://avatars.example.com/u/alex",
+          "verdict": "approved",
+          "isBot": false
+        }
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#102",
+      "kind": "pr",
+      "title": "Show import progress",
+      "url": "https://github.com/acme/rocket/pull/102",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 102,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "A progress bar for big imports.",
+      "labels": [
+        {
+          "name": "ui",
+          "color": "c5def5"
+        }
+      ],
+      "comments": 0,
+      "additions": 120,
+      "deletions": 30,
+      "updatedAt": "2026-12-20T10:00:00Z",
+      "ci": "PENDING",
+      "approved": true,
+      "turn": "ci-pending",
+      "reviews": [
+        {
+          "login": "sam",
+          "avatarUrl": "https://avatars.example.com/u/sam",
+          "verdict": "approved",
+          "isBot": false
+        }
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#103",
+      "kind": "pr",
+      "title": "Import progress tests",
+      "url": "https://github.com/acme/rocket/pull/103",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 103,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Tests for the progress bar.",
+      "labels": [],
+      "comments": 1,
+      "additions": 60,
+      "deletions": 2,
+      "updatedAt": "2026-12-20T09:30:00Z",
+      "ci": "FAILURE",
+      "approved": true,
+      "turn": "ci-failing",
+      "reviews": [
+        {
+          "login": "alex",
+          "avatarUrl": "https://avatars.example.com/u/alex",
+          "verdict": "approved",
+          "isBot": false
+        }
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#105",
+      "kind": "pr",
+      "title": "Card layout rework",
+      "url": "https://github.com/acme/rocket/pull/105",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 105,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Work in progress.",
+      "labels": [],
+      "comments": 0,
+      "additions": 200,
+      "deletions": 40,
+      "updatedAt": "2026-12-21T09:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "draft",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#106",
+      "kind": "pr",
+      "title": "Load the config file",
+      "url": "https://github.com/acme/rocket/pull/106",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 106,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Reads the config from the home folder.",
+      "labels": [
+        {
+          "name": "backend",
+          "color": "1d76db"
+        }
+      ],
+      "comments": 3,
+      "additions": 95,
+      "deletions": 10,
+      "updatedAt": "2026-12-19T09:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#107",
+      "kind": "pr",
+      "title": "Fix the flaky sync test",
+      "url": "https://github.com/acme/rocket/pull/107",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 107,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "The sync test waits on a timer that is too short.",
+      "labels": [],
+      "comments": 4,
+      "additions": 10,
+      "deletions": 6,
+      "updatedAt": "2026-12-14T15:00:00Z",
+      "ci": "PENDING",
+      "approved": false,
+      "turn": "author",
+      "reviews": [
+        {
+          "login": "sam",
+          "avatarUrl": "https://avatars.example.com/u/sam",
+          "verdict": "changes",
+          "isBot": false
+        }
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#108",
+      "kind": "pr",
+      "title": "Tidy the board layout",
+      "url": "https://github.com/acme/rocket/pull/108",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 108,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Spacing and alignment only.",
+      "labels": [],
+      "comments": 6,
+      "additions": 30,
+      "deletions": 25,
+      "updatedAt": "2026-12-15T10:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "author",
+      "reviews": [
+        {
+          "login": "alex",
+          "avatarUrl": "https://avatars.example.com/u/alex",
+          "verdict": "changes",
+          "isBot": false
+        },
+        {
+          "login": "review-bot[bot]",
+          "avatarUrl": "https://avatars.example.com/u/review-bot",
+          "verdict": "commented",
+          "isBot": true
+        },
+        {
+          "login": "sam",
+          "avatarUrl": "https://avatars.example.com/u/sam",
+          "verdict": "commented",
+          "isBot": false
+        }
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#109",
+      "kind": "pr",
+      "title": "Batch the retries",
+      "url": "https://github.com/acme/rocket/pull/109",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 109,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Groups retries into one request.",
+      "labels": [],
+      "comments": 2,
+      "additions": 40,
+      "deletions": 5,
+      "updatedAt": "2026-12-19T14:00:00Z",
+      "ci": "PENDING",
+      "approved": true,
+      "turn": "ci-pending",
+      "reviews": [
+        {
+          "login": "kim",
+          "avatarUrl": "https://avatars.example.com/u/kim",
+          "verdict": "approved",
+          "isBot": false
+        }
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#110",
+      "kind": "pr",
+      "title": "Pin the docs theme",
+      "url": "https://github.com/acme/rocket/pull/110",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 110,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Keeps the docs in the light theme.",
+      "labels": [
+        {
+          "name": "docs",
+          "color": "0e8a16"
+        }
+      ],
+      "comments": 1,
+      "additions": 14,
+      "deletions": 3,
+      "updatedAt": "2026-12-16T12:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": [
+        {
+          "login": "sam",
+          "avatarUrl": "https://avatars.example.com/u/sam",
+          "verdict": "changes",
+          "isBot": false
+        }
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#120",
+      "kind": "pr",
+      "title": "Split the config loader",
+      "url": "https://github.com/acme/rocket/pull/120",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 120,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Loads each section on its own.",
+      "labels": [],
+      "comments": 0,
+      "additions": 70,
+      "deletions": 20,
+      "updatedAt": "2026-12-20T09:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#122",
+      "kind": "pr",
+      "title": "Port the old API client",
+      "url": "https://github.com/acme/rocket/pull/122",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 122,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Moves the client to the new endpoint.",
+      "labels": [],
+      "comments": 0,
+      "additions": 50,
+      "deletions": 50,
+      "updatedAt": "2026-12-18T11:00:00Z",
+      "ci": null,
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#124",
+      "kind": "pr",
+      "title": "Use the new theme tokens",
+      "url": "https://github.com/acme/rocket/pull/124",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 124,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Switches the board to CSS tokens.",
+      "labels": [],
+      "comments": 0,
+      "additions": 12,
+      "deletions": 2,
+      "updatedAt": "2026-12-21T09:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#140",
+      "kind": "pr",
+      "title": "Add CSV export",
+      "url": "https://github.com/acme/rocket/pull/140",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 140,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Exports the board as CSV.",
+      "labels": [],
+      "comments": 1,
+      "additions": 80,
+      "deletions": 0,
+      "updatedAt": "2026-12-19T12:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#141",
+      "kind": "pr",
+      "title": "Export data model",
+      "url": "https://github.com/acme/rocket/pull/141",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 141,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "The data model behind the CSV export.",
+      "labels": [],
+      "comments": 0,
+      "additions": 25,
+      "deletions": 3,
+      "updatedAt": "2026-12-19T12:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#150",
+      "kind": "pr",
+      "title": "Retire the flag, part 1",
+      "url": "https://github.com/acme/rocket/pull/150",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 150,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Removes reads of the old flag.",
+      "labels": [],
+      "comments": 0,
+      "additions": 10,
+      "deletions": 10,
+      "updatedAt": "2026-12-21T09:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#151",
+      "kind": "pr",
+      "title": "Retire the flag, part 2",
+      "url": "https://github.com/acme/rocket/pull/151",
+      "group": "my-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 151,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Removes the flag itself.",
+      "labels": [],
+      "comments": 0,
+      "additions": 4,
+      "deletions": 12,
+      "updatedAt": "2026-12-21T10:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "branch:acme/engine:feat/old-api",
+      "kind": "branch",
+      "title": "feat/old-api",
+      "url": "https://github.com/acme/engine/compare/main...feat/old-api",
+      "group": "linked",
+      "subgroup": null,
+      "extra": true,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "repo": "acme/engine",
+      "ci": null,
+      "author": "me-user",
+      "alreadyMerged": false
+    },
+    {
+      "id": "branch:acme/rocket:feat/done-thing",
+      "kind": "branch",
+      "title": "feat/done-thing",
+      "url": "https://github.com/acme/rocket/pull/119",
+      "group": "linked",
+      "subgroup": null,
+      "extra": true,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "repo": "acme/rocket",
+      "ci": "SUCCESS",
+      "author": "me-user",
+      "alreadyMerged": true
+    },
+    {
+      "id": "branch:acme/rocket:feat/old-api",
+      "kind": "branch",
+      "title": "feat/old-api",
+      "url": "https://github.com/acme/rocket/compare/main...feat/old-api",
+      "group": "linked",
+      "subgroup": null,
+      "extra": true,
+      "avatarUrl": "https://avatars.example.com/u/alex",
+      "repo": "acme/rocket",
+      "ci": null,
+      "author": "alex",
+      "alreadyMerged": false
+    },
+    {
+      "id": "pr:acme/rocket#121",
+      "kind": "pr",
+      "title": "Config loader: sections",
+      "url": "https://github.com/acme/rocket/pull/121",
+      "group": "linked",
+      "subgroup": null,
+      "extra": true,
+      "avatarUrl": "https://avatars.example.com/u/alex",
+      "number": 121,
+      "repo": "acme/rocket",
+      "author": "alex",
+      "mine": false,
+      "description": "Parses the config into sections.",
+      "labels": [],
+      "comments": 3,
+      "additions": 150,
+      "deletions": 30,
+      "updatedAt": "2026-12-19T09:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    }
+  ],
+  "links": [
+    {
+      "id": "stack:pr:acme/engine#122->branch:acme/engine:feat/old-api",
+      "source": "pr:acme/engine#122",
+      "target": "branch:acme/engine:feat/old-api",
+      "kind": "stack"
+    },
+    {
+      "id": "stack:pr:acme/rocket#120->pr:acme/rocket#121",
+      "source": "pr:acme/rocket#120",
+      "target": "pr:acme/rocket#121",
+      "kind": "stack"
+    },
+    {
+      "id": "stack:pr:acme/rocket#122->branch:acme/rocket:feat/old-api",
+      "source": "pr:acme/rocket#122",
+      "target": "branch:acme/rocket:feat/old-api",
+      "kind": "stack"
+    },
+    {
+      "id": "stack:pr:acme/rocket#124->branch:acme/rocket:feat/done-thing",
+      "source": "pr:acme/rocket#124",
+      "target": "branch:acme/rocket:feat/done-thing",
+      "kind": "stack"
+    },
+    {
+      "id": "stack:pr:acme/rocket#140->pr:acme/rocket#141",
+      "source": "pr:acme/rocket#140",
+      "target": "pr:acme/rocket#141",
+      "kind": "stack"
+    },
+    {
+      "id": "stack:pr:acme/rocket#151->pr:acme/rocket#150",
+      "source": "pr:acme/rocket#151",
+      "target": "pr:acme/rocket#150",
+      "kind": "stack"
+    }
+  ]
+}

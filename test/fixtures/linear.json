@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-22T09:56:00Z",
+  "fetchedAt": "2026-12-22T09:56:00.000Z",
   "source": "fixture: invented tickets for tests",
   "data": {
     "viewer": {
@@ -406,7 +406,7 @@
           "inverseRelations": { "nodes": [] },
           "attachments": {
             "nodes": [
-              { "sourceType": "github", "title": "acme/rocket#90", "url": "https://github.com/acme/rocket/pull/90" }
+              { "sourceType": "github", "title": "acme/rocket#119", "url": "https://github.com/acme/rocket/pull/119" }
             ]
           }
         }

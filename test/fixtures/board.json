@@ -2,7 +2,7 @@
   "builtAt": "2026-12-22T10:00:00Z",
   "sources": {
     "github": { "fetchedAt": "2026-12-22T09:55:00Z", "error": null },
-    "linear": { "fetchedAt": "2026-12-22T09:56:00Z", "error": null }
+    "linear": { "fetchedAt": "2026-12-22T09:56:00.000Z", "error": null }
   },
   "groups": [
     { "id": "my-prs", "title": "My CBH PRs" },
@@ -38,6 +38,30 @@
       "reviews": [
         { "login": "kim", "avatarUrl": "https://avatars.example.com/u/kim", "verdict": "approved", "isBot": false }
       ]
+    },
+    {
+      "id": "pr:acme/engine#122",
+      "kind": "pr",
+      "title": "Port the engine client",
+      "url": "https://github.com/acme/engine/pull/122",
+      "group": "my-prs",
+      "subgroup": "acme/engine",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 122,
+      "repo": "acme/engine",
+      "author": "me-user",
+      "mine": true,
+      "description": "Moves the engine client to the new endpoint.",
+      "labels": [],
+      "comments": 0,
+      "additions": 9,
+      "deletions": 4,
+      "updatedAt": "2026-12-18T11:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
     },
     {
       "id": "pr:acme/rocket#101",
@@ -646,6 +670,20 @@
       "description": "Dates are off by a day in some zones."
     },
     {
+      "id": "branch:acme/engine:feat/old-api",
+      "kind": "branch",
+      "title": "feat/old-api",
+      "url": "https://github.com/acme/engine/compare/main...feat/old-api",
+      "group": "linked",
+      "subgroup": null,
+      "extra": true,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "repo": "acme/engine",
+      "ci": null,
+      "author": "me-user",
+      "alreadyMerged": false
+    },
+    {
       "id": "branch:acme/rocket:feat/done-thing",
       "kind": "branch",
       "title": "feat/done-thing",
@@ -748,6 +786,12 @@
       "target": "ticket:ROCK-131",
       "kind": "blocked-by",
       "resolved": true
+    },
+    {
+      "id": "stack:pr:acme/engine#122->branch:acme/engine:feat/old-api",
+      "source": "pr:acme/engine#122",
+      "target": "branch:acme/engine:feat/old-api",
+      "kind": "stack"
     },
     {
       "id": "stack:pr:acme/rocket#120->pr:acme/rocket#121",
