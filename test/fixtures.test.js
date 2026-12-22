@@ -16,11 +16,12 @@ const TURNS = ['ready', 'ci-pending', 'ci-failing', 'reviewer', 'author', 'draft
 const CI_VALUES = ['SUCCESS', 'FAILURE', 'PENDING', null];
 const NODE_KINDS = ['pr', 'ticket', 'branch'];
 const LINK_KINDS = ['ticket-pr', 'blocked-by', 'stack'];
+const FINISHED = ['completed', 'canceled', 'duplicate'];
 // The backlog blocker case, as literals, checked on the normal and the stale board.
 const BACKLOG_BLOCKER_NODE = {
   id: 'ticket:ROCK-150', kind: 'ticket', title: 'Backfill the old exports', url: 'https://linear.app/acme/issue/ROCK-150',
-  group: 'linked', subgroup: null, extra: true, avatarUrl: null, identifier: 'ROCK-150', status: 'Backlog',
-  statusType: 'backlog', assignee: null, mine: false, priority: null, labels: [], description: null,
+  group: null, subgroup: null, extra: true, avatarUrl: null, identifier: 'ROCK-150', status: 'Backlog',
+  statusType: 'backlog', mine: false, priority: null, labels: [], description: null,
 };
 const BACKLOG_BLOCKER_LINK = {
   id: 'blocked-by:ticket:ROCK-103->ticket:ROCK-150', source: 'ticket:ROCK-103', target: 'ticket:ROCK-150',
@@ -114,9 +115,14 @@ for (const [name, b] of Object.entries(boards)) {
     }
   });
 
-  test(`${name}: every node's group exists`, () => {
+  test(`${name}: every node's group exists, and only extra nodes have no group`, () => {
     const groups = new Set(b.groups.map((g) => g.id));
-    for (const n of b.nodes) assert.ok(groups.has(n.group), `node ${n.id} has an unknown group`);
+    assert.ok(!groups.has('linked'), 'the linked group is gone');
+    for (const n of b.nodes) {
+      assert.equal(n.group === null, n.extra, `node ${n.id} has group ${n.group} and extra ${n.extra}`);
+      if (n.extra) assert.equal(n.subgroup, null, `extra node ${n.id} has a subgroup`);
+      else assert.ok(groups.has(n.group), `node ${n.id} has an unknown group`);
+    }
   });
 
   test(`${name}: every kind, turn, CI, verdict, status type and link kind is allowed`, () => {
@@ -131,6 +137,26 @@ for (const [name, b] of Object.entries(boards)) {
       if (n.kind === 'ticket') assert.ok(typeof n.statusType === 'string' && n.statusType.length > 0, `ticket ${n.id} has no statusType`);
     }
     for (const link of b.links) assert.ok(LINK_KINDS.includes(link.kind), `link ${link.id} has kind ${link.kind}`);
+  });
+}
+
+for (const [name, b] of Object.entries(boards)) {
+  test(`${name}: extra nodes come last, sorted by id`, () => {
+    const first = b.nodes.findIndex((n) => n.extra);
+    assert.ok(first >= 0, 'no extra nodes');
+    assert.ok(b.nodes.slice(first).every((n) => n.extra), 'a grouped node comes after an extra node');
+    const extraIds = b.nodes.slice(first).map((n) => n.id);
+    assert.deepEqual(extraIds, [...extraIds].sort());
+  });
+
+  test(`${name}: a finished ticket is shown only if it is the viewer's, and a blocked-by link is resolved only when its blocker is finished`, () => {
+    for (const n of b.nodes) {
+      if (n.kind === 'ticket' && FINISHED.includes(n.statusType)) assert.equal(n.mine, true, `finished ticket ${n.id} is not the viewer's`);
+    }
+    for (const link of b.links.filter((l) => l.kind === 'blocked-by')) {
+      const target = b.nodes.find((n) => n.id === link.target);
+      assert.equal(link.resolved, FINISHED.includes(target.statusType), `link ${link.id} has the wrong resolved`);
+    }
   });
 }
 
@@ -297,10 +323,11 @@ test("a stack known from both sources: #140 is in stack 11's ordered entries and
   assert.equal(board.links.filter((l) => l.id === 'stack:pr:acme/rocket#140->pr:acme/rocket#141').length, 1);
 });
 
-test("somebody else's PR pulled in by a stack: #121 by alex is linked and extra", () => {
+test("somebody else's PR pulled in by a stack: #121 by alex is shown with no group, and extra", () => {
   assert.equal(pr(121).author.login, 'alex');
   const n = node('pr:acme/rocket#121');
-  assert.equal(n.group, 'linked');
+  assert.equal(n.group, null);
+  assert.equal(n.subgroup, null);
   assert.equal(n.extra, true);
   assert.equal(n.mine, false);
 });
@@ -385,34 +412,47 @@ test('an In Review ticket without a PR: ROCK-121 is shown in in-review with no l
   assert.deepEqual(linkTargets('ticket:ROCK-121', 'ticket-pr'), []);
 });
 
-test('an unfinished blocker: ROCK-101 is blocked by unfinished ROCK-130', () => {
+test('an unfinished blocker: ROCK-101 is blocked by unfinished ROCK-130, shown with no group and extra', () => {
   const rel = issue('ROCK-101').inverseRelations.nodes.find((r) => r.type === 'blocks');
   assert.equal(rel.issue.identifier, 'ROCK-130');
   assert.equal(issue('ROCK-130').state.type, 'started');
   assert.deepEqual(board.links.filter((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-101')
-    .map((l) => [l.target, l.resolved]), [['ticket:ROCK-130', false]]);
-  assert.equal(node('ticket:ROCK-130').group, 'linked');
+    .map((l) => [l.target, l.resolved]), [['ticket:ROCK-130', false], ['ticket:ROCK-133', true]]);
+  assert.equal(node('ticket:ROCK-130').group, null);
+  assert.equal(node('ticket:ROCK-130').extra, true);
 });
 
-test('a backlog blocker: ROCK-103 is blocked by backlog ROCK-150, unresolved, and ROCK-150 is shown in linked', () => {
+test('a backlog blocker: ROCK-103 is blocked by backlog ROCK-150, unresolved, and ROCK-150 is shown with no group', () => {
   const rel = issue('ROCK-103').inverseRelations.nodes.find((r) => r.type === 'blocks');
   assert.equal(rel.issue.identifier, 'ROCK-150');
   assert.equal(rel.issue.state.type, 'backlog');
   assert.equal(issue('ROCK-103').state.type, 'unstarted');
   assert.deepEqual(board.links.filter((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-103')
     .map((l) => [l.target, l.resolved]), [['ticket:ROCK-150', false]]);
-  assert.equal(node('ticket:ROCK-150').group, 'linked');
+  assert.equal(node('ticket:ROCK-150').group, null);
   assert.equal(node('ticket:ROCK-150').statusType, 'backlog');
   assert.deepEqual(node('ticket:ROCK-150'), BACKLOG_BLOCKER_NODE);
   assert.deepEqual(board.links.find((l) => l.id === BACKLOG_BLOCKER_LINK.id), BACKLOG_BLOCKER_LINK);
 });
 
-test('a finished blocker: ROCK-110 is blocked by finished ROCK-131', () => {
+test("a finished blocker of someone else's is not shown: ROCK-131 blocks ROCK-110, and gives no node and no link", () => {
   const rel = issue('ROCK-110').inverseRelations.nodes.find((r) => r.type === 'blocks');
   assert.equal(rel.issue.identifier, 'ROCK-131');
   assert.equal(issue('ROCK-131').state.type, 'completed');
-  assert.deepEqual(board.links.filter((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-110')
-    .map((l) => [l.target, l.resolved]), [['ticket:ROCK-131', true]]);
+  assert.notEqual(issue('ROCK-131').assignee.id, linear.data.viewer.id);
+  assert.equal(hasNode(board, 'ticket:ROCK-131'), false);
+  assert.deepEqual(linkTargets('ticket:ROCK-110', 'blocked-by'), []);
+});
+
+test("the viewer's own finished blocker stays: ROCK-133 blocks ROCK-101, is in my-tasks, and its link is resolved", () => {
+  const rel = issue('ROCK-101').inverseRelations.nodes.find((r) => r.issue.identifier === 'ROCK-133');
+  assert.equal(rel.type, 'blocks');
+  assert.equal(issue('ROCK-133').state.type, 'completed');
+  assert.equal(issue('ROCK-133').assignee.id, linear.data.viewer.id);
+  assert.equal(node('ticket:ROCK-133').group, 'my-tasks');
+  assert.deepEqual(board.links.find((l) => l.id === 'blocked-by:ticket:ROCK-101->ticket:ROCK-133'), {
+    id: 'blocked-by:ticket:ROCK-101->ticket:ROCK-133', source: 'ticket:ROCK-101', target: 'ticket:ROCK-133', kind: 'blocked-by', resolved: true,
+  });
 });
 
 test('a blocker of a finished ticket is not shown: ROCK-132 blocks finished ROCK-133, and only ROCK-133 is shown', () => {
@@ -472,7 +512,7 @@ test('no Linear snapshot: the board drops every ticket and #301, keeps the other
 
 test('a stale Linear snapshot: the board keeps the old nodes and records the error with the old fetch time', () => {
   assert.equal(issue('ROCK-130').identifier, 'ROCK-130');
-  assert.equal(boardStale.nodes.length, 36);
+  assert.equal(boardStale.nodes.length, 35);
   assert.equal(hasNode(boardStale, 'ticket:ROCK-130'), true);
   assert.deepEqual(boardStale.nodes.find((n) => n.id === BACKLOG_BLOCKER_NODE.id), BACKLOG_BLOCKER_NODE);
   assert.deepEqual(boardStale.links.find((l) => l.id === BACKLOG_BLOCKER_LINK.id), BACKLOG_BLOCKER_LINK);

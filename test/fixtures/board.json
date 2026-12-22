@@ -9,8 +9,7 @@
     { "id": "could-review", "title": "Things I could Review" },
     { "id": "my-tasks", "title": "My tasks" },
     { "id": "open-todos", "title": "Open todos" },
-    { "id": "in-review", "title": "In review" },
-    { "id": "linked", "title": "Linked" }
+    { "id": "in-review", "title": "In review" }
   ],
   "nodes": [
     {
@@ -674,7 +673,7 @@
       "kind": "branch",
       "title": "feat/old-api",
       "url": "https://github.com/acme/engine/compare/main...feat/old-api",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -688,7 +687,7 @@
       "kind": "branch",
       "title": "feat/done-thing",
       "url": "https://github.com/acme/rocket/pull/119",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -702,7 +701,7 @@
       "kind": "branch",
       "title": "feat/old-api",
       "url": "https://github.com/acme/rocket/compare/main...feat/old-api",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": "https://avatars.example.com/u/alex",
@@ -716,7 +715,7 @@
       "kind": "pr",
       "title": "Config loader: sections",
       "url": "https://github.com/acme/rocket/pull/121",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": "https://avatars.example.com/u/alex",
@@ -740,7 +739,7 @@
       "kind": "ticket",
       "title": "Migrate the schema",
       "url": "https://linear.app/acme/issue/ROCK-130",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": "https://avatars.example.com/u/alex",
@@ -754,36 +753,17 @@
       "description": "Move the tables to the new schema."
     },
     {
-      "id": "ticket:ROCK-131",
-      "kind": "ticket",
-      "title": "Pick a logo",
-      "url": "https://linear.app/acme/issue/ROCK-131",
-      "group": "linked",
-      "subgroup": null,
-      "extra": true,
-      "avatarUrl": null,
-      "identifier": "ROCK-131",
-      "status": "Done",
-      "statusType": "completed",
-      "assignee": "Kim",
-      "mine": false,
-      "priority": "Low",
-      "labels": [],
-      "description": "Choose the logo for the board."
-    },
-    {
       "id": "ticket:ROCK-150",
       "kind": "ticket",
       "title": "Backfill the old exports",
       "url": "https://linear.app/acme/issue/ROCK-150",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": null,
       "identifier": "ROCK-150",
       "status": "Backlog",
       "statusType": "backlog",
-      "assignee": null,
       "mine": false,
       "priority": null,
       "labels": [],
@@ -799,18 +779,18 @@
       "resolved": false
     },
     {
+      "id": "blocked-by:ticket:ROCK-101->ticket:ROCK-133",
+      "source": "ticket:ROCK-101",
+      "target": "ticket:ROCK-133",
+      "kind": "blocked-by",
+      "resolved": true
+    },
+    {
       "id": "blocked-by:ticket:ROCK-103->ticket:ROCK-150",
       "source": "ticket:ROCK-103",
       "target": "ticket:ROCK-150",
       "kind": "blocked-by",
       "resolved": false
-    },
-    {
-      "id": "blocked-by:ticket:ROCK-110->ticket:ROCK-131",
-      "source": "ticket:ROCK-110",
-      "target": "ticket:ROCK-131",
-      "kind": "blocked-by",
-      "resolved": true
     },
     {
       "id": "stack:pr:acme/engine#122->branch:acme/engine:feat/old-api",

@@ -7,9 +7,10 @@ const GROUPS = [
   { id: 'my-tasks', title: 'My tasks' },
   { id: 'open-todos', title: 'Open todos' },
   { id: 'in-review', title: 'In review' },
-  { id: 'linked', title: 'Linked' },
 ];
 const GROUP_ORDER = new Map(GROUPS.map((g, i) => [g.id, i]));
+// Extra nodes (group null) come after every group.
+const groupRank = (n) => (n.group === null ? GROUPS.length : GROUP_ORDER.get(n.group));
 const FINISHED = new Set(['completed', 'canceled', 'duplicate']);
 
 const prIdOf = (pr) => `pr:${pr.repository.nameWithOwner}#${pr.number}`;
@@ -23,9 +24,10 @@ const encodeRef = (name) => name.split('/').map(encodeURIComponent).join('/');
 
 const isMine = (issue, viewerId) => !!issue.assignee && issue.assignee.id === viewerId;
 
-// Groups 3 to 5. Returns null for a ticket that is not shown on its own.
+// Groups 3 to 5. Returns null for a ticket that is not shown on its own, and for a finished ticket that is not the viewer's.
 function ticketGroup(issue, viewerId) {
   if (isMine(issue, viewerId)) return 'my-tasks';
+  if (FINISHED.has(issue.state.type)) return null;
   if (issue.state.type === 'unstarted' && !issue.assignee) return 'open-todos';
   if (issue.state.name === 'In Review') return 'in-review';
   return null;
@@ -59,14 +61,13 @@ function outOfCycleNode(issue) {
     kind: 'ticket',
     title: issue.title,
     url: issue.url,
-    group: 'linked',
+    group: null,
     subgroup: null,
     extra: true,
     avatarUrl: null,
     identifier: issue.identifier,
     status: issue.state.name,
     statusType: issue.state.type,
-    assignee: null,
     mine: false,
     priority: null,
     labels: [],
@@ -111,7 +112,7 @@ function branchNode(branch) {
     kind: 'branch',
     title: branch.name,
     url: merged ? merged.url : `https://github.com/${repo}/compare/${encodeRef(branch.repository.defaultBranchRef.name)}...${encodeRef(branch.name)}`,
-    group: 'linked',
+    group: null,
     subgroup: null,
     extra: true,
     avatarUrl: commit.author.avatarUrl,
@@ -169,12 +170,25 @@ export function buildBoard({ github, linear, errors, now }) {
   }
   for (const id of reached) {
     if (nodes.has(id)) continue;
-    if (prById.has(id)) nodes.set(id, prNode(prById.get(id), 'linked', true, viewerLogin));
+    if (prById.has(id)) nodes.set(id, prNode(prById.get(id), null, true, viewerLogin));
     else if (branchById.has(id)) nodes.set(id, branchNode(branchById.get(id)));
   }
   for (const stackLink of stackLinks) {
     if (nodes.has(stackLink.source) && nodes.has(stackLink.target)) links.set(stackLink.id, stackLink);
   }
+
+  // One record per blocker, used for its card, whether it is shown, and resolved: the cycle's ticket, else the
+  // first relation that says finished (from any cycle ticket, hidden ones too), else the first relation found.
+  const relationOf = new Map();
+  for (const issue of cycle) {
+    for (const rel of issue.inverseRelations.nodes) {
+      if (rel.type !== 'blocks') continue;
+      const target = ticketId(rel.issue.identifier);
+      const kept = relationOf.get(target);
+      if (!kept || (!FINISHED.has(kept.state.type) && FINISHED.has(rel.issue.state.type))) relationOf.set(target, rel.issue);
+    }
+  }
+  const recordOf = (target) => cycleById.get(target) ?? relationOf.get(target);
 
   // Blockers of unfinished tickets from groups 3 to 5. Blockers are not followed further.
   const primary = cycle.filter((issue) => ticketGroup(issue, viewerId) && !FINISHED.has(issue.state.type));
@@ -182,14 +196,16 @@ export function buildBoard({ github, linear, errors, now }) {
     const source = ticketId(issue.identifier);
     for (const rel of issue.inverseRelations.nodes) {
       if (rel.type !== 'blocks') continue;
-      const blocker = rel.issue;
-      const target = ticketId(blocker.identifier);
+      const target = ticketId(rel.issue.identifier);
+      const blocker = recordOf(target);
+      const resolved = FINISHED.has(blocker.state.type);
       if (!nodes.has(target)) {
+        // A finished blocker is shown only as the viewer's ticket, and those are already in nodes.
+        if (resolved) continue;
         nodes.set(target, cycleById.has(target)
-          ? ticketNode(cycleById.get(target), 'linked', true, viewerId)
+          ? ticketNode(blocker, null, true, viewerId)
           : outOfCycleNode(blocker));
       }
-      const resolved = FINISHED.has(blocker.state.type);
       links.set(`blocked-by:${source}->${target}`, link('blocked-by', source, target, { resolved }));
     }
   }
@@ -211,7 +227,7 @@ export function buildBoard({ github, linear, errors, now }) {
       linear: { fetchedAt: linear ? linear.fetchedAt : null, error: errors.linear ?? null },
     },
     groups: GROUPS,
-    nodes: [...nodes.values()].sort((a, b) => GROUP_ORDER.get(a.group) - GROUP_ORDER.get(b.group) || byId(a, b)),
+    nodes: [...nodes.values()].sort((a, b) => groupRank(a) - groupRank(b) || byId(a, b)),
     links: [...links.values()].sort(byId),
   };
 }
