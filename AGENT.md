@@ -9,5 +9,10 @@
  - Pull request text should be concise and clear. Details about the plan, decisions, etc., if needed, should go within `<details>` blocks.
 
 # Shell commands
- - Never run a command that triggers "A quote after an opening brace in this command can't be checked before it runs". That means no `{ "..."; }` groups, and no inline awk, jq, JSON or JavaScript with a quote right after `{`.
- - Put scripts and long text in a file with the Write tool, then run a short plain command.
+ - Write short, simple commands that never need approval: one plain program per call. The person doesn't like being asked. Avoid:
+   - Long commands. Stay under 300 characters. Put scripts and long text in a file with the Write tool, then run the file.
+   - Braces next to quotes: `{ "..."; }` groups, `${...}` inside quotes, and inline awk, jq, JSON or JavaScript with a quote after `{`. They trigger "A quote after an opening brace in this command can't be checked before it runs".
+   - Subshells `( ... )` and more than one `cd`. Use absolute paths or `git -C`.
+   - Command substitution `$( ... )`, above all in an `rm`. Run the inner command first, then use its literal output.
+   - Chains with `&&`, `;` or `|`, where separate calls would do. Every part has to be allowed on its own.
+   - `find` with `-exec` or `-delete`, and redirects to a path with `~` or a wildcard.
