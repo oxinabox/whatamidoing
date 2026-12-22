@@ -7,7 +7,8 @@ const date = (v) => str(v) && !Number.isNaN(Date.parse(v));
 const int = (v) => Number.isInteger(v);
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const obj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const statusType = (v) => ['unstarted', 'started', 'completed', 'canceled'].includes(v);
+// Any non-empty string: Linear adds state types (such as backlog) that we must not refuse.
+const statusType = (v) => str(v) && v.length > 0;
 const nullable = (rule) => ({ nullable: rule });
 const list = (rule) => ({ list: rule });
 const optional = (rule) => ({ optional: rule });
