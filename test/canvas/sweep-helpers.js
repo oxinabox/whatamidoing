@@ -2,8 +2,9 @@
 // is drawn (read back from the canvas's own blob list), and a store in memory.
 /* global performance */
 import assert from 'node:assert/strict';
-import { blobsFor, crossingPairs, realOutlines } from '../../web/layout.js';
+import { blobsFor } from '../../web/layout.js';
 import { createCanvas } from '../../web/canvas.js';
+import { crossingPairs, realOutlines } from './outlines.js';
 import { cloudlessGroups, floatingInClouds, overlappingPairs } from './sweep-board.js';
 
 export const LAYOUT_MS = 4; // the canvas gives the layout this much of each frame

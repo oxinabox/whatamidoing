@@ -2,7 +2,9 @@
 // reload brings back. The checks read what is drawn (assertDrawn), not the rule that makes it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blobsFor, createLayout, GROUP_TETHER, NO_TETHER, placeNew, savedOf } from '../../web/layout.js';
+import { blobsFor, createLayout, GROUP_TETHER, NO_TETHER, placeNew, savedOf, separation, solidOf } from '../../web/layout.js';
+import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
+import { overlappingPairs, rectOfNode } from './sweep-board.js';
 import { assertDrawn, assertFloatingPlaced, assertSettled, settle } from './sweep-helpers.js';
 
 const W = 200, H = 110;
@@ -91,18 +93,23 @@ test('a subgroup dragged far from its group is away: its own cloud, one arm to t
   layout.setGraph(nodes, [], groups('P'));
   settle(layout);
   step('after a card is added to S');
+  const reload = () => {
+    const saved = savedOf(nodes);
+    const restored = nodes.map((n) => ({ ...n, x: saved[n.id][0], y: saved[n.id][1], tether: saved[n.id][3] }));
+    const again = createLayout({ reduced: true, away: layout.away() });
+    again.setGraph(restored, [], groups('P'));
+    assert.deepEqual(blobsFor(restored, groups('P'), new Set(again.away())), blobsFor(nodes, groups('P'), new Set(layout.away())),
+      'the drawn picture is the same after a reload');
+  };
+  assert.deepEqual(layout.away(), ['P/S'], 'S is away when the board is reloaded');
+  reload();
 
   nodes = nodes.filter((n) => !['p1', 'p2', 'p3'].includes(n.id));
   layout.setGraph(nodes, [], groups('P'));
   settle(layout);
   step('after the body\'s cards are removed');
   assert.deepEqual(layout.away(), [], 'with no body left, S is the body again');
-
-  const picture = blobsFor(nodes, groups('P'), new Set(layout.away()));
-  const saved = savedOf(nodes);
-  const reloaded = createLayout({ reduced: true, away: layout.away() });
-  reloaded.setGraph(nodes.map((n) => ({ ...n, x: saved[n.id][0], y: saved[n.id][1], tether: saved[n.id][3] })), [], groups('P'));
-  assert.deepEqual(blobsFor(nodes, groups('P'), new Set(reloaded.away())), picture, 'the drawn picture is the same after a reload');
+  reload();
 });
 
 test('a cancelled cloud drag puts every card back where it began, and changes no away subgroup', () => {
@@ -136,21 +143,188 @@ test('a held cloud is at the pointer after every move, before the layout has wor
   layout.releaseBlob();
 });
 
-test('a drop leaves the held cloud exactly where it was dropped, and the drop is saved only when the rest has settled', () => {
+test('a drop is final at once: saved once, at once, with the places the drawing then eases to', () => {
   const nodes = [card('a1', 'A', 0, 0), card('a2', 'A', 260, 0), card('b1', 'B', 500, 0), card('b2', 'B', 760, 0)];
-  let ends = 0;
-  const layout = createLayout({ reduced: true, onEnd: () => { ends += 1; } });
+  let ends = 0, saved = null;
+  const layout = createLayout({ onEnd: () => { ends += 1; saved = savedOf(nodes.map((n) => layout.placeOf(n))); } });
   layout.setGraph(nodes, [], groups('A', 'B'));
   layout.holdBlob('A');
   layout.moveBlob(330, 0);
-  settle(layout);
   layout.releaseBlob();
+  assert.equal(ends, 1, 'saved with the drop, not later');
   assert.equal(byId(nodes, 'a1').x, 330, 'the held cloud stays where it was dropped');
-  assert.equal(ends, 0, 'nothing is saved while the rest is still moving');
   settle(layout);
-  assert.equal(ends, 1, 'saved once, when the rest has come to rest');
-  assert.equal(byId(nodes, 'a1').x, 330, 'and the held cloud is still where it was dropped');
+  assert.equal(ends, 1);
+  assert.deepEqual(savedOf(nodes), saved, 'what was saved is where the drawing came to rest');
   assertSettled(nodes, groups('A', 'B'), layout.away(), 'after the drop');
+});
+
+// Cards of one repo that is a group: eight one-card subgroups in a grid, with other groups round them.
+function oneCardRepo() {
+  const at = [[0, 0], [360, 0], [720, 0], [0, 260], [360, 260], [720, 260], [0, 520], [360, 520]];
+  const inG = at.map(([x, y], i) => inSub(`g${i}`, 'G', `r${i}`, x, y));
+  const around = [card('b', 'B', 720 + 420, 260), card('c', 'C', 360, 520 + 500), card('d', 'D', -500, 0), card('e', 'E', 0, -500)];
+  return [...inG, ...around];
+}
+const solidAt = (list, pad) => solidOf(list.map(rectOfNode), pad);
+const touches = (a, b) => separation(a, b, 0) !== null;
+
+for (const [name, id, dx, dy] of [['outwards', 'G/r5', 60, 0], ['towards a sibling', 'G/r4', 60, 0]]) {
+  test(`a one-card subgroup moved 60 px ${name}: only what it, or the grown cloud, really touches moves`, () => {
+    const nodes = oneCardRepo();
+    const layout = createLayout({ reduced: true });
+    const gs = groups('G', 'B', 'C', 'D', 'E');
+    layout.setGraph(nodes, [], gs);
+    const start = new Map(nodes.map((n) => [n.id, { ...n }]));
+    const held = id.split('/')[1].replace('r', 'g');
+    dragCloud(layout, id, dx, dy);
+    const moved = (n) => Math.hypot(n.x - start.get(n.id).x, n.y - start.get(n.id).y);
+    assert.equal(byId(nodes, held).x, start.get(held).x + dx, 'the held card is where it was dropped');
+    const heldSolid = solidAt([byId(nodes, held)], SUB_PAD);
+    const grown = solidAt(nodes.filter((n) => n.group === 'G'), GROUP_PAD);
+    for (const n of nodes) {
+      if (n.id === held) continue;
+      const before = start.get(n.id);
+      const near = n.group === 'G' ? touches(heldSolid, solidAt([before], SUB_PAD)) : touches(grown, solidAt([before], GROUP_PAD));
+      if (!near) assert.equal(moved(n), 0, `${n.id} was not touched, and moved ${moved(n).toFixed(0)} px`);
+      assert.ok(moved(n) < 250, `${n.id} moved ${moved(n).toFixed(0)} px`);
+    }
+    assertSettled(nodes, gs, layout.away(), name);
+  });
+}
+
+test('a subgroup dropped right on a sibling: both stay whole, and no cards overlap', () => {
+  for (const frames of [true, false]) {
+    const nodes = [inSub('a', 'g', 'r1', 0, 0), inSub('b', 'g', 'r2', 400, 0)].map((n) => ({ ...n, width: 240, height: 130 }));
+    const layout = createLayout();
+    layout.setGraph(nodes, [], groups('g'));
+    layout.holdBlob('g/r1');
+    for (let s = 1; s <= 20; s++) {
+      layout.moveBlob(20 * s, 0);
+      if (frames) layout.step(4, 16);
+    }
+    layout.releaseBlob();
+    settle(layout);
+    assert.deepEqual([byId(nodes, 'a').x, byId(nodes, 'a').y], [400, 0], 'the dropped one stays where it was dropped');
+    assert.deepEqual(overlappingPairs(nodes), [], `frames during the drag: ${frames}`);
+    assertSettled(nodes, groups('g'), layout.away(), 'after the drop');
+  }
+});
+
+test('the same drag gives exactly the same places, however many pointer moves and however fast the frames', () => {
+  const run = (moves, stepEvery, dt) => {
+    const nodes = [
+      inSub('a1', 'A', 'r1', 0, 0), inSub('a2', 'A', 'r1', 260, 0), inSub('a3', 'A', 'r2', 620, 0), card('a4', 'A', 0, 320),
+      card('b1', 'B', 1150, 0), card('b2', 'B', 1150, 300), card('c1', 'C', 300, 900),
+    ];
+    const layout = createLayout();
+    layout.setGraph(nodes, [], groups('A', 'B', 'C'));
+    layout.holdBlob('A/r1');
+    for (let s = 1; s <= moves; s++) {
+      layout.moveBlob((420 * s) / moves, (60 * s) / moves);
+      if (s % stepEvery === 0) layout.step(4, dt);
+    }
+    layout.releaseBlob();
+    settle(layout);
+    return where(nodes);
+  };
+  const want = run(1, 1, 16);
+  for (const [moves, stepEvery, dt] of [[5, 1, 4], [5, 5, 50], [60, 1, 16], [60, 7, 50]]) {
+    assert.deepEqual(run(moves, stepEvery, dt), want, `${moves} moves, a frame every ${stepEvery}, ${dt} ms`);
+  }
+});
+
+test('another cloud or a card is grabbed in the frame after a drop, and a refresh or cancel is safe at any point', () => {
+  const nodes = [card('a1', 'A', 0, 0), card('a2', 'A', 260, 0), card('b1', 'B', 800, 0), card('b2', 'B', 1060, 0)];
+  const layout = createLayout();
+  const gs = groups('A', 'B');
+  layout.setGraph(nodes, [], gs);
+  const drop = (id, dx, dy) => {
+    layout.holdBlob(id);
+    layout.moveBlob(dx, dy);
+    layout.releaseBlob();
+    layout.step(4, 16);
+  };
+  drop('A', 500, 0);
+  const b = byId(nodes, 'b1');
+  const at = { ...layout.placeOf(b) };
+  layout.holdBlob('B');
+  layout.moveBlob(0, 700);
+  assert.deepEqual([b.x, b.y], [at.x, at.y + 700], 'the other cloud moves from its final place');
+  layout.releaseBlob();
+  layout.step(4, 16);
+  const a = byId(nodes, 'a1');
+  layout.hold(a);
+  layout.move(a, a.x - 900, a.y);
+  layout.release(a);
+  settle(layout);
+  assert.deepEqual(overlappingPairs(nodes), []);
+
+  for (const end of ['cancel', 'refresh']) {
+    const before = where(nodes);
+    layout.holdBlob('A');
+    layout.moveBlob(0, 500);
+    layout.step(4, 16);
+    if (end === 'cancel') layout.cancelBlob(); else layout.setGraph(nodes, [], gs);
+    settle(layout);
+    assert.deepEqual(where(nodes), before, `${end} in the middle of a drag puts everything back`);
+
+    drop('A', 0, 500);
+    const final = savedOf(nodes.map((n) => layout.placeOf(n)));
+    if (end === 'cancel') layout.cancelBlob(); else layout.setGraph(nodes, [], gs);
+    settle(layout);
+    assert.deepEqual(savedOf(nodes), final, `${end} right after a drop keeps the drop`);
+  }
+});
+
+test('during a drag, a subgroup far from its group is drawn away, with its arm, and comes back when it is near', () => {
+  const nodes = [card('p1', 'P', 0, 0), card('p2', 'P', 260, 0), inSub('s1', 'P', 'S', 0, 300), inSub('s2', 'P', 'S', 260, 300)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('P'));
+  const drawn = () => blobsFor(nodes, groups('P'), new Set(layout.away()));
+  layout.holdBlob('P/S');
+  layout.moveBlob(0, 900);
+  layout.step(4);
+  assert.deepEqual(layout.away(), ['P/S'], 'away before the drop');
+  assert.equal(drawn().find((b) => b.id === 'P').tethers.length, 1, 'the arm is drawn before the drop');
+  assert.equal(drawn().find((b) => b.id === 'P/S').rects[0].y, 1200 - H / 2);
+  layout.moveBlob(0, 40);
+  layout.step(4);
+  assert.deepEqual(layout.away(), [], 'near again, it has joined');
+  assert.equal(drawn().find((b) => b.id === 'P').tethers.length, 0);
+  layout.moveBlob(0, 900);
+  layout.step(4);
+  layout.cancelBlob();
+  assert.deepEqual(layout.away(), [], 'a cancel takes it back');
+});
+
+test('a drag leaves alone what already lay over another cloud, where neither is touched', () => {
+  // The tethered card t lies over B's cloud, which is allowed: it goes with its card. A is dragged far from both.
+  const nodes = [card('a1', 'A', -2000, 0), card('b1', 'B', 0, 0), card('b2', 'B', 260, 0), card('c1', 'C', 2000, 0),
+    card('t', 'C', 130, 140, { tether: GROUP_TETHER })];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('A', 'B', 'C'));
+  const before = where(nodes);
+  dragCloud(layout, 'A', 0, 100);
+  for (const id of ['b1', 'b2', 'c1', 't']) assert.deepEqual(where(nodes)[id], before[id], `${id} did not move`);
+});
+
+test('a subgroup saved as detached by the old version comes back with its cloud', () => {
+  const nodes = [card('a', 'g', 0, 0), inSub('s1', 'g', 'S', 900, 0)];
+  nodes[1].tether = 3;
+  const layout = createLayout();
+  layout.setGraph(nodes, [], groups('g'));
+  assert.deepEqual(layout.away(), ['g/S']);
+  assert.equal(nodes[1].tether, NO_TETHER);
+});
+
+test('a new card in a subgroup does not spread its cloud over a sibling', () => {
+  const nodes = [inSub('s', 'g', 'S', 0, 0), inSub('t', 'g', 'T', 0, -300), inSub('u', 'g', 'U', 0, 300)];
+  const added = inSub('n', 'g', 'S', 0, 0);
+  const at = placeNew(added, [...nodes, added], groups('g'));
+  Object.assign(added, { x: at.x, y: at.y });
+  const own = solidAt([nodes[0], added], SUB_PAD);
+  for (const sib of [nodes[1], nodes[2]]) assert.equal(touches(own, solidAt([sib], SUB_PAD)), false, `over ${sib.id}`);
 });
 
 test('linked cards with no group are placed the same, whatever order they come in', () => {

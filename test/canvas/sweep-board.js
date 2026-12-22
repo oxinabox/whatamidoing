@@ -120,8 +120,7 @@ export function worstRows(nodes) {
   return worst;
 }
 
-// The drawn outlines and their crossings come from layout.js, where the drop check uses them too.
-export { crossingPairs, realOutlines } from '../../web/layout.js';
+export { crossingPairs, realOutlines } from './outlines.js';
 
 // The cards with no group that touch a cloud. A card with no group floats outside every cloud.
 export function floatingInClouds(nodes, groups, away = new Set()) {
