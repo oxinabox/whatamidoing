@@ -65,8 +65,9 @@ async function main() {
   });
   try {
     console.log(`Loading the board for ${org}...`);
-    await store.refresh();
-    if (store.getBoard() === null) throw new Error('The first board could not be built. See the message above.');
+    await store.refresh().catch((error) => {
+      throw new Error(`The first board could not be built (${error?.name ?? 'unknown error'}).`);
+    });
     console.log(`Board at ${server.url}. It refreshes every 5 minutes. Press Ctrl+C to stop.`);
     if (!values['no-open']) openBrowser(server.url);
   } catch (error) {

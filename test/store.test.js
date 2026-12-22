@@ -4,7 +4,12 @@ import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createStore } from '../src/store.js';
 
-const github = { fetchedAt: '2026-12-22T09:00:00Z', viewer: { login: 'me-user' }, prs: [], branches: [] };
+async function until(check) {
+  for (let i = 0; i < 400 && !check(); i += 1) await sleep(5);
+  assert.ok(check(), 'timed out waiting for the timer');
+}
+
+const github ={ fetchedAt: '2026-12-22T09:00:00Z', viewer: { login: 'me-user' }, prs: [], branches: [] };
 const linear = { fetchedAt: '2026-12-22T09:30:00.000Z', source: 'made-up', data: {} };
 
 function deferred() {
@@ -97,7 +102,32 @@ test('a failed source keeps its last good snapshot while the other shows its new
   store.stop();
 });
 
-test('a build that throws keeps the last good board, logs one line, and tries again next time', async (t) => {
+test('a build that throws makes refresh reject and keeps the last good board', async () => {
+  const first = { built: 1 };
+  const second = { built: 2 };
+  let mode = 'ok';
+  const store = createStore({
+    loadGithub: async () => github,
+    loadLinear: async () => linear,
+    build: () => {
+      if (mode === 'fail') throw new TypeError('private-token-xyz and board data');
+      return mode === 'ok' ? first : second;
+    },
+  });
+  await store.refresh();
+  assert.equal(store.getBoard(), first);
+
+  mode = 'fail';
+  await assert.rejects(store.refresh(), { name: 'TypeError' });
+  assert.equal(store.getBoard(), first);
+
+  mode = 'retry';
+  await store.refresh();
+  assert.equal(store.getBoard(), second);
+  store.stop();
+});
+
+test('a timed refresh whose build throws logs one line with no message, keeps the board, and retries', async (t) => {
   const first = { built: 1 };
   const second = { built: 2 };
   let mode = 'ok';
@@ -109,23 +139,23 @@ test('a build that throws keeps the last good board, logs one line, and tries ag
       if (mode === 'fail') throw new TypeError('private-token-xyz and board data');
       return mode === 'ok' ? first : second;
     },
+    intervalMs: 5,
   });
   t.after(() => store.stop());
   await store.refresh();
   assert.equal(store.getBoard(), first);
 
   mode = 'fail';
-  await store.refresh();
+  await until(() => write.mock.callCount() >= 1);
   assert.equal(store.getBoard(), first);
-  assert.equal(write.mock.callCount(), 1);
   const line = String(write.mock.calls[0].arguments[0]);
   assert.match(line, /TypeError/);
   assert.doesNotMatch(line, /private-token-xyz/);
   assert.equal(line.split('\n').length, 2);
 
   mode = 'retry';
-  await store.refresh();
-  assert.equal(store.getBoard(), second);
+  await until(() => store.getBoard() === second);
+  store.stop();
 });
 
 test('a source that fails before any good snapshot gives null and its error', async () => {
@@ -199,8 +229,7 @@ test('intervalMs refreshes on a timer until stop', async (t) => {
     intervalMs: 5,
   });
   t.after(() => store.stop());
-  for (let i = 0; i < 200 && calls < 2; i += 1) await sleep(5);
-  assert.ok(calls >= 2, 'the timer never refreshed');
+  await until(() => calls >= 2);
   store.stop();
   const atStop = calls;
   await sleep(40);

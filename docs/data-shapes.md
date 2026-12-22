@@ -276,7 +276,7 @@ Names and arguments only.
 - `src/model/turn.js`: `prTurn(pr)`, returns `{ turn, approved, reviews }`.
 - `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids. Matches within one repository only.
 - `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
-- `src/server.js`: `startServer({ port, store, webDir })`, serves the files of `webDir`, `GET /api/board` and `POST /api/refresh`. The last good snapshot per source is kept by `createStore` in `src/store.js`.
+- `src/server.js`: `startServer({ port, store, webDir })`, serves the files of `webDir`, `GET /api/board` and `POST /api/refresh`. `POST /api/refresh` answers 500 with `{ error }` when the board cannot be built, and `GET /api/board` keeps the last good board. The last good snapshot per source is kept by `createStore` in `src/store.js`.
 
 Open point for the fetcher: GitHub's schema does not say which end of a stack `position` 1 is. See [Stacks](#stacks).
 

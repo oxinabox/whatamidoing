@@ -167,6 +167,22 @@ test('POST /api/refresh is allowed only when Origin is the Host it was sent to',
   assert.equal(calls.refresh, 2);
 });
 
+test('POST /api/refresh is 500 with no private data when the build fails, and GET keeps the old board', async (t) => {
+  const store = {
+    getBoard: () => board,
+    refresh: async () => {
+      throw new TypeError('private-token-xyz');
+    },
+  };
+  const { port } = await setup(t, { store });
+  const post = await request(port, { method: 'POST', path: '/api/refresh' });
+  assert.equal(post.status, 500);
+  assert.deepEqual(JSON.parse(post.body), { error: 'The board could not be built.' });
+  const get = await request(port, { path: '/api/board' });
+  assert.equal(get.status, 200);
+  assert.deepEqual(JSON.parse(get.body), board);
+});
+
 test('POST /api/refresh answers with the board the refresh built, not the one before', async (t) => {
   const fresh = { builtAt: '2026-12-22T10:05:00Z', groups: [], nodes: [], links: [] };
   let current = board;

@@ -19,7 +19,7 @@ export async function startServer({ port, store, webDir }) {
   const root = await realpath(webDir);
 
   const server = createServer((req, res) => {
-    handle(req, res).catch((error) => send(res, 500, 'text/plain; charset=utf-8', `Server error: ${error.message}`));
+    handle(req, res).catch(() => send(res, 500, 'text/plain; charset=utf-8', 'Server error'));
   });
   await new Promise((resolveListen, reject) => {
     server.once('error', reject);
@@ -42,7 +42,12 @@ export async function startServer({ port, store, webDir }) {
       if (req.headers.origin !== undefined && req.headers.origin !== `http://${req.headers.host}`) {
         return send(res, 403, 'text/plain; charset=utf-8', 'Forbidden origin');
       }
-      await store.refresh();
+      try {
+        await store.refresh();
+      } catch {
+        // Fixed text only: the error can carry board data. GET keeps serving the last good board.
+        return send(res, 500, 'application/json; charset=utf-8', JSON.stringify({ error: 'The board could not be built.' }));
+      }
       return json(res, store.getBoard());
     }
     if (req.method !== 'GET') return send(res, 405, 'text/plain; charset=utf-8', 'Method not allowed');
