@@ -80,11 +80,12 @@
     world.className = 'world';
     world.style.transform = `scale(${scale})`;
     stage.append(world);
-    // Stacking, bottom to top: blobs, links, cards, then the front layer for the active card's links.
+    // Stacking, bottom to top: blobs, links, titles, cards, then the front layer for the active card's links.
     const blobLayer = document.createElementNS(svgNs, 'svg');
     const linkLayer = document.createElementNS(svgNs, 'svg');
+    const titleLayer = document.createElementNS(svgNs, 'svg');
     const frontLayer = document.createElementNS(svgNs, 'svg');
-    world.append(blobLayer, linkLayer);
+    world.append(blobLayer, linkLayer, titleLayer);
     for (const c of cards) {
       const stub = document.createElement('div');
       stub.className = `stub ${c.kind}`;
@@ -98,7 +99,7 @@
     }
     world.append(frontLayer);
 
-    const drawBlobs = createBlobs(blobLayer);
+    const drawBlobs = createBlobs(blobLayer, { titles: titleLayer });
     const drawLinks = createLinks(linkLayer, {
       front: frontLayer,
       onFollow: (link) => {

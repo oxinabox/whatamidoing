@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hull, blobShape, tetherPath } from '../../web/blobs.js';
+import { hull, blobShape, tetherPath, createBlobs } from '../../web/blobs.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const corners = (r) => [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]];
@@ -103,6 +103,10 @@ test('the title sits on the topmost point of the drawn outline, even for a diago
   assert.ok(Math.abs(s.top - lowest) < 0.5);
   assert.ok(s.crest[1] < Math.min(...cards.map((c) => c.y)), 'the title is above every card');
   assert.ok(s.crest[0] >= s.left && s.crest[0] <= s.right);
+});
+
+test('createBlobs needs the titles layer, above the links and below the cards', () => {
+  assert.throws(() => createBlobs({}), /titles/);
 });
 
 test('a group with no cards has no shape', () => {

@@ -166,13 +166,20 @@ function el(doc, tag, attrs = {}, children = []) {
   return node;
 }
 
-export function createBlobs(svg) {
+// svg holds the outlines, under the links. titles is a second svg, placed by the caller between the links and
+// the cards: the titles sit above the links and below the cards. It takes no pointer, so clicks pass through.
+export function createBlobs(svg, { titles } = {}) {
+  if (!titles) throw new TypeError('createBlobs needs { titles }: the svg for the titles, above the links');
   const doc = svg.ownerDocument;
   svg.style.pointerEvents = 'none';
+  titles.style.pointerEvents = 'none';
   const groupLayer = el(doc, 'g', { class: 'blobs-groups' });
   const subLayer = el(doc, 'g', { class: 'blobs-subs' });
   const tetherLayer = el(doc, 'g', { class: 'blobs-tethers' });
+  const groupTitles = el(doc, 'g', { class: 'blobs-group-titles' });
+  const subTitles = el(doc, 'g', { class: 'blobs-sub-titles' });
   svg.append(groupLayer, subLayer, tetherLayer);
+  titles.append(groupTitles, subTitles);
   const entries = new Map();
 
   function build(blob) {
@@ -181,9 +188,10 @@ export function createBlobs(svg) {
     const shape = el(doc, 'path', { class: 'shape' });
     const pill = el(doc, 'rect', { class: 'pill', y: -size.height / 2, height: size.height });
     const text = el(doc, 'text', { class: 'blob-text', 'font-size': size.size });
-    const title = el(doc, 'g', { class: 'blob-title' }, [pill, text]);
-    const g = el(doc, 'g', { class: 'blob', 'data-group': blob.group, 'data-sub': sub ? 'yes' : 'no' }, [shape, title]);
+    const title = el(doc, 'g', { class: 'blob-title', 'data-sub': sub ? 'yes' : 'no' }, [pill, text]);
+    const g = el(doc, 'g', { class: 'blob', 'data-group': blob.group, 'data-sub': sub ? 'yes' : 'no' }, [shape]);
     (sub ? subLayer : groupLayer).append(g);
+    (sub ? subTitles : groupTitles).append(title);
     return { g, shape, title, pill, text, size, tethers: [] };
   }
 
@@ -191,6 +199,7 @@ export function createBlobs(svg) {
     const pad = blob.parent === null ? GROUP_PAD : SUB_PAD;
     const shape = blobShape(blob.rects, pad);
     entry.g.classList.toggle('is-empty', shape === null);
+    entry.title.classList.toggle('is-empty', shape === null);
     if (shape) {
       entry.shape.setAttribute('d', shape.d);
       // The title is drawn at 1 / scale, so it keeps its size on screen.
@@ -229,6 +238,7 @@ export function createBlobs(svg) {
     for (const [id, entry] of entries) {
       if (keep.has(id)) continue;
       entry.g.remove();
+      entry.title.remove();
       for (const t of entry.tethers) t.remove();
       entries.delete(id);
     }
