@@ -634,8 +634,9 @@ function wallOf(a, b) {
 }
 
 // The shortest move that is inside no wall, over WAYS directions: along each, past every wall it runs into.
-// shortcut: every wall found searches all the directions again; a drop with 164 cards in 100 subgroups took 89 to
-// 126 ms. Search only past the newest wall, or skip far pieces, if a board ever gets near that size.
+// shortcut: every wall found searches all the directions again, so a drop into a crowd can pass 60 ms: 164 cards in
+// 100 subgroups took 89 to 126 ms, and a subgroup of 71 cards dropped on 29 others of its own group up to 86 ms.
+// Search only past the newest wall, or skip far pieces, if a board ever gets near such a crowd.
 function wayOut(walls) {
   let best = Infinity, way = [0, 0];
   for (let k = 0; k < WAYS; k++) {
@@ -1130,18 +1131,18 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
   }
   // A hint over a card hides the card's title, so it slides along its edge to the nearest stretch with no card under it.
   // Hints are placed one after another, each clear of the hints placed before it (on any edge), with `gap` between.
-  const SLIDE = 8; // px per slide
   const findSpot = (side, w, x, y, obstacles) => {
     const vertical = side === 'left' || side === 'right';
-    const hit = (p) => obstacles.some((b) => p.x < b.x + b.width && b.x < p.x + w && p.y < b.y + b.height && b.y < p.y + height);
+    // Touching is not covering. The thousandth takes up the rounding of a place worked out from an edge.
+    const hit = (p) => obstacles.some((b) => p.x + 0.001 < b.x + b.width && b.x + 0.001 < p.x + w
+      && p.y + 0.001 < b.y + b.height && b.y + 0.001 < p.y + height);
     const end = vertical ? size.height - inset - height : size.width - inset - w;
     const at = vertical ? y : x;
-    for (let d = 0; d <= end; d += SLIDE) {
-      for (const v of [at - d, at + d]) {
-        if (v < inset || v > end) continue;
-        const p = vertical ? { x, y: v } : { x: v, y };
-        if (!hit(p)) return p;
-      }
+    // The nearest free place is the one wanted, or against something's edge, or at an end of the screen's edge.
+    const places = [at, inset, end, ...obstacles.flatMap((b) => (vertical ? [b.y - height, b.y + b.height] : [b.x - w, b.x + b.width]))];
+    for (const v of places.filter((c) => c >= inset && c <= end).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))) {
+      const p = vertical ? { x, y: v } : { x: v, y };
+      if (!hit(p)) return p;
     }
     return null;
   };

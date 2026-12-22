@@ -462,6 +462,14 @@ test('a hint with no free place is left out, not put over what may not be covere
   assert.deepEqual([...spots.keys()], ['down']);
 });
 
+test('a hint takes a free place only a few px wide, between two things it may not cover', () => {
+  const size = { width: 480, height: 800 };
+  const pill = { x: 0, y: 0, width: 187, height: 40 }; // with the controls at 270, an 80 px hint fits from 187 to 190
+  const spot = hintSpots([{ id: 'a', x: 192, y: -400, w: 80 }], size, { inset: 0, height: 24, avoid: { right: 210, top: 190 }, keep: [pill] }).get('a');
+  assert.ok(spot, 'the hint is shown');
+  assert.ok(spot.x >= 187 && spot.x <= 190 && spot.y === 0, `at ${spot.x}, ${spot.y}`);
+});
+
 // A hint pushed along the right edge by a card below it stays out of the top-right corner the controls take.
 test('an edge hint slid along the right edge stays clear of the corner controls', () => {
   const size = { width: 1440, height: 900 };

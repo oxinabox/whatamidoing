@@ -10,7 +10,8 @@ import { blobsFor, createLayout, createPositionStore, piecesOf, savedOf } from '
 import { installDom } from './fake-dom.js';
 import { cloudlessGroups, layoutNode, makeBoard, mulberry32 } from './sweep-board.js';
 import {
-  assertDrawn, assertFloatingPlaced, CALL_MS, cardsOf, faultsOf, LAYOUT_MS, memoryStorage, mount, settle, touchingPairs,
+  assertDrawn, assertFloatingPlaced, CALL_MS, cardsOf, drawnFaults, faultsOf, LAYOUT_MS, memoryStorage, mount, settle,
+  touchingPairs,
 } from './sweep-helpers.js';
 
 const env = installDom();
@@ -59,6 +60,7 @@ test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
       const [dx, dy] = DIRS[k % DIRS.length];
       const want = members.map((n) => ({ n, x: start.get(n).x + dx * DRAG_CLOUD, y: start.get(n).y + dy * DRAG_CLOUD }));
       const touched = touchingPairs(nodes, groups, layout.away());
+      const drawn = drawnFaults(nodes, groups, layout.away());
       timed(() => layout.holdBlob(id));
       for (let s = 1; s <= DRAG_CLOUD / STEP; s++) {
         layout.moveBlob(dx * STEP * s, dy * STEP * s);
@@ -90,7 +92,7 @@ test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
       try {
         assert.deepEqual(cloudlessGroups(nodes, groups, new Set(away)), [], `${label}: a group with cards has no cloud`);
         assert.deepEqual(nodes.filter((n) => n.group == null && n.tether !== 0), [], `${label}: a card with no group is tethered`);
-        assertDrawn(nodes, groups, away, label);
+        assert.deepEqual(faultsOf(drawn, drawnFaults(nodes, groups, away), start), [], `${label}: drawn wrongly`);
         assertFloatingPlaced(nodes, groups, away, label);
       } catch (e) {
         failed += 1;

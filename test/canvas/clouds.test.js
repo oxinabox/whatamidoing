@@ -6,7 +6,7 @@ import { BLOB_GAP, blobsFor, createLayout, GROUP_TETHER, NO_TETHER, placeNew, sa
 import { SUB_PAD } from '../../web/blobs.js';
 import { drawnGap, realOutlines } from './outlines.js';
 import { mulberry32, overlappingPairs, rectOfNode } from './sweep-board.js';
-import { assertDrawn, assertFloatingPlaced, assertSettled, faultsOf, settle, touchingPairs } from './sweep-helpers.js';
+import { assertDrawn, assertFloatingPlaced, assertSettled, drawnFaults, faultsOf, settle, touchingPairs } from './sweep-helpers.js';
 
 const W = 200, H = 110;
 const card = (id, group, x, y, extra = {}) => ({
@@ -362,6 +362,19 @@ test('the sweep counts a new crossing of a one-card cloud as a fault, and an old
   assert.deepEqual(faultsOf(before, touchingPairs(nodes, gs, []), start), []);
   byId(nodes, 'c').x = 620;
   assert.deepEqual(faultsOf(before, touchingPairs(nodes, gs, []), start), ['B|C']);
+});
+
+test('the sweep\'s drawn check counts only what is new or has moved, not what was already so', () => {
+  // b's outline holds a's centre from the start. c is another group, far off.
+  const nodes = [card('a', 'A', 0, 0), card('b', 'B', 0, 120), card('c', 'C', 2000, 0)];
+  const gs = groups('A', 'B', 'C');
+  const start = new Map(nodes.map((n) => [n, { x: n.x, y: n.y }]));
+  const before = drawnFaults(nodes, gs, []);
+  assert.ok(before.size > 0);
+  byId(nodes, 'c').x += 400;
+  assert.deepEqual(faultsOf(before, drawnFaults(nodes, gs, []), start), []);
+  Object.assign(byId(nodes, 'c'), { x: 0, y: -60 });
+  assert.ok(faultsOf(before, drawnFaults(nodes, gs, []), start).some((f) => f.includes(' C')), 'c on a is a new fault');
 });
 
 // A group with cards always has a body with a cloud that draws, whatever an older save left it with.
