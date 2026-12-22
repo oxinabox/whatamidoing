@@ -62,6 +62,21 @@ test('every colour token is a light-dark pair of six-digit hex colours', () => {
   }
 });
 
+// Blob edges and tethers are graphics, not text: 3:1 against the page and against every group fill.
+test('the outline reaches 3:1 on the page and on every group fill in both schemes', () => {
+  for (const scheme of ['light', 'dark']) {
+    const line = hexes(declared.get('--outline'), scheme);
+    assert.equal(line.length, 1, `--outline ${scheme} must be one colour`);
+    const backgrounds = [declared.get('--page-bg'), ...groups.map((g) => declared.get(`--group-${g}-bg`))];
+    for (const value of backgrounds) {
+      for (const back of hexes(value, scheme)) {
+        const ratio = contrast(line[0], back);
+        assert.ok(ratio >= 3, `--outline on ${back} is ${ratio.toFixed(2)} in ${scheme}`);
+      }
+    }
+  }
+});
+
 test('every text colour reaches 4.5:1 on its background in both schemes', () => {
   for (const scheme of ['light', 'dark']) {
     for (const [text, bg] of textPairs) {
