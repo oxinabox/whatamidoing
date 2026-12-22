@@ -5,7 +5,7 @@ import {
   SUB_TETHER, TETHER,
 } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
-import { crossingPairs, overlappingPairs } from './sweep-board.js';
+import { crossingPairs, floatingInClouds, overlappingPairs } from './sweep-board.js';
 
 const W = 200, H = 110;
 const card = (id, group, x, y, extra = {}) => ({
@@ -331,4 +331,24 @@ test('a cancelled drag puts every card back where the drag began', () => {
   assert.deepEqual([a.x, a.y, b.x, b.y], [0, 0, 300, 0]);
   assert.equal(a.pinned, false);
   assert.equal(layout.busy(), false);
+});
+
+test('a card with no group floats near the cards it links to, outside every cloud, and a drag never tethers it', () => {
+  const a = card('a', 'g', 0, 0), b = card('b', 'g', 300, 0);
+  const f = card('f', null, 0, 0), h = card('h', null, 0, 0);
+  const layout = createLayout();
+  layout.setGraph([a, b, f, h], [link('f', 'a'), link('h', 'f')], groups('g'));
+  layout.placeAll([a, b, f, h]);
+  rest(layout);
+  assert.deepEqual(overlappingPairs([a, b, f, h]), [], 'nothing overlaps');
+  assert.deepEqual(floatingInClouds([a, b, f, h], groups('g')), [], 'the cards with no group are outside the cloud');
+  assert.ok(Math.hypot(f.x - a.x, f.y - a.y) < 500 && Math.hypot(h.x - a.x, h.y - a.y) < 700, 'they sit near what they link to');
+  assert.equal(f.tether, NO_TETHER);
+  layout.hold(f);
+  layout.move(f, 2000, 0);
+  rest(layout);
+  layout.release(f);
+  rest(layout);
+  assert.equal(f.tether, NO_TETHER, 'a dragged card with no group is never tethered');
+  assert.equal(f.x, 2000);
 });

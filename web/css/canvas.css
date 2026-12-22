@@ -147,7 +147,7 @@
 .canvas-minimap-svg .card-dot[data-group="my-tasks"] { fill: var(--group-my-tasks-bg); }
 .canvas-minimap-svg .card-dot[data-group="open-todos"] { fill: var(--group-open-todos-bg); }
 .canvas-minimap-svg .card-dot[data-group="in-review"] { fill: var(--group-in-review-bg); }
-.canvas-minimap-svg .card-dot[data-group="linked"] { fill: var(--group-linked-bg); }
+.canvas-minimap-svg .card-dot[data-group="none"] { fill: var(--ink-soft); }
 .canvas-minimap-svg .frame {
   fill: none;
   stroke: var(--focus);

@@ -9,7 +9,7 @@ import { createLayout, createPositionStore, PUSH_AIR, savedOf } from '../../web/
 import { createCanvas } from '../../web/canvas.js';
 import { installDom } from './fake-dom.js';
 import {
-  makeBoard, layoutNode, crossingPairs, overlappingPairs, worstRows, cloudlessGroups, ROWS_MAX,
+  makeBoard, layoutNode, crossingPairs, overlappingPairs, worstRows, cloudlessGroups, floatingInClouds, ROWS_MAX,
 } from './sweep-board.js';
 
 const env = installDom();
@@ -42,6 +42,13 @@ function assertSettled(nodes, groups, label) {
   assert.deepEqual(overlappingPairs(nodes), [], `${label}: cards overlap`);
   assert.deepEqual(crossingPairs(nodes, groups), [], `${label}: outlines cross`);
   assert.deepEqual(cloudlessGroups(nodes, groups), [], `${label}: a group with cards has no cloud`);
+  assert.deepEqual(nodes.filter((n) => n.group == null && n.tether !== 0).map((n) => n.id), [], `${label}: a card with no group is tethered`);
+}
+
+// Cards with no group are placed outside every cloud. A drag may push one into a cloud (it moves like any card); the
+// clouds' own drag, which moves other clouds and ungrouped cards aside, is what keeps them out after that.
+function assertFloatingPlaced(nodes, groups, label) {
+  assert.deepEqual(floatingInClouds(nodes, groups), [], `${label}: a card with no group is inside a cloud`);
 }
 
 // The canvas, on a real store: shows the board, runs its frames, and reports each card's centre as the page draws it.
@@ -93,6 +100,7 @@ function runSeed(seed) {
   stats.placeMs = settle(layout);
   assert.ok(stats.placeMs <= CALL_MS, `seed ${seed}: a layout call took ${stats.placeMs.toFixed(1)} ms`);
   assertSettled(nodes, groups, `seed ${seed} after placing`);
+  assertFloatingPlaced(nodes, groups, `seed ${seed} after placing`);
   stats.rows = worstRows(nodes);
   assert.ok(stats.rows <= ROWS_MAX, `seed ${seed}: ${stats.rows} cards share an edge in one cluster after placing`);
 
@@ -144,6 +152,7 @@ function runSeed(seed) {
     return { ...n, x: at.x, y: at.y, tether: stored[n.id][3] };
   });
   assertSettled(after, groups, `seed ${seed} with three new cards`);
+  assertFloatingPlaced(after, groups, `seed ${seed} with three new cards`);
   return stats;
 }
 

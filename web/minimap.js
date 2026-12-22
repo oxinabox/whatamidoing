@@ -52,7 +52,7 @@ export function createMinimap(host, { onMove }) {
       d.setAttribute('y', rect.y);
       d.setAttribute('width', rect.width);
       d.setAttribute('height', rect.height);
-      d.setAttribute('data-group', group);
+      d.setAttribute('data-group', group ?? 'none'); // a card with no group is a neutral dot
     });
     cards = list.length ? boundsOf(list.map((l) => l.rect)) : null;
   }

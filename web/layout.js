@@ -309,14 +309,15 @@ const linksBetween = (pairsOf, index) => {
 };
 
 // Job A: the whole board, level by level. Yields between ticks, so the caller can stop at any frame.
-function* placeBoard(list, links) {
+function* placeBoard(list, links, groups) {
   const items = list.map((n) => ({
     n, id: n.id, x: 0, y: 0, bx: 0, by: 0, width: n.width, height: n.height, group: n.group, sub: n.subgroup ?? '',
   }));
+  const grouped = items.filter((it) => it.group != null); // cards with no group float, placed last
   const clusterOf = new Map(); // item id -> its cluster's key, for the links between clusters
   const groupOf = new Map(items.map((it) => [it.id, it.group])); // item id -> its group
   const clusters = new Map();
-  for (const it of items) {
+  for (const it of grouped) {
     const key = `${it.group}\u0000${it.sub}`;
     clusters.set(key, [...(clusters.get(key) ?? []), it]);
   }
@@ -324,7 +325,7 @@ function* placeBoard(list, links) {
 
   // Level 2: each group's clusters are solid pieces inside it.
   const byGroup = new Map();
-  for (const it of items) byGroup.set(it.group, [...(byGroup.get(it.group) ?? []), it]);
+  for (const it of grouped) byGroup.set(it.group, [...(byGroup.get(it.group) ?? []), it]);
   for (const [gid, gItems] of byGroup) {
     const subs = [...new Map(gItems.map((it) => [it.sub, []])).keys()];
     const lists = subs.map((s) => gItems.filter((it) => it.sub === s));
@@ -365,14 +366,57 @@ function* placeBoard(list, links) {
   }
   if (gSolids.length > 1) yield* pack(gSolids, linksBetween(gPairs, gIndex), BLOB_GAP, TICKS.groups);
   groupIds.forEach((gid, k) => byGroup.get(gid).forEach((it) => { it.x = gSolids[k].x + it.bx; it.y = gSolids[k].y + it.by; }));
+  const settled = grouped.map((it) => {
+    Object.assign(it.n, { x: it.x, y: it.y, pinned: false, tether: NO_TETHER });
+    return it.n;
+  });
+  // Cards with no group float: each goes to the free spot nearest its linked cards, one at a time, after the groups.
+  // The clouds are final now, so they are worked out once.
+  const { groupSolids, subSolids } = outlinesOf(settled, groups);
+  const clouds = [...groupSolids.values(), ...subSolids.map((s) => s.solid)];
   for (const it of items) {
-    it.n.x = it.x; it.n.y = it.y; it.n.pinned = false; it.n.tether = NO_TETHER;
+    if (it.group != null) continue;
+    const spot = yield* floatSpot(it.n, settled, clouds, links);
+    Object.assign(it.n, { x: spot.x, y: spot.y, pinned: false, tether: NO_TETHER });
+    settled.push(it.n);
   }
+}
+
+// A card with no group floats: the free spot nearest the middle of its linked cards, outside every cloud and clear of
+// every card. With no linked card it goes to the right of the board. Yields every few spots, so a search is never long.
+function* floatSpot(node, others, clouds, links) {
+  const linked = others.filter((o) => links.some((l) => (l.source === node.id && l.target === o.id)
+    || (l.target === node.id && l.source === o.id)));
+  const anchor = linked.length ? centroid(linked) : cornerRight(others);
+  for (let i = 0; i < FAR; i++) {
+    if (i % 16 === 15) yield;
+    const spot = spiralAt(i, SPIRAL, anchor);
+    const c = { ...node, ...spot };
+    if (!others.every((o) => clearBy(c, o, GAP))) continue;
+    const rect = solidOf([rectOf(c)], 0);
+    if (clouds.some((s) => clash(rect, s))) continue;
+    return spot;
+  }
+  return cornerRight(others);
+}
+
+// The same search, run to the end: for a new card, which is placed in one go.
+export function placeFloating(node, nodes, groups, links) {
+  const others = nodes.filter((n) => n !== node);
+  const { groupSolids, subSolids } = outlinesOf(others, groups);
+  return drain(floatSpot(node, others, [...groupSolids.values(), ...subSolids.map((s) => s.solid)], links));
+}
+// Runs a search generator to its end and returns what it returned.
+function drain(gen) {
+  let r = gen.next();
+  while (!r.done) r = gen.next();
+  return r.value;
 }
 
 // A free spot for a new card: the first spot on a spiral round its repo's cluster where it clears every other
 // card and its outlines cross none. Past NEAR the spiral goes further out, and the card is tethered.
-export function placeNew(node, nodes, groups) {
+export function placeNew(node, nodes, groups, links = []) {
+  if (node.group == null) return { ...placeFloating(node, nodes, groups, links), tether: NO_TETHER };
   const others = nodes.filter((n) => n !== node);
   const repo = others.filter((n) => n.group === node.group && (n.subgroup ?? null) === (node.subgroup ?? null) && n.tether === NO_TETHER);
   const mates = repo.length ? repo : others.filter((n) => n.group === node.group && n.tether < GROUP_TETHER);
@@ -415,13 +459,16 @@ function outlinesFit(c, others, { groupSolids, subSolids }) {
   const members = others.filter((o) => o.group === c.group && o.tether < GROUP_TETHER);
   const gs = solidOf([...members.map(rectOf), rectOf(c)], GROUP_PAD);
   for (const [gid, other] of groupSolids) if (gid !== c.group && clash(gs, other)) return false;
+  // A card with no group stays outside every cloud, the new card's cloud included.
+  const floats = others.filter((o) => o.group == null).map((o) => solidOf([rectOf(o)], 0));
+  if (floats.some((f) => clash(gs, f))) return false;
   if (c.subgroup == null) return true;
   const key = `${c.group}\u0000${c.subgroup}`;
   const sub = others.filter((o) => o.group === c.group && o.subgroup === c.subgroup && o.tether === NO_TETHER);
   const ss = solidOf([...sub.map(rectOf), rectOf(c)], SUB_PAD);
   for (const other of subSolids) if (other.key !== key && clash(ss, other.solid)) return false;
   for (const [gid, other] of groupSolids) if (gid !== c.group && clash(ss, other)) return false;
-  return true;
+  return !floats.some((f) => clash(ss, f));
 }
 
 // Spots on the spiral round a point: the i-th is SPIRAL * sqrt(i) away, at the golden angle from the last.
@@ -584,6 +631,18 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       return;
     }
   }
+  // After a drop, a card with no group that a cloud now covers moves to the free spot nearest its links, as it does at
+  // placement. The dropped card stays where it was put.
+  function floatsOut(dropped) {
+    const { groupSolids, subSolids } = outlinesOf(nodes, groups);
+    const clouds = [...groupSolids.values(), ...subSolids.map((s) => s.solid)];
+    for (const f of nodes) {
+      if (f.group != null || f === dropped || !clouds.some((s) => clash(solidOf([rectOf(f)], 0), s))) continue;
+      const spot = drain(floatSpot(f, nodes.filter((m) => m !== f), clouds, links));
+      f.x = spot.x;
+      f.y = spot.y;
+    }
+  }
   const subKey = (m) => (m.subgroup == null ? null : `${m.group}\u0000${m.subgroup}`);
   // The first two outlines that clash, or null. Outlines in one group are nested, so only different groups are paired.
   function firstClash(list, want) {
@@ -616,7 +675,7 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     },
     // Job A: place the cards from nothing. Runs in slices from step(), and the cards are not seen until it is done.
     placeAll(list = nodes) {
-      job = placeBoard(list, links);
+      job = placeBoard(list, links, groups);
     },
     // Job B: a drag starts. The card's direct links that are not dropped follow it. Every card's start is kept.
     hold(n) {
@@ -642,12 +701,13 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       if (pending) applyMove();
       settleAtGoals();
       n.pinned = true;
-      n.tether = farFromGroup(n) ? GROUP_TETHER : NO_TETHER;
+      n.tether = n.group != null && farFromGroup(n) ? GROUP_TETHER : NO_TETHER;
       held = null;
       followers = [];
       moving.add(n);
       for (const p of resolve([n], n, nodes)) moving.add(p);
       settleTethers(n);
+      floatsOut(n);
       moving = new Set();
       onEnd();
     },

@@ -621,7 +621,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       // One at a time, each against the cards that have a place: a card still waiting is not a neighbour.
       const waiting = new Set(fresh);
       for (const node of fresh) {
-        const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups);
+        const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, links);
         node.x = spot.x;
         node.y = spot.y;
         node.tether = spot.tether;

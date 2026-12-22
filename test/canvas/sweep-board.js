@@ -2,7 +2,7 @@
 // cards, 18 links, cards 240 wide and 100 to 190 high. The same seed always gives the same board.
 // The checks here measure what the person sees: outline polygons from blobs.js's own blobShape, and
 // strict card overlap, not the layout's internal spacing.
-import { blobsFor } from '../../web/layout.js';
+import { blobsFor, separation, solidOf } from '../../web/layout.js';
 import { blobShape, GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 
 export const ROWS_WINDOW = 20; // px: cards whose top or left edges are this close count as sharing an edge
@@ -30,7 +30,6 @@ const GROUPS = [
   { id: 'my-tasks', title: 'My tasks' },
   { id: 'open-todos', title: 'Open todos' },
   { id: 'in-review', title: 'In review' },
-  { id: 'linked', title: 'Linked' },
 ];
 
 // Board data in the shape canvas.show() takes: nodes with a group and a repo (subgroup), and links.
@@ -42,7 +41,7 @@ export function makeBoard(seed) {
     if (sizes[i] < 6) { sizes[i] += 1; left -= 1; }
   }
   const repoSizes = [16, ...sizes];
-  const repoGroup = REPOS.map((_, i) => (i === 0 ? 0 : i <= 5 ? i : Math.floor(rand() * GROUPS.length)));
+  const repoGroup = REPOS.map((_, i) => (i === 0 ? 0 : i <= 4 ? i : Math.floor(rand() * GROUPS.length)));
   const nodes = [];
   REPOS.forEach((repo, r) => {
     for (let k = 0; k < repoSizes[r]; k++) {
@@ -53,6 +52,14 @@ export function makeBoard(seed) {
       });
     }
   });
+  // Six cards with no group: they float, near the cards they link to.
+  for (let k = 0; k < 6; k++) {
+    const id = `f${k}`;
+    nodes.push({
+      id, kind: 'pr', title: `floating ${k + 1}`, url: `https://example.test/${id}`, group: null, subgroup: null,
+      extra: true, width: 240, height: 100 + Math.floor(rand() * 91),
+    });
+  }
   // The order the cards are dragged in: shuffled, so no repo is always first.
   for (let i = nodes.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -98,6 +105,7 @@ export function overlappingPairs(nodes) {
 export function worstRows(nodes) {
   const clusters = new Map();
   for (const n of nodes) {
+    if (n.group == null) continue; // cards with no group are not a repo's cluster
     const key = `${n.group}/${n.subgroup ?? ''}`;
     clusters.set(key, [...(clusters.get(key) ?? []), n]);
   }
@@ -194,6 +202,14 @@ export function crossingPairs(nodes, groups) {
     if (outlinesClash(a, b, nested)) out.push(`${a.id}|${b.id}`);
   }
   return out;
+}
+// The cards with no group that touch a cloud. A card with no group floats outside every cloud.
+export function floatingInClouds(nodes, groups) {
+  const clouds = blobsFor(nodes, groups).filter((b) => b.rects.length)
+    .map((b) => solidOf(b.rects, b.parent === null ? GROUP_PAD : SUB_PAD));
+  return nodes.filter((n) => n.group == null)
+    .filter((n) => clouds.some((c) => separation(solidOf([rectOfNode(n)], 0), c, 0) !== null))
+    .map((n) => n.id);
 }
 // The groups that have cards but no cloud: a group whose cards are all tethered off its outline has lost its cloud.
 export function cloudlessGroups(nodes, groups) {
