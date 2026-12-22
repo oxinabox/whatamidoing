@@ -10,9 +10,9 @@ fetchers -> snapshots (github, linear) -> buildBoard -> board JSON -> page
 
 Snapshots hold what the APIs said. Only the board decides groups, colours and links. The page only draws the board.
 
-Fixed time for every fixture: `now` = `2026-12-22T10:00:00Z`.
+Fixed time for every fixture: `now` = `2026-12-22T10:00:00Z`. `now` is used only for `builtAt`.
 
-Timestamps are ISO 8601 in UTC with a `Z` and no milliseconds. Every field that is null is written as `null` in JSON.
+Timestamps are any valid ISO 8601 string, with or without milliseconds. Readers pass them through unchanged. Anyone who compares them parses them first with `Date.parse`. The Linear fixture has milliseconds and the GitHub fixture does not, so both forms are tested. Every field that is null is written as `null` in JSON.
 
 ## GitHub snapshot
 
@@ -113,7 +113,12 @@ Issue:
 | Field | Type | Null? | Meaning |
 |---|---|---|---|
 | `builtAt` | string | no | Equal to `now`. |
-| `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error }`. `error` is a string or null. |
+| `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. |
+
+Source failures. A source module throws an `Error` whose message a person can read. The server keeps the last good snapshot for each source. `buildBoard` receives a snapshot or null for each source, plus `errors`, which holds a message or null for each source.
+
+- A null snapshot gives no nodes from that source. The board still builds.
+- A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
 | `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review", `linked` "Linked". |
 | `nodes` | array | no | Each item appears once. |
 | `links` | array | no | |
@@ -189,10 +194,10 @@ A `ticket-pr` link exists when a ticket's attachments include the PR's url and b
 
 ### Turn
 
-Only `buildBoard` reads these rules. `prTurn(pr)` in `src/model/turn.js` returns the result.
+`prTurn(pr)` in `src/model/turn.js` applies these rules to one PR and returns `{ turn, approved, reviews }`. It sees only the PR, so it replays every event in the snapshot and never filters by `now`.
 
 1. If `isDraft`, the turn is `draft`.
-2. Otherwise, replay the timeline. Collect these events, after the PR was created and up to `now`, in time order:
+2. Otherwise, replay the timeline. Collect these events, in time order:
    - human reviews: `APPROVED` is an approval, `CHANGES_REQUESTED` or `COMMENTED` is a review. Bot reviews, deleted-account reviews, the author's own reviews, and `PENDING` or `DISMISSED` reviews are ignored.
    - `ReviewRequestedEvent`, `ReadyForReviewEvent` and `ConvertToDraftEvent`.
    - each push to the head branch.
@@ -243,6 +248,8 @@ Stack links join a PR to the PR or branch that it merges into. They come from tw
 
 A stack is a connected set of PRs and branches joined by these links. Any shown PR pulls in its whole stack.
 
+Matching is always within one repository (`nameWithOwner`). A branch name or PR number is only meaningful with its repository. Two repositories can share both, so a branch lookup and a PR-number lookup must both include the repository. Every stack link has the same repository at both ends.
+
 GitHub's own stack is `PullRequest.stack`, a `PullRequestStack` with `number`, `size`, `baseRefName` and `entries`. Each entry has a `position` and a `pullRequest`. The snapshot keeps `number`, `size`, `baseRefName`, and each entry's `position` and `pullRequest.number`.
 
 For each stack, the entry with the lowest `position` is the one nearest the base, and each higher entry merges into the entry directly below it. GitHub's schema does not say which end `position` starts from. This is an open point for the fetcher to check against a real stack. The fixtures assume the lowest position is nearest the base.
@@ -264,12 +271,14 @@ Nodes are sorted by group order, then by `id` as a plain string comparison. Link
 
 Names and arguments only.
 
-- `src/sources/github.js`: `fetchGithub({ org, graphql, rest })`, returns the GitHub snapshot.
-- `src/sources/linear.js`: `readLinear({ path })`, returns the Linear snapshot.
+- `src/sources/github.js`: `fetchGithub({ org, graphql, rest })`, returns the GitHub snapshot. Throws an `Error` with a readable message on failure.
+- `src/sources/linear.js`: `readLinear({ path })`, returns the Linear snapshot. Throws an `Error` with a readable message on failure.
 - `src/model/turn.js`: `prTurn(pr)`, returns `{ turn, approved, reviews }`.
-- `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids.
-- `src/model/board.js`: `buildBoard({ github, linear, now })`, returns the board.
-- `src/server.js`: `startServer({ port, getBoard })`, serves `web/` and `/api/board`.
+- `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids. Matches within one repository only.
+- `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
+- `src/server.js`: `startServer({ port, getBoard })`, serves `web/` and `/api/board`. Keeps the last good snapshot for each source when a fetch throws.
+
+Open point for the fetcher: GitHub's schema does not say which end of a stack `position` 1 is. See [Stacks](#stacks).
 
 ## Fixture cases
 
@@ -293,7 +302,11 @@ The test in `test/fixtures.test.js` finds each case by its values.
 | Already-merged base branch | `branch:acme/rocket:feat/done-thing` |
 | Ticket with two PRs | `ticket:ROCK-102` with `#102` and `#103` |
 | PR on two tickets | `pr:acme/rocket#106` with `ROCK-104` and `ROCK-105` |
-| Ticket with a merged PR, no link | `ticket:ROCK-140` |
+| Ticket with a merged PR, no link | `ticket:ROCK-140`, whose attachment is `acme/rocket#119`, merged per `branch:acme/rocket:feat/done-thing` |
+| Same branch name and PR number in two repositories, no link between them | `pr:acme/engine#122` and `pr:acme/rocket#122`, both on base `feat/old-api`. Each links only to its own repository's branch. |
+| No Linear snapshot | `board-linear-error.json`: no ticket nodes, no ticket-pr or blocked-by links, `sources.linear` has a null `fetchedAt` and an error |
+| Stale Linear snapshot | `board-stale-linear.json`: the same nodes as `board.json`, `sources.linear` keeps its `fetchedAt` and has an error |
+| Timestamps with and without milliseconds | Linear's `fetchedAt` has milliseconds, GitHub's does not |
 | In Review ticket without a PR | `ticket:ROCK-121` |
 | Unfinished blocker | `ticket:ROCK-130` blocks `ticket:ROCK-101` |
 | Finished blocker | `ticket:ROCK-131` blocks `ticket:ROCK-110` |
