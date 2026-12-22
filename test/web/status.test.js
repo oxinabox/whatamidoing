@@ -22,7 +22,7 @@ const reply = (body, status = 200) => ({ ok: status < 300, status, json: async (
 afterEach(() => mock.timers.reset());
 
 // The page's status, drawn on a fake document, with a fake clock and a fake server.
-function setup(answer) {
+function setup(answer, extra = {}) {
   mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
   const { document } = installDom();
   document.body = document.createElement('body');
@@ -35,6 +35,7 @@ function setup(answer) {
       return answer(url, init);
     },
     onBoard,
+    ...extra,
   });
   const box = document.body.children[0];
   const sky = document.body.children[1];
@@ -143,6 +144,21 @@ test('the pill counts its age on by itself, with no fetch', async () => {
   mock.timers.tick(60_000);
   assert.equal(t.text.textContent, 'Updated 3 min ago');
   assert.deepEqual(t.calls, ['GET /api/board']);
+});
+
+test('the canvas is asked to redraw when the pill changes size, and not on a tick that changes nothing', async () => {
+  const onResize = mock.fn();
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })), { onResize });
+  await t.api.load();
+  assert.equal(onResize.mock.callCount(), 0, 'the first measure is only a baseline');
+  mock.timers.tick(60_000);
+  assert.equal(onResize.mock.callCount(), 0, 'the age counting on does not change the size');
+  t.box.clientWidth = 300;
+  t.box.clientHeight = 40;
+  mock.timers.tick(10_000);
+  assert.equal(onResize.mock.callCount(), 1);
+  mock.timers.tick(10_000);
+  assert.equal(onResize.mock.callCount(), 1, 'the same size is not a change');
 });
 
 test('the details give each source its own age', async () => {

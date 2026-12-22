@@ -93,10 +93,12 @@ export function statusOf({ board, down = false, refreshError = null }, now) {
 }
 
 // The page's status: the pill, the sky line and the calls to the board's server. `onBoard` gets every new board.
-export function createStatus({ doc = document, fetch: get = globalThis.fetch, onBoard }) {
+// `onResize` is called when the pill's size changes, so the canvas can move its hints clear of the new size.
+export function createStatus({ doc = document, fetch: get = globalThis.fetch, onBoard, onResize = () => {} }) {
   const state = { board: null, down: false, busy: false, refreshError: null };
   let retry = null;
   let announced = '';
+  let size = null;
 
   const make = (tag, className) => {
     const node = doc.createElement(tag);
@@ -146,6 +148,9 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     announced = said;
     sky.hidden = !v.sky;
     skyText.textContent = v.sky ?? '';
+    const r = box.getBoundingClientRect();
+    if (size && (r.width !== size.width || r.height !== size.height)) onResize();
+    size = { width: r.width, height: r.height };
   }
   render();
   setInterval(render, TICK_MS);
