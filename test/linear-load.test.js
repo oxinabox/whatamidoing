@@ -259,6 +259,27 @@ test('a Retry-After that is neither seconds nor a date waits five minutes', asyn
   assert.equal((await load()).source, 'linear-api');
 });
 
+test('a saved file with a notice and a broken data field gives a Linear error, and GitHub still builds the board', async (t) => {
+  const path = (await tempRoot(t, {
+    'linear.json': JSON.stringify({ fetchedAt: '2026-12-22T09:10:00.000Z', source: 'linear-api', notice: 'No cycle.', data: {} }),
+  })) + '/linear.json';
+  const github = { fetchedAt: '2026-12-22T09:00:00.000Z', viewer: { login: 'me-user' }, prs: [], branches: [] };
+  let input;
+  const store = createStore({
+    loadGithub: async () => github,
+    loadLinear: () => readLinear({ path }),
+    build: (built) => {
+      input = built;
+      return buildBoard(built);
+    },
+  });
+  await store.refresh();
+  assert.equal(input.linear, null);
+  assert.match(input.errors.linear, /both a notice and data/);
+  assert.equal(store.getBoard().sources.github.fetchedAt, github.fetchedAt);
+  store.stop();
+});
+
 test('linearSource: the environment wins over .env, and .env fills in what the environment lacks', async (t) => {
   isolateEnv(t, ['LINEAR_API_KEY', 'WHATAMIDOING_ORG']);
   process.env.LINEAR_API_KEY = 'made-up-env-key';
