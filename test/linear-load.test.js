@@ -45,7 +45,7 @@ const issue = {
 
 // A Linear that answers like the real one, with one cycle and one ticket. `mode` says what happens next.
 function fakeLinear() {
-  const fake = { mode: 'ok', calls: 0, keys: [] };
+  const fake = { mode: 'ok', calls: 0, keys: [], header: null };
   fake.fetch = async (url, init) => {
     fake.calls += 1;
     fake.keys.push(init.headers.Authorization);
@@ -53,6 +53,7 @@ function fakeLinear() {
     if (fake.mode === 'badkey') return reply(401, {});
     if (fake.mode === 'limited') return reply(429, {}, { 'retry-after': '900' });
     if (fake.mode === 'limited-bare') return reply(429, {});
+    if (fake.mode === 'limited-header') return reply(429, {}, { 'retry-after': fake.header });
     if (fake.mode === 'nocycle') return data({ viewer: { id: 'usr_me' }, cycles: conn([]) });
     if (JSON.parse(init.body).query.includes('cycles(')) return data({ viewer: { id: 'usr_me', name: 'Alex' }, cycles: conn([cycle]) });
     return data({ issues: conn([issue]) });
@@ -146,6 +147,53 @@ test('a rate limit with no Retry-After waits five minutes', async () => {
   assert.equal((await load()).source, 'linear-api');
 });
 
+// A fake clock, in whole seconds, so an HTTP date (which has no milliseconds) reads back exactly.
+const START = Date.UTC(2026, 11, 22, 9, 0, 0);
+
+test('Retry-After as an HTTP date 15 minutes ahead waits until that date, on the fake clock', async () => {
+  const fake = fakeLinear();
+  let clock = START;
+  const load = createLinearLoader({ apiKey: KEY, staticPath: fixturePath, fetch: fake.fetch, now: () => clock });
+  fake.mode = 'limited-header';
+  fake.header = new Date(START + 15 * 60 * 1000).toUTCString();
+  await assert.rejects(load(), { code: 'rate-limited', retryAfterSeconds: 900 });
+
+  fake.mode = 'ok';
+  clock += 899_000;
+  await assert.rejects(load(), /Not asking again before/);
+  assert.equal(fake.calls, 1);
+
+  clock += 1_000;
+  assert.equal((await load()).source, 'linear-api');
+});
+
+test('Retry-After as a date already past means no wait', async () => {
+  const fake = fakeLinear();
+  const clock = START;
+  const load = createLinearLoader({ apiKey: KEY, staticPath: fixturePath, fetch: fake.fetch, now: () => clock });
+  fake.mode = 'limited-header';
+  fake.header = new Date(START - 60_000).toUTCString();
+  await assert.rejects(load(), { code: 'rate-limited', retryAfterSeconds: 0 });
+
+  fake.mode = 'ok';
+  assert.equal((await load()).source, 'linear-api');
+});
+
+test('a Retry-After that is neither seconds nor a date waits five minutes', async () => {
+  const fake = fakeLinear();
+  let clock = START;
+  const load = createLinearLoader({ apiKey: KEY, staticPath: fixturePath, fetch: fake.fetch, now: () => clock });
+  fake.mode = 'limited-header';
+  fake.header = 'soon';
+  await assert.rejects(load(), { code: 'rate-limited', retryAfterSeconds: 300 });
+
+  fake.mode = 'ok';
+  clock += 299_000;
+  await assert.rejects(load(), /Not asking again before/);
+  clock += 1_000;
+  assert.equal((await load()).source, 'linear-api');
+});
+
 test('linearSource: the environment wins over .env, and .env fills in what the environment lacks', async (t) => {
   isolateEnv(t, ['LINEAR_API_KEY', 'WHATAMIDOING_ORG']);
   process.env.LINEAR_API_KEY = 'made-up-env-key';
@@ -186,12 +234,13 @@ test('a good live fetch, then a network failure, then a bad key: the old Linear 
   });
   await store.refresh();
   const first = inputs[0].linear;
+  const firstTime = first.fetchedAt; // kept apart, so a store that edits the old object in place fails below
   assert.equal(first.source, 'linear-api');
 
   fake.mode = 'down';
   await store.refresh();
   assert.equal(inputs[1].linear, first);
-  assert.equal(inputs[1].linear.fetchedAt, first.fetchedAt);
+  assert.equal(inputs[1].linear.fetchedAt, firstTime);
   assert.match(inputs[1].errors.linear, /could not be reached/);
   assert.equal(inputs[1].github.fetchedAt, '2026-12-22T09:02:00.000Z');
 

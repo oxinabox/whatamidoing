@@ -40,13 +40,19 @@ const moreQuery = (name) => `query More($id: String!, $after: String) {
 }`;
 
 const badKey = () => new Error("Linear did not accept the API key. Check LINEAR_API_KEY, or make a personal API key in Linear's account settings.");
-const rateLimited = (retryAfter) => {
-  const seconds = Number(retryAfter);
-  return Object.assign(new Error('Linear is rate limiting this key. The next refresh will try again.'), {
-    code: 'rate-limited',
-    retryAfterSeconds: seconds > 0 ? seconds : null,
-  });
+const NO_HEADER_WAIT_S = 300; // five minutes, the board's refresh time
+// Retry-After is seconds or an HTTP date. A date already past means no wait; anything unreadable waits five minutes.
+const waitSeconds = (header, now) => {
+  const text = String(header ?? '').trim();
+  if (/^\d+(\.\d+)?$/.test(text)) return Number(text);
+  const at = Date.parse(text);
+  if (Number.isNaN(at)) return NO_HEADER_WAIT_S;
+  return Math.max(0, (at - now()) / 1000);
 };
+const rateLimited = (retryAfter, now) => Object.assign(new Error('Linear is rate limiting this key. The next refresh will try again.'), {
+  code: 'rate-limited',
+  retryAfterSeconds: waitSeconds(retryAfter, now),
+});
 
 // Decodes the JSON first, so a key spelled with JSON escapes is found, then removes the key from every
 // value, property name and text. A body that is not JSON gives null, as it always has.
@@ -92,7 +98,7 @@ const cleanError = (err, key) => {
   return out;
 };
 
-async function readSnapshot(apiKey, fetch) {
+async function readSnapshot(apiKey, fetch, now) {
   // Retries network failures and 5xx answers. Other answers are final.
   async function send(query, variables) {
     for (let attempt = 0; ; attempt += 1) {
@@ -123,11 +129,11 @@ async function readSnapshot(apiKey, fetch) {
   async function graphql(query, variables = {}) {
     const { res, body } = await send(query, variables);
     if (res.status === 401 || res.status === 403) throw badKey();
-    if (res.status === 429) throw rateLimited(res.headers.get('retry-after'));
+    if (res.status === 429) throw rateLimited(res.headers.get('retry-after'), now);
     if (body?.errors?.length) {
       // Linear marks these in extensions, and sends some with status 200 or 400.
       const kinds = body.errors.map((e) => `${e.extensions?.code ?? ''} ${e.extensions?.type ?? ''}`).join(' ');
-      if (/rate.?limit/i.test(kinds)) throw rateLimited(res.headers.get('retry-after'));
+      if (/rate.?limit/i.test(kinds)) throw rateLimited(res.headers.get('retry-after'), now);
       if (/auth/i.test(kinds)) throw badKey();
       throw new Error(`Linear error: ${body.errors.map((e) => e.message).join('; ')}`);
     }
@@ -165,10 +171,10 @@ async function readSnapshot(apiKey, fetch) {
   return snapshot;
 }
 
-export async function fetchLinear({ apiKey, fetch = globalThis.fetch }) {
+export async function fetchLinear({ apiKey, fetch = globalThis.fetch, now = Date.now }) {
   if (!apiKey) throw new Error('No Linear API key. Set LINEAR_API_KEY to a personal API key from Linear.');
   try {
-    return await readSnapshot(apiKey, fetch);
+    return await readSnapshot(apiKey, fetch, now);
   } catch (err) {
     throw cleanError(err, apiKey);
   }
@@ -187,10 +193,10 @@ export function createLinearLoader({ apiKey, staticPath, fetch = globalThis.fetc
       throw new Error(`Linear is rate limiting this key. Not asking again before ${new Date(retryAt).toISOString()}.`);
     }
     try {
-      return await fetchLinear({ apiKey: key, fetch });
+      return await fetchLinear({ apiKey: key, fetch, now });
     } catch (err) {
       if (err.code === 'no-active-cycle') return { empty: err.message };
-      if (err.code === 'rate-limited') retryAt = now() + (err.retryAfterSeconds ?? 300) * 1000;
+      if (err.code === 'rate-limited') retryAt = now() + err.retryAfterSeconds * 1000;
       throw err;
     }
   };
