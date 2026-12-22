@@ -1,0 +1,416 @@
+{
+  "fetchedAt": "2026-12-22T09:56:00Z",
+  "source": "fixture: invented tickets for tests",
+  "data": {
+    "viewer": {
+      "id": "usr_me",
+      "name": "Me"
+    },
+    "cycle": {
+      "id": "cyc_42",
+      "name": "Cycle 42",
+      "number": 42,
+      "startsAt": "2026-12-14T00:00:00Z",
+      "endsAt": "2026-12-28T00:00:00Z"
+    },
+    "issues": {
+      "nodes": [
+        {
+          "id": "lin_101",
+          "identifier": "ROCK-101",
+          "title": "Retry failed uploads",
+          "url": "https://linear.app/acme/issue/ROCK-101",
+          "description": "Failed uploads are retried with backoff.",
+          "priority": 2,
+          "priorityLabel": "High",
+          "estimate": 3,
+          "dueDate": null,
+          "updatedAt": "2026-12-21T15:00:00Z",
+          "state": { "name": "In Progress", "type": "started" },
+          "assignee": { "id": "usr_me", "name": "Me", "displayName": "Me", "avatarUrl": null },
+          "labels": { "nodes": [{ "name": "backend", "color": "#4ea7fc" }] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": {
+            "nodes": [
+              {
+                "type": "blocks",
+                "issue": {
+                  "id": "lin_130",
+                  "identifier": "ROCK-130",
+                  "title": "Migrate the schema",
+                  "url": "https://linear.app/acme/issue/ROCK-130",
+                  "state": { "name": "In Progress", "type": "started" }
+                }
+              }
+            ]
+          },
+          "attachments": {
+            "nodes": [
+              { "sourceType": "github", "title": "acme/rocket#101", "url": "https://github.com/acme/rocket/pull/101" }
+            ]
+          }
+        },
+        {
+          "id": "lin_102",
+          "identifier": "ROCK-102",
+          "title": "Show import progress",
+          "url": "https://linear.app/acme/issue/ROCK-102",
+          "description": "Show progress while a big import runs.",
+          "priority": 3,
+          "priorityLabel": "Medium",
+          "estimate": 5,
+          "dueDate": null,
+          "updatedAt": "2026-12-20T10:00:00Z",
+          "state": { "name": "In Review", "type": "started" },
+          "assignee": { "id": "usr_me", "name": "Me", "displayName": "Me", "avatarUrl": null },
+          "labels": { "nodes": [{ "name": "ui", "color": "#bb87ff" }] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": { "nodes": [] },
+          "attachments": {
+            "nodes": [
+              { "sourceType": "github", "title": "acme/rocket#102", "url": "https://github.com/acme/rocket/pull/102" },
+              { "sourceType": "github", "title": "acme/rocket#103", "url": "https://github.com/acme/rocket/pull/103" }
+            ]
+          }
+        },
+        {
+          "id": "lin_103",
+          "identifier": "ROCK-103",
+          "title": "Write config docs",
+          "url": "https://linear.app/acme/issue/ROCK-103",
+          "description": "Document every key in the config file.",
+          "priority": 4,
+          "priorityLabel": "Low",
+          "estimate": 1,
+          "dueDate": null,
+          "updatedAt": "2026-12-18T10:00:00Z",
+          "state": { "name": "Todo", "type": "unstarted" },
+          "assignee": { "id": "usr_me", "name": "Me", "displayName": "Me", "avatarUrl": null },
+          "labels": { "nodes": [] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": { "nodes": [] },
+          "attachments": { "nodes": [] }
+        },
+        {
+          "id": "lin_104",
+          "identifier": "ROCK-104",
+          "title": "Read config from the home folder",
+          "url": "https://linear.app/acme/issue/ROCK-104",
+          "description": "Read the config file from the home folder.",
+          "priority": 3,
+          "priorityLabel": "Medium",
+          "estimate": 2,
+          "dueDate": null,
+          "updatedAt": "2026-12-19T09:00:00Z",
+          "state": { "name": "In Progress", "type": "started" },
+          "assignee": { "id": "usr_me", "name": "Me", "displayName": "Me", "avatarUrl": null },
+          "labels": { "nodes": [{ "name": "backend", "color": "#4ea7fc" }] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": { "nodes": [] },
+          "attachments": {
+            "nodes": [
+              { "sourceType": "github", "title": "acme/rocket#106", "url": "https://github.com/acme/rocket/pull/106" }
+            ]
+          }
+        },
+        {
+          "id": "lin_105",
+          "identifier": "ROCK-105",
+          "title": "New layout for board cards",
+          "url": "https://linear.app/acme/issue/ROCK-105",
+          "description": "New layout for the board cards.",
+          "priority": 3,
+          "priorityLabel": "Medium",
+          "estimate": 3,
+          "dueDate": null,
+          "updatedAt": "2026-12-21T12:00:00Z",
+          "state": { "name": "In Review", "type": "started" },
+          "assignee": { "id": "usr_kim", "name": "Kim", "displayName": "Kim", "avatarUrl": null },
+          "labels": { "nodes": [{ "name": "ui", "color": "#bb87ff" }] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": { "nodes": [] },
+          "attachments": {
+            "nodes": [
+              { "sourceType": "github", "title": "acme/rocket#106", "url": "https://github.com/acme/rocket/pull/106" }
+            ]
+          }
+        },
+        {
+          "id": "lin_110",
+          "identifier": "ROCK-110",
+          "title": "Clean up logging",
+          "url": "https://linear.app/acme/issue/ROCK-110",
+          "description": "Remove the debug logging.",
+          "priority": 4,
+          "priorityLabel": "Low",
+          "estimate": 1,
+          "dueDate": null,
+          "updatedAt": "2026-12-17T10:00:00Z",
+          "state": { "name": "Todo", "type": "unstarted" },
+          "assignee": null,
+          "labels": { "nodes": [] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": {
+            "nodes": [
+              {
+                "type": "blocks",
+                "issue": {
+                  "id": "lin_131",
+                  "identifier": "ROCK-131",
+                  "title": "Pick a logo",
+                  "url": "https://linear.app/acme/issue/ROCK-131",
+                  "state": { "name": "Done", "type": "completed" }
+                }
+              }
+            ]
+          },
+          "attachments": { "nodes": [] }
+        },
+        {
+          "id": "lin_111",
+          "identifier": "ROCK-111",
+          "title": "Add a dark theme",
+          "url": "https://linear.app/acme/issue/ROCK-111",
+          "description": "Dark colours for the board.",
+          "priority": 4,
+          "priorityLabel": "Low",
+          "estimate": 2,
+          "dueDate": null,
+          "updatedAt": "2026-12-16T10:00:00Z",
+          "state": { "name": "Todo", "type": "unstarted" },
+          "assignee": { "id": "usr_alex", "name": "Alex", "displayName": "Alex", "avatarUrl": "https://avatars.example.com/u/alex" },
+          "labels": { "nodes": [] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": { "nodes": [] },
+          "attachments": { "nodes": [] }
+        },
+        {
+          "id": "lin_120",
+          "identifier": "ROCK-120",
+          "title": "Batch API calls",
+          "url": "https://linear.app/acme/issue/ROCK-120",
+          "description": "Batch API calls into groups of 50.",
+          "priority": 2,
+          "priorityLabel": "High",
+          "estimate": 5,
+          "dueDate": null,
+          "updatedAt": "2026-12-19T09:00:00Z",
+          "state": { "name": "In Review", "type": "started" },
+          "assignee": { "id": "usr_alex", "name": "Alex", "displayName": "Alex", "avatarUrl": "https://avatars.example.com/u/alex" },
+          "labels": { "nodes": [{ "name": "backend", "color": "#4ea7fc" }] },
+          "project": { "name": "Board" },
+          "relations": {
+            "nodes": [
+              {
+                "type": "related",
+                "relatedIssue": {
+                  "id": "lin_121",
+                  "identifier": "ROCK-121",
+                  "title": "Fix the timezone bug",
+                  "url": "https://linear.app/acme/issue/ROCK-121",
+                  "state": { "name": "In Review", "type": "started" }
+                }
+              }
+            ]
+          },
+          "inverseRelations": { "nodes": [] },
+          "attachments": {
+            "nodes": [
+              { "sourceType": "github", "title": "acme/rocket#301", "url": "https://github.com/acme/rocket/pull/301" }
+            ]
+          }
+        },
+        {
+          "id": "lin_121",
+          "identifier": "ROCK-121",
+          "title": "Fix the timezone bug",
+          "url": "https://linear.app/acme/issue/ROCK-121",
+          "description": "Dates are off by a day in some zones.",
+          "priority": 3,
+          "priorityLabel": "Medium",
+          "estimate": 2,
+          "dueDate": null,
+          "updatedAt": "2026-12-20T11:00:00Z",
+          "state": { "name": "In Review", "type": "started" },
+          "assignee": { "id": "usr_sam", "name": "Sam", "displayName": "Sam", "avatarUrl": null },
+          "labels": { "nodes": [] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": {
+            "nodes": [
+              {
+                "type": "related",
+                "issue": {
+                  "id": "lin_120",
+                  "identifier": "ROCK-120",
+                  "title": "Batch API calls",
+                  "url": "https://linear.app/acme/issue/ROCK-120",
+                  "state": { "name": "In Review", "type": "started" }
+                }
+              }
+            ]
+          },
+          "attachments": { "nodes": [] }
+        },
+        {
+          "id": "lin_130",
+          "identifier": "ROCK-130",
+          "title": "Migrate the schema",
+          "url": "https://linear.app/acme/issue/ROCK-130",
+          "description": "Move the tables to the new schema.",
+          "priority": 2,
+          "priorityLabel": "High",
+          "estimate": 5,
+          "dueDate": null,
+          "updatedAt": "2026-12-20T09:00:00Z",
+          "state": { "name": "In Progress", "type": "started" },
+          "assignee": { "id": "usr_alex", "name": "Alex", "displayName": "Alex", "avatarUrl": "https://avatars.example.com/u/alex" },
+          "labels": { "nodes": [{ "name": "db", "color": "#f9d0c4" }] },
+          "project": { "name": "Board" },
+          "relations": {
+            "nodes": [
+              {
+                "type": "blocks",
+                "relatedIssue": {
+                  "id": "lin_101",
+                  "identifier": "ROCK-101",
+                  "title": "Retry failed uploads",
+                  "url": "https://linear.app/acme/issue/ROCK-101",
+                  "state": { "name": "In Progress", "type": "started" }
+                }
+              }
+            ]
+          },
+          "inverseRelations": { "nodes": [] },
+          "attachments": { "nodes": [] }
+        },
+        {
+          "id": "lin_131",
+          "identifier": "ROCK-131",
+          "title": "Pick a logo",
+          "url": "https://linear.app/acme/issue/ROCK-131",
+          "description": "Choose the logo for the board.",
+          "priority": 4,
+          "priorityLabel": "Low",
+          "estimate": 1,
+          "dueDate": null,
+          "updatedAt": "2026-12-15T09:00:00Z",
+          "state": { "name": "Done", "type": "completed" },
+          "assignee": { "id": "usr_kim", "name": "Kim", "displayName": "Kim", "avatarUrl": null },
+          "labels": { "nodes": [] },
+          "project": { "name": "Board" },
+          "relations": {
+            "nodes": [
+              {
+                "type": "blocks",
+                "relatedIssue": {
+                  "id": "lin_110",
+                  "identifier": "ROCK-110",
+                  "title": "Clean up logging",
+                  "url": "https://linear.app/acme/issue/ROCK-110",
+                  "state": { "name": "Todo", "type": "unstarted" }
+                }
+              }
+            ]
+          },
+          "inverseRelations": { "nodes": [] },
+          "attachments": { "nodes": [] }
+        },
+        {
+          "id": "lin_132",
+          "identifier": "ROCK-132",
+          "title": "Retire the old endpoint",
+          "url": "https://linear.app/acme/issue/ROCK-132",
+          "description": "Remove the endpoint once clients have moved.",
+          "priority": 3,
+          "priorityLabel": "Medium",
+          "estimate": 2,
+          "dueDate": null,
+          "updatedAt": "2026-12-19T12:00:00Z",
+          "state": { "name": "In Progress", "type": "started" },
+          "assignee": { "id": "usr_sam", "name": "Sam", "displayName": "Sam", "avatarUrl": null },
+          "labels": { "nodes": [] },
+          "project": { "name": "Board" },
+          "relations": {
+            "nodes": [
+              {
+                "type": "blocks",
+                "relatedIssue": {
+                  "id": "lin_133",
+                  "identifier": "ROCK-133",
+                  "title": "Remove the old flag",
+                  "url": "https://linear.app/acme/issue/ROCK-133",
+                  "state": { "name": "Done", "type": "completed" }
+                }
+              }
+            ]
+          },
+          "inverseRelations": { "nodes": [] },
+          "attachments": { "nodes": [] }
+        },
+        {
+          "id": "lin_133",
+          "identifier": "ROCK-133",
+          "title": "Remove the old flag",
+          "url": "https://linear.app/acme/issue/ROCK-133",
+          "description": "Delete the old feature flag.",
+          "priority": 3,
+          "priorityLabel": "Medium",
+          "estimate": 1,
+          "dueDate": null,
+          "updatedAt": "2026-12-18T16:00:00Z",
+          "state": { "name": "Done", "type": "completed" },
+          "assignee": { "id": "usr_me", "name": "Me", "displayName": "Me", "avatarUrl": null },
+          "labels": { "nodes": [] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": {
+            "nodes": [
+              {
+                "type": "blocks",
+                "issue": {
+                  "id": "lin_132",
+                  "identifier": "ROCK-132",
+                  "title": "Retire the old endpoint",
+                  "url": "https://linear.app/acme/issue/ROCK-132",
+                  "state": { "name": "In Progress", "type": "started" }
+                }
+              }
+            ]
+          },
+          "attachments": { "nodes": [] }
+        },
+        {
+          "id": "lin_140",
+          "identifier": "ROCK-140",
+          "title": "Port the importer",
+          "url": "https://linear.app/acme/issue/ROCK-140",
+          "description": "Port the importer to the new API.",
+          "priority": 3,
+          "priorityLabel": "Medium",
+          "estimate": 3,
+          "dueDate": null,
+          "updatedAt": "2026-12-19T13:00:00Z",
+          "state": { "name": "In Progress", "type": "started" },
+          "assignee": { "id": "usr_me", "name": "Me", "displayName": "Me", "avatarUrl": null },
+          "labels": { "nodes": [] },
+          "project": { "name": "Board" },
+          "relations": { "nodes": [] },
+          "inverseRelations": { "nodes": [] },
+          "attachments": {
+            "nodes": [
+              { "sourceType": "github", "title": "acme/rocket#90", "url": "https://github.com/acme/rocket/pull/90" }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
