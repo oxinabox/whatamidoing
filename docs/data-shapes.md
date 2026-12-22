@@ -116,13 +116,14 @@ Issue:
 | `builtAt` | string | no | Equal to `now`. |
 | `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. |
 
+| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review". |
+| `nodes` | array | no | Each item appears once. |
+| `links` | array | no | |
+
 Source failures. A source module throws an `Error` whose message a person can read. The server keeps the last good snapshot for each source. `buildBoard` receives a snapshot or null for each source, plus `errors`, which holds a message or null for each source.
 
 - A null snapshot gives no nodes from that source. The board still builds.
 - A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
-| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review". |
-| `nodes` | array | no | Each item appears once. |
-| `links` | array | no | |
 
 Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for an extra node), `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).
 
@@ -153,13 +154,13 @@ Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `grou
 | `identifier` | string | no | |
 | `status` | string | no | State name, such as `In Review`. |
 | `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
-| `assignee` | string or null | yes | Assignee's name. |
+| `assignee` | string or null | yes | Assignee's name. Null means nobody. A blocker outside the cycle has no `assignee` field at all, because its assignee is not known. |
 | `mine` | bool | no | Assignee is the viewer. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
 | `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. |
 | `description` | string or null | yes | Null only for a blocker outside the cycle. |
 
-A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. Its `assignee`, `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
+A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. It has no `assignee` field, its `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
 
 `branch` nodes add:
 
@@ -167,7 +168,7 @@ A ticket that is only a blocker outside the cycle is built from its inverse-rela
 |---|---|---|---|
 | `repo` | string | no | `owner/repo`. |
 | `ci` | string or null | yes | |
-| `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login. |
+| `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login, or `unknown` when neither is set. |
 | `alreadyMerged` | bool | no | `mergedPr` is not null. |
 
 A branch's `title` is its name. Its `url` is `https://github.com/<owner>/<repo>/compare/<default>...<name>`, or the merged PR's url when `alreadyMerged`. Its `avatarUrl` is the head commit author's avatar, or null.
@@ -202,6 +203,8 @@ A `ticket-pr` link exists when a ticket's attachments include the PR's url and b
    - human reviews: `APPROVED` is an approval, `CHANGES_REQUESTED` or `COMMENTED` is a review. Bot reviews, deleted-account reviews, the author's own reviews, and `PENDING` or `DISMISSED` reviews are ignored.
    - `ReviewRequestedEvent`, `ReadyForReviewEvent` and `ConvertToDraftEvent`.
    - each push to the head branch.
+
+   Times are compared as parsed dates, so `10:05:00Z` and `10:05:00.000Z` are the same instant, and `10:05:00.500Z` is after `10:05:00Z`. Events at the same instant are ordered by kind name: approval, convert to draft, push, ready for review, review, review requested. So a push and a review at the same instant end on `author`, and a review and a new review request at the same instant end on `reviewer`. A review at `10:05:00Z` followed by a push at `10:05:00.500Z` ends on `reviewer`.
 3. Start in `draft` if the first of `ReadyForReviewEvent` and `ConvertToDraftEvent` is a ready event, otherwise start in `reviewer`.
 4. Apply each event:
 
@@ -283,7 +286,7 @@ Names and arguments only.
 - `src/model/turn.js`: `prTurn(pr)`, returns `{ turn, approved, reviews }`.
 - `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids. Matches within one repository only.
 - `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
-- `src/server.js`: `startServer({ port, getBoard })`, serves `web/` and `/api/board`. Keeps the last good snapshot for each source when a fetch throws.
+- `src/server.js`: `startServer({ port, store, webDir })`, serves the files of `webDir`, `GET /api/board` and `POST /api/refresh`. `POST /api/refresh` answers 500 with `{ error }` when the board cannot be built, and `GET /api/board` keeps the last good board. The last good snapshot per source is kept by `createStore` in `src/store.js`.
 
 ## Fixture cases
 
