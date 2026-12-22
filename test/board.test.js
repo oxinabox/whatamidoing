@@ -103,6 +103,48 @@ test('a branch whose head commit has no name or login is authored by unknown', (
   assert.equal(built.nodes.find((n) => n.id === 'branch:acme/rocket:feat/old-api').author, 'unknown');
 });
 
+const buildChanged = (edit) => {
+  const changed = JSON.parse(JSON.stringify(linear));
+  edit(changed.data.issues.nodes);
+  return buildBoard({ github, linear: changed, errors: { github: null, linear: null }, now: NOW });
+};
+const issueOf = (nodes, identifier) => nodes.find((i) => i.identifier === identifier);
+
+test("somebody else's ticket named In Review but completed is not shown, and has no link", () => {
+  const built = buildChanged((nodes) => {
+    issueOf(nodes, 'ROCK-120').state = { name: 'In Review', type: 'completed' };
+  });
+  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-120'), false);
+  assert.equal(built.links.some((l) => l.source === 'ticket:ROCK-120'), false);
+});
+
+test('a canceled blocker outside the cycle is not shown, and has no link', () => {
+  const built = buildChanged((nodes) => {
+    issueOf(nodes, 'ROCK-101').inverseRelations.nodes.push({
+      type: 'blocks',
+      issue: { id: 'lin_903', identifier: 'ROCK-903', title: 'Dropped idea', url: 'https://linear.app/acme/issue/ROCK-903', state: { name: 'Canceled', type: 'canceled' } },
+    });
+  });
+  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-903'), false);
+  assert.equal(built.links.some((l) => l.target === 'ticket:ROCK-903'), false);
+});
+
+test("somebody else's blocker finished in the cycle is not shown, even when its relation says unfinished", () => {
+  const built = buildChanged((nodes) => {
+    issueOf(nodes, 'ROCK-110').inverseRelations.nodes[0].issue.state = { name: 'In Progress', type: 'started' };
+  });
+  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-131'), false);
+  assert.equal(built.links.some((l) => l.target === 'ticket:ROCK-131'), false);
+});
+
+test("the viewer's own finished blocker keeps resolved true, even when its relation says unfinished", () => {
+  const built = buildChanged((nodes) => {
+    issueOf(nodes, 'ROCK-101').inverseRelations.nodes.find((r) => r.issue.identifier === 'ROCK-133').issue.state = { name: 'In Progress', type: 'started' };
+  });
+  assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-133').group, 'my-tasks');
+  assert.equal(built.links.find((l) => l.id === 'blocked-by:ticket:ROCK-101->ticket:ROCK-133').resolved, true);
+});
+
 test('with no GitHub snapshot the board is tickets only, and says why', () => {
   const built = buildBoard({ github: null, linear, errors: { github: 'GitHub did not answer', linear: null }, now: NOW });
   assert.equal(built.sources.github.fetchedAt, null);

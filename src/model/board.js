@@ -184,15 +184,16 @@ export function buildBoard({ github, linear, errors, now }) {
     const source = ticketId(issue.identifier);
     for (const rel of issue.inverseRelations.nodes) {
       if (rel.type !== 'blocks') continue;
-      const blocker = rel.issue;
-      const target = ticketId(blocker.identifier);
-      const resolved = FINISHED.has(blocker.state.type);
+      const target = ticketId(rel.issue.identifier);
+      // A blocker in the cycle is read from its cycle ticket, so its card and its state agree.
+      const cycleTicket = cycleById.get(target);
+      const resolved = FINISHED.has(cycleTicket ? cycleTicket.state.type : rel.issue.state.type);
       if (!nodes.has(target)) {
         // A finished blocker is shown only as the viewer's ticket, and those are already in nodes.
         if (resolved) continue;
-        nodes.set(target, cycleById.has(target)
-          ? ticketNode(cycleById.get(target), null, true, viewerId)
-          : outOfCycleNode(blocker));
+        nodes.set(target, cycleTicket
+          ? ticketNode(cycleTicket, null, true, viewerId)
+          : outOfCycleNode(rel.issue));
       }
       links.set(`blocked-by:${source}->${target}`, link('blocked-by', source, target, { resolved }));
     }
