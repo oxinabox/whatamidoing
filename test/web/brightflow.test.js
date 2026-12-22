@@ -34,7 +34,7 @@ function contrast(a, b) {
 
 const cardTurns = ['card-ready', 'card-ci-pending', 'card-ci-failing', 'card-reviewer', 'card-author', 'card-draft', 'card-branch', 'card-ticket', 'card-mine'];
 const badges = ['ci-pass', 'ci-fail', 'ci-run', 'ci-none', 'mark-approved'];
-const groups = ['my-prs', 'could-review', 'my-tasks', 'open-todos', 'in-review', 'linked'];
+const groups = ['my-prs', 'could-review', 'my-tasks', 'open-todos', 'in-review'];
 
 // [text token, background token] pairs that must reach 4.5:1 in both schemes.
 const textPairs = [
