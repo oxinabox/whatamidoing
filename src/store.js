@@ -15,6 +15,11 @@ export function createStore({ loadGithub, loadLinear, build, intervalMs }) {
       snapshots[name] = await loader();
       errors[name] = null;
     } catch (error) {
+      // A failure keeps the last data and its time, but not a notice: the error is what the page should say.
+      if (snapshots[name]?.notice !== undefined) {
+        snapshots[name] = { ...snapshots[name] };
+        delete snapshots[name].notice;
+      }
       errors[name] = error instanceof Error ? error.message : String(error);
     }
   }

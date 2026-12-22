@@ -93,6 +93,11 @@ test('a missing status type throws and says which field', async () => {
   await assert.rejects(readLinear({ path }), /data\.issues\.nodes\[1\]\.state\.type/);
 });
 
+test('a file holding null says the file should be an object, in those words', async () => {
+  const path = await writeTemp('null.json', 'null');
+  await assert.rejects(readLinear({ path }), (err) => err.message === `Linear file ${path} has the wrong shape: the file should be an object`);
+});
+
 test('a JSON array at the top level throws', async () => {
   const path = await writeTemp('array.json', '[]');
   await assert.rejects(readLinear({ path }), (err) => err instanceof Error

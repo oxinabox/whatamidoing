@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 // Shape of the Linear snapshot, as in docs/data-shapes.md. A rule is a predicate,
 // a plain object of field rules, or one of nullable / list / optional.
 const str = (v) => typeof v === 'string';
+const bool = (v) => typeof v === 'boolean';
 const date = (v) => str(v) && !Number.isNaN(Date.parse(v));
 const int = (v) => Number.isInteger(v);
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -34,7 +35,7 @@ const issue = {
   inverseRelations: { nodes: list({ type: str, issue: ticketRef }) },
   attachments: { nodes: list({ sourceType: str, title: str, url: str }) },
 };
-const schema = {
+export const schema = {
   fetchedAt: date,
   source: str,
   data: {
@@ -44,33 +45,58 @@ const schema = {
   },
 };
 
-const fail = (file, where, what) => {
-  throw new Error(`Linear file ${file} has the wrong shape: ${where || 'the file'} ${what}`);
+// The paging fields of one connection, as Linear's answers give them.
+export const pageRule = { nodes: list(obj), pageInfo: { hasNextPage: bool, endCursor: nullable(str) } };
+
+const fail = (source, where, what) => {
+  throw new Error(`${source} has the wrong shape: ${where} ${what}`);
 };
 
-const check = (file, value, rule, where) => {
+// `top` is what the caller calls the whole value, used in messages when `where` is empty.
+const check = (source, value, rule, where, top) => {
   if (typeof rule === 'function') {
-    if (!rule(value)) fail(file, where, 'is missing or has the wrong type');
+    if (!rule(value)) fail(source, where || top, 'is missing or has the wrong type');
     return;
   }
   if ('nullable' in rule) {
-    if (value !== null) check(file, value, rule.nullable, where);
+    if (value !== null) check(source, value, rule.nullable, where, top);
     return;
   }
   if ('optional' in rule) {
-    if (value !== undefined) check(file, value, rule.optional, where);
+    if (value !== undefined) check(source, value, rule.optional, where, top);
     return;
   }
   if ('list' in rule) {
-    if (!Array.isArray(value)) fail(file, where, 'should be a list');
-    value.forEach((item, i) => check(file, item, rule.list, `${where}[${i}]`));
+    if (!Array.isArray(value)) fail(source, where || top, 'should be a list');
+    value.forEach((item, i) => check(source, item, rule.list, `${where}[${i}]`, top));
     return;
   }
-  if (!obj(value)) fail(file, where, 'should be an object');
+  if (!obj(value)) fail(source, where || top, 'should be an object');
   for (const [key, sub] of Object.entries(rule)) {
-    check(file, value[key], sub, where ? `${where}.${key}` : key);
+    check(source, value[key], sub, where ? `${where}.${key}` : key, top);
   }
 };
+
+// Throws an Error that names `source` and the first field that is wrong. The rule defaults to the snapshot.
+export function checkShape(source, value, rule = schema, where = '', top = where || 'the top level') {
+  check(source, value, rule, where, top);
+}
+
+// Copies only the fields `rule` names. A field the answer lacks stays out, so checkShape reports it.
+// Optional fields are never copied, so an answer cannot slip in one we did not ask for.
+export function pick(raw, rule) {
+  if (typeof rule === 'function') return raw;
+  if ('nullable' in rule) return raw === null ? null : pick(raw, rule.nullable);
+  if ('optional' in rule) return undefined;
+  if ('list' in rule) return Array.isArray(raw) ? raw.map((item) => pick(item, rule.list)) : raw;
+  if (!obj(raw)) return raw;
+  const out = {};
+  for (const [key, sub] of Object.entries(rule)) {
+    const value = pick(raw[key], sub);
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
 
 export async function readLinear({ path }) {
   let text;
@@ -87,6 +113,6 @@ export async function readLinear({ path }) {
     // Not err.message: Node quotes pieces of the file in it, and the file is private.
     throw new Error(`Linear file ${path} is not valid JSON`);
   }
-  check(path, snapshot, schema, '');
+  checkShape(`Linear file ${path}`, snapshot, schema, '', 'the file');
   return snapshot;
 }

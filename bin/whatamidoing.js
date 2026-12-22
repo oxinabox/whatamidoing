@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { execFile, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import console from 'node:console';
 import process from 'node:process';
 import { dirname, join } from 'node:path';
@@ -8,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { createGithubClient } from '../src/sources/github-client.js';
 import { fetchGithub } from '../src/sources/github.js';
-import { readLinear } from '../src/sources/linear.js';
+import { linearSource } from '../src/linear-source.js';
 import { buildBoard } from '../src/model/board.js';
 import { browserEnv } from '../src/browser.js';
 import { createStore } from '../src/store.js';
@@ -16,7 +15,6 @@ import { startServer } from '../src/server.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const webDir = join(root, 'web');
-const linearPath = join(root, 'data', 'linear.json');
 const refreshMs = 5 * 60 * 1000;
 
 async function githubToken() {
@@ -46,8 +44,8 @@ async function main() {
     throw new Error(`--port must be a number from 1 to 65535, not "${values.port}".`);
   }
 
-  const envPath = join(root, '.env');
-  if (existsSync(envPath)) process.loadEnvFile(envPath);
+  // Loads .env first, so the settings below can come from it.
+  const loadLinear = linearSource({ root, fetch: globalThis.fetch });
 
   const org = process.env.WHATAMIDOING_ORG;
   if (!org) throw new Error('Set WHATAMIDOING_ORG to the GitHub organisation to watch, in the environment or in .env.');
@@ -55,7 +53,7 @@ async function main() {
   const { graphql, rest } = createGithubClient({ token: await githubToken(), fetch: globalThis.fetch });
   const store = createStore({
     loadGithub: () => fetchGithub({ org, graphql, rest }),
-    loadLinear: () => readLinear({ path: linearPath }),
+    loadLinear,
     build: buildBoard,
     intervalMs: refreshMs,
   });

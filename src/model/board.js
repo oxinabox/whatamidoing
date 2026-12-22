@@ -124,13 +124,20 @@ function branchNode(branch) {
   };
 }
 
-// Builds the board from the snapshots. A null snapshot gives no nodes from that source.
+// A source's line on the page. `notice` is there only when the source has something to say.
+const sourceLine = (snapshot, error) => ({
+  fetchedAt: snapshot ? snapshot.fetchedAt : null,
+  error: error ?? null,
+  ...(snapshot?.notice === undefined ? {} : { notice: snapshot.notice }),
+});
+
+// Builds the board from the snapshots. A null snapshot, or one with no data, gives no nodes from that source.
 export function buildBoard({ github, linear, errors, now }) {
   const viewerLogin = github ? github.viewer.login : null;
-  const viewerId = linear ? linear.data.viewer.id : null;
+  const viewerId = linear?.data ? linear.data.viewer.id : null;
   const prs = github ? github.prs : [];
   const branches = github ? github.branches : [];
-  const cycle = linear ? linear.data.issues.nodes : [];
+  const cycle = linear?.data ? linear.data.issues.nodes : [];
   const prByUrl = new Map(prs.map((pr) => [pr.url, pr]));
   const prById = new Map(prs.map((pr) => [prIdOf(pr), pr]));
   const branchById = new Map(branches.map((b) => [branchIdOf(b), b]));
@@ -212,8 +219,8 @@ export function buildBoard({ github, linear, errors, now }) {
   return {
     builtAt: now,
     sources: {
-      github: { fetchedAt: github ? github.fetchedAt : null, error: errors.github ?? null },
-      linear: { fetchedAt: linear ? linear.fetchedAt : null, error: errors.linear ?? null },
+      github: sourceLine(github, errors.github),
+      linear: sourceLine(linear, errors.linear),
     },
     groups: GROUPS,
     nodes: [...nodes.values()].sort((a, b) => groupRank(a) - groupRank(b) || byId(a, b)),
