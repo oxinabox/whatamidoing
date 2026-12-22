@@ -6,7 +6,11 @@
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "whatamidoing": "bin/whatamidoing.js"
+  },
   "scripts": {
+    "start": "node bin/whatamidoing.js",
     "test": "node --test",
     "lint": "eslint ."
   },
