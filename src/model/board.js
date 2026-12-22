@@ -185,6 +185,19 @@ export function buildBoard({ github, linear, errors, now }) {
     if (nodes.has(stackLink.source) && nodes.has(stackLink.target)) links.set(stackLink.id, stackLink);
   }
 
+  // One record per blocker, used for its card, whether it is shown, and resolved: the cycle's ticket, else the
+  // first relation that says finished (from any cycle ticket, hidden ones too), else the first relation found.
+  const relationOf = new Map();
+  for (const issue of cycle) {
+    for (const rel of issue.inverseRelations.nodes) {
+      if (rel.type !== 'blocks') continue;
+      const target = ticketId(rel.issue.identifier);
+      const kept = relationOf.get(target);
+      if (!kept || (!FINISHED.has(kept.state.type) && FINISHED.has(rel.issue.state.type))) relationOf.set(target, rel.issue);
+    }
+  }
+  const recordOf = (target) => cycleById.get(target) ?? relationOf.get(target);
+
   // Blockers of unfinished tickets from groups 3 to 5. Blockers are not followed further.
   const primary = cycle.filter((issue) => ticketGroup(issue, viewerId) && !FINISHED.has(issue.state.type));
   for (const issue of primary) {
@@ -192,15 +205,14 @@ export function buildBoard({ github, linear, errors, now }) {
     for (const rel of issue.inverseRelations.nodes) {
       if (rel.type !== 'blocks') continue;
       const target = ticketId(rel.issue.identifier);
-      // A blocker in the cycle is read from its cycle ticket, so its card and its state agree.
-      const cycleTicket = cycleById.get(target);
-      const resolved = FINISHED.has(cycleTicket ? cycleTicket.state.type : rel.issue.state.type);
+      const blocker = recordOf(target);
+      const resolved = FINISHED.has(blocker.state.type);
       if (!nodes.has(target)) {
         // A finished blocker is shown only as the viewer's ticket, and those are already in nodes.
         if (resolved) continue;
-        nodes.set(target, cycleTicket
-          ? ticketNode(cycleTicket, null, true, viewerId)
-          : outOfCycleNode(rel.issue));
+        nodes.set(target, cycleById.has(target)
+          ? ticketNode(blocker, null, true, viewerId)
+          : outOfCycleNode(blocker));
       }
       links.set(`blocked-by:${source}->${target}`, link('blocked-by', source, target, { resolved }));
     }
