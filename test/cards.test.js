@@ -152,7 +152,8 @@ test('a ticket with no assignee field is unknown, not unassigned; null still mea
   assert.equal(withClass(card, 'login').length, 0, 'no name line');
   assert.equal(withClass(card, 'avatar').length, 0, 'no avatar ring in its place');
   assert.equal(withClass(card, 'card-meta').length, 0, 'no empty row either');
-  assert.doesNotMatch(card.textContent + describedText(card), /assignee|unassigned/i);
+  const spoken = card.getAttribute('aria-describedby') ? describedText(card) : '';
+  assert.doesNotMatch(card.textContent + spoken, /assignee|unassigned/i);
   assert.equal(withClass(render('ticket:ROCK-110'), 'login')[0].textContent, 'Unassigned');
 });
 
@@ -279,13 +280,24 @@ test('a hostile ticket shows its text as text, with no links, pictures or markup
   assert.equal(withClass(card, 'card-title')[0].textContent, node.title);
 });
 
-test('every fixture node renders a card with a name and a description', () => {
+test('every fixture card has a name; a description only when there is something to describe', () => {
   for (const node of board.nodes) {
     const card = renderCard(node);
     assert.equal(card.dataset.id, node.id);
     assert.ok(card.getAttribute('aria-label').length > 10, node.id);
-    assert.ok(describedText(card).length > 10, node.id);
+    if (card.getAttribute('aria-describedby')) {
+      assert.ok(describedText(card).length > 0, node.id);
+    } else {
+      assert.equal(withClass(card, 'sr-only').length, 0, node.id);
+    }
   }
+});
+
+test('a card with nothing to describe has no empty description, but still says what it is and its state', () => {
+  const card = render('ticket:ROCK-150');
+  assert.equal(card.getAttribute('aria-describedby'), null);
+  assert.equal(withClass(card, 'sr-only').length, 0);
+  assert.equal(card.getAttribute('aria-label'), 'Ticket ROCK-150, Backfill the old exports. Backlog.');
 });
 
 test('the card is 200 to 260 px wide', () => {
