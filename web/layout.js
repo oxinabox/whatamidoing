@@ -191,8 +191,8 @@ function airForce(gap) {
 }
 
 // Rows: in a cluster of ROWS.min cards or more, no more than ROWS.max may share a top or a left edge within ROWS.near px.
-const ROWS = { min: 6, max: 3, near: 6 };
-const NUDGE = 12; // px a cluster that lines up is shaken by
+const ROWS = { min: 6, max: 3, near: 20 };
+const NUDGE = 30; // px a cluster that lines up is shaken by
 // The most cards that share one top or left edge within ROWS.near px, counting each card itself.
 function alignedWorst(list) {
   let worst = 0;
@@ -229,7 +229,7 @@ function* placeCluster(items, links) {
   // The person hates rows: a cluster of six or more may not line up, so a cluster that does is nudged, seeded by its
   // cards, and cleared of overlaps again.
   const nudge = seeded(items.map((it) => it.id).sort().join());
-  for (let tries = 0; tries < 20 && sims.length >= ROWS.min && alignedWorst(sims) > ROWS.max; tries++) {
+  for (let tries = 0; tries < 80 && sims.length >= ROWS.min && alignedWorst(sims) > ROWS.max; tries++) {
     for (const s of sims) { s.x += (nudge() * 2 - 1) * NUDGE; s.y += (nudge() * 2 - 1) * NUDGE; }
     yield* settle();
   }
@@ -249,11 +249,13 @@ function* pack(solids, pairs, gap, ticks) {
     A.x += (v[0] * wa) / tot; A.y += (v[1] * wa) / tot;
     B.x -= (v[0] * wb) / tot; B.y -= (v[1] * wb) / tot;
   };
-  const passes = (n) => {
+  // One pair at a time, yielding after each, so no slice runs long.
+  function* passes(n) {
     for (let pass = 0; pass < n; pass++) for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
       collide(solids[i], solids[j]);
+      yield;
     }
-  };
+  }
   for (let t = 0; t < ticks; t++) {
     for (const p of pairs) {
       const A = solids[p.a], B = solids[p.b];
@@ -269,8 +271,7 @@ function* pack(solids, pairs, gap, ticks) {
     const mx = solids.reduce((s, v) => s + v.x, 0) / solids.length;
     const my = solids.reduce((s, v) => s + v.y, 0) / solids.length;
     for (const s of solids) if (!s.fixed) { s.x += (mx - s.x) * 0.02; s.y += (my - s.y) * 0.02; }
-    passes(2);
-    yield;
+    yield* passes(2);
   }
   // The last word goes to the air: no two solids may end up closer than the gap.
   for (let t = 0; t < 200; t++) {
@@ -278,10 +279,10 @@ function* pack(solids, pairs, gap, ticks) {
     for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
       const A = solids[i], B = solids[j];
       if (Math.hypot(B.x - A.x, B.y - A.y) < A.r + B.r + gap && separation(A, B, gap)) any = true;
+      yield;
     }
     if (!any) break;
-    passes(1);
-    yield;
+    yield* passes(1);
   }
 }
 
@@ -718,7 +719,7 @@ export function frameBoth(a, b, size, minK, insets = INSETS) {
 // from the middle of the screen to its target meets the edge, and hints on one edge are spread out so none
 // covers another. Returns a Map of target id to the hint's top-left corner.
 // `avoid` is the top-right block the controls take: {right, top} in px. Hints keep out of it.
-export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avoid = { right: 0, top: 0 } } = {}) {
+export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avoid = { right: 0, top: 0 }, blocked = [] } = {}) {
   const cx = size.width / 2, cy = size.height / 2;
   const sides = { top: [], bottom: [], left: [], right: [] };
   for (const t of targets) {
@@ -730,6 +731,23 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
     const vertical = side === 'left' || side === 'right';
     sides[side].push({ id: t.id, w: t.w, len: vertical ? height : t.w, at: vertical ? cy + dy * s : cx + dx * s });
   }
+  // A hint over a card hides the card's title, so it slides along its edge to the nearest stretch with no card under it.
+  // shortcut: a slid hint is not checked against the other hints on its edge, upgrade if two ever meet.
+  const SLIDE = 8; // px per slide
+  const clearSpot = (side, w, x, y) => {
+    const vertical = side === 'left' || side === 'right';
+    const hit = (p) => blocked.some((b) => p.x < b.x + b.width && b.x < p.x + w && p.y < b.y + b.height && b.y < p.y + height);
+    const end = vertical ? size.height - inset - height : size.width - inset - w;
+    const at = vertical ? y : x;
+    for (let d = 0; d <= end; d += SLIDE) {
+      for (const v of [at - d, at + d]) {
+        if (v < inset || v > end) continue;
+        const p = vertical ? { x, y: v } : { x: v, y };
+        if (!hit(p)) return p;
+      }
+    }
+    return { x, y };
+  };
   const spots = new Map();
   for (const [side, list] of Object.entries(sides)) {
     list.sort((a, b) => a.at - b.at);
@@ -752,7 +770,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
     for (const h of list) {
       const x = side === 'left' ? inset : side === 'right' ? size.width - inset - h.w : h.at - h.w / 2;
       const y = side === 'top' ? inset : side === 'bottom' ? size.height - inset - height : h.at - height / 2;
-      spots.set(h.id, { x, y });
+      spots.set(h.id, clearSpot(side, h.w, x, y));
     }
   }
   return spots;

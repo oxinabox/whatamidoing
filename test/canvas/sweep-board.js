@@ -5,7 +5,7 @@
 import { blobsFor } from '../../web/layout.js';
 import { blobShape, GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 
-export const ROWS_WINDOW = 6; // px: cards whose top or left edges are this close count as sharing an edge
+export const ROWS_WINDOW = 20; // px: cards whose top or left edges are this close count as sharing an edge
 export const ROWS_MAX = 3; // most cards of a cluster of 6 or more that may share one edge
 
 export function mulberry32(seed) {
@@ -23,13 +23,14 @@ const REPOS = [
   'acme/rocket', 'acme/orbit', 'acme/comet', 'acme/nova', 'acme/quasar', 'acme/pulsar', 'acme/nebula',
   'acme/galaxy', 'acme/meteor', 'acme/lunar', 'acme/solar', 'acme/zenith', 'acme/apex',
 ];
+// The six groups of the real board, in the order docs/data-shapes.md gives them.
 const GROUPS = [
   { id: 'my-prs', title: 'My CBH PRs' },
-  { id: 'review', title: 'Waiting for review' },
-  { id: 'author', title: 'Waiting for author' },
-  { id: 'drafts', title: 'Drafts' },
-  { id: 'todos', title: 'Open todos' },
-  { id: 'mine', title: 'My tasks' },
+  { id: 'could-review', title: 'Things I could Review' },
+  { id: 'my-tasks', title: 'My tasks' },
+  { id: 'open-todos', title: 'Open todos' },
+  { id: 'in-review', title: 'In review' },
+  { id: 'linked', title: 'Linked' },
 ];
 
 // Board data in the shape canvas.show() takes: nodes with a group and a repo (subgroup), and links.

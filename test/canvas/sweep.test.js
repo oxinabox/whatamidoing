@@ -90,7 +90,7 @@ function runSeed(seed) {
 
   // Reload with three new cards: the old cards stay exactly where they were.
   const repos = ['acme/rocket', 'acme/brand-new', 'acme/orbit'];
-  const groupsFor = ['my-prs', 'review', 'todos'];
+  const groupsFor = ['my-prs', 'could-review', 'open-todos'];
   const existing = reloaded.slice();
   repos.forEach((repo, k) => {
     const node = { ...layoutNode({ id: `new${k}`, group: groupsFor[k], subgroup: repo, width: 240, height: 130 }) };

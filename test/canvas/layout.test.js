@@ -255,6 +255,15 @@ test('edge hints on one edge are spread out and sit on the side of their group',
   assert.equal(spots.get('far-right').x, size.width - 16 - 120, 'a group on the right sits on the right edge');
 });
 
+test('an edge hint over a card slides along its edge to a clear stretch', () => {
+  const size = { width: 1440, height: 900 };
+  const card = { x: 0, y: 380, width: 200, height: 140 }; // covers the left edge where the hint wants to go
+  const spot = hintSpots([{ id: 'a', x: -300, y: 450, w: 120 }], size, { inset: 0, height: 24, blocked: [card] }).get('a');
+  assert.equal(spot.x, 0, 'still flush with the left edge');
+  const hit = spot.y < card.y + card.height && card.y < spot.y + 24;
+  assert.equal(hit, false, 'and clear of the card');
+});
+
 test('edge hints can sit flush with the screen edge', () => {
   const size = { width: 1440, height: 900 };
   const spots = hintSpots([{ id: 'a', x: -300, y: 440, w: 120 }], size, { inset: 0, height: 24 });

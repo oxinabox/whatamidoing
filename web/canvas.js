@@ -181,7 +181,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const spots = hintSpots(
       targets.map((t) => ({ id: t.id, x: t.x, y: t.y, w: HINT.pad + HINT.char * t.label.length })),
       s,
-      { avoid: CONTROLS, inset: HINT.inset, height: HINT.height },
+      { avoid: CONTROLS, inset: HINT.inset, height: HINT.height, blocked: [...items.values()].map(({ node }) => screenOf(rectOf(node))) },
     );
     runs = new Map(targets.map((t) => [t.id, t.run]));
     for (const t of targets) {
