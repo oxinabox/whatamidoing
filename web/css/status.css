@@ -1,0 +1,130 @@
+/* The status pill, top left. Its buttons copy the zoom buttons' look from canvas.css, with the same tokens. Colours and
+   fonts come only from tokens (css/tokens.md). The width stops short of the zoom buttons and the minimap on the right.
+   The root class is not `.status`: cards.css already uses that for a card's status chip. */
+.board-status button {
+  font: inherit;
+  color: var(--button-ink);
+  background: var(--button-bg);
+  border: var(--button-border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  padding: 4px 10px;
+  min-width: 34px;
+  cursor: pointer;
+}
+.board-status button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--focus-halo);
+}
+.board-status {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: min(calc(100vw - 232px), 320px);
+  font-family: var(--font-text); /* the pill sits beside the canvas, not inside it, so it does not inherit the canvas font */
+}
+.board-status .status-pill {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere; /* a long message from a source wraps instead of running past the pill */
+  min-width: 0;
+}
+.board-status[data-tone="warn"] .status-pill {
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+}
+
+.board-status .status-refresh {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  line-height: 1;
+}
+.board-status.busy .status-refresh { opacity: 0.6; cursor: progress; }
+.status-icon { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .board-status.busy .status-icon { animation: status-turn 900ms linear infinite; }
+}
+@keyframes status-turn { to { transform: rotate(360deg); } }
+
+/* The details show when the `open` class is set (status.js: hover, click or Enter/Space, and not after Escape or a second
+   click until the pointer leaves). The bridge keeps the hover from breaking in the gap under the pill. */
+.status-details {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 232px)); /* the same room the pill has: clear of the zoom buttons and minimap */
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+  color: var(--ink);
+  background: var(--panel-bg);
+  border: var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+}
+.status-details::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -8px;
+  height: 8px;
+}
+.board-status.open .status-details { display: block; }
+.status-details p { margin: 2px 0; font-size: 14px; line-height: 18px; }
+.status-details .status-error { color: var(--ink-soft); }
+
+/* A narrow window has no room beside the zoom buttons and the minimap, which stack at the top right. So the pill goes
+   to the bottom left, and its details open upward. Nothing else lives there. */
+@media (max-width: 480px) {
+  .board-status {
+    top: auto;
+    bottom: 12px;
+    max-width: calc(100vw - 24px);
+  }
+  .status-details { top: auto; bottom: calc(100% + 4px); max-width: calc(100vw - 24px); }
+  .status-details::before { top: auto; bottom: -8px; }
+}
+
+/* Read by a screen reader only: a change to or from a failure. */
+.status-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The friendly line in the middle of an empty sky. It takes no pointer, so the canvas under it still pans. */
+.status-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+.status-sky[hidden] { display: none; }
+.status-sky p {
+  margin: 0;
+  max-width: 360px;
+  text-align: center;
+  font-family: var(--font-text);
+  font-size: 18px;
+  line-height: 24px;
+  color: var(--page-ink);
+}

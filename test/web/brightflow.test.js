@@ -43,6 +43,7 @@ const textPairs = [
   ['--ink', '--panel-bg'],
   ['--ink-soft', '--panel-bg'],
   ['--button-ink', '--button-bg'],
+  ['--warn-ink', '--warn-bg'],
   // Link labels are inked on a pill of focus-halo.
   ['--ink', '--focus-halo'],
   ...cardTurns.map((c) => [`--${c}-ink`, `--${c}-bg`]),

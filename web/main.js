@@ -3,8 +3,16 @@ import { renderCard } from './cards.js';
 import { createLinks } from './links.js';
 import { createBlobs } from './blobs.js';
 import { applyTheme } from './theme.js';
+import { createStatus } from './status.js';
 
-applyTheme('brightflow');
+// The cards are measured with their border and font, so the first board waits for the theme's stylesheet to load or
+// fail. The pill does not wait. A failed theme still shows the board, unstyled, rather than an empty page.
+const theme = applyTheme('brightflow');
+const themed = new Promise((done) => {
+  theme.addEventListener('load', done);
+  theme.addEventListener('error', done);
+});
+const status = createStatus({ onBoard: (board) => themed.then(() => canvas.show(board)), onResize: () => canvas.redraw() });
 const canvas = createCanvas({
   root: document.querySelector('#canvas'),
   renderCard,
@@ -12,24 +20,6 @@ const canvas = createCanvas({
   createBlobs,
   storage: { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) }, // reading `localStorage` can throw
   reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+  reserved: () => status.rect(), // the status pill: hints keep clear of it
 });
-
-// Task 18 adds the header and status. Until then a failed load only logs.
-// A 503 means the first board is still being built: ask again in 2 seconds, not a minute.
-let retry = 0;
-async function load() {
-  clearTimeout(retry);
-  try {
-    const res = await fetch('/api/board');
-    if (res.status === 503) {
-      retry = setTimeout(load, 2000);
-      return;
-    }
-    if (!res.ok) throw new Error(`board ${res.status}`);
-    canvas.show(await res.json());
-  } catch (err) {
-    console.error(err);
-  }
-}
-load();
-setInterval(load, 60_000);
+status.load();
