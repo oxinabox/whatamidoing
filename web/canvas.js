@@ -32,6 +32,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   const back = [];
   const items = new Map(); // id -> { data, node, slot, stopSig }
   let groups = [], links = [];
+  let sources = null; // the board's account of its sources; null before the first board
   let blobList = [], rects = new Map();
   let drawnK = null; // the zoom the cards, blobs and links were last drawn at
   let hoverId = null, focusId = null;
@@ -216,13 +217,21 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     }
   }
 
+  // A card whose source failed is not gone: its saved place is kept until a good answer comes without it.
+  const failed = (id) => {
+    const source = sources[id.startsWith('ticket:') ? 'linear' : 'github'];
+    return !!source && (!!source.error || !source.fetchedAt);
+  };
+
   // The view is saved after a short pause, so a drag does not write on every move.
-  // Never saves a drag in progress: the drop (or cancel) saves what it settles on.
+  // Never saves a drag in progress (the drop or cancel saves what it settles on), a board still being placed, or
+  // anything before the first board.
   function persist() {
-    if (dragging) return;
+    if (dragging || placing || !sources) return;
+    const kept = Object.entries(known).filter(([id]) => !items.has(id) && failed(id));
     const nodes = savedOf([...items.values()].map(({ node }) => layout.placeOf(node))); // where a drop is easing to
-    known = nodes;
-    if (viewSet) store.save({ view, nodes, away: layout.away() });
+    known = { ...Object.fromEntries(kept), ...nodes };
+    if (viewSet) store.save({ view, nodes: known, away: layout.away() });
   }
   // The layout has come to rest, after a first placement or a drop. A placed board is drawn and shown by the next
   // frame, and a board with no stored view starts on the centre group, which is only known now.
@@ -652,6 +661,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   function show(board) {
     if (dragging) { pendingBoard = board; return; } // nothing changes under a drag: the drop applies it
     groups = board.groups;
+    sources = board.sources ?? {};
     const ids = new Set(board.nodes.map((n) => n.id));
     if (gesture?.nodeId && !ids.has(gesture.nodeId)) gesture.cancel();
     for (const [id, item] of items) {
@@ -704,14 +714,14 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const moved = new Set(rehomed.filter((n) => !(n.tether && n.pinned && n.group != null)));
     for (const node of moved) Object.assign(node, { pinned: false, tether: 0 });
     layout.setGraph(nodes, links, groups);
-    if (fresh.length && !nodes.some((n) => known[n.id])) {
+    // A board that comes during the first placing starts the placing again, with that board.
+    if (placing || (fresh.length && !nodes.some((n) => known[n.id]))) {
       for (const { slot } of items.values()) slot.classList.add('placing');
       placing = true;
       layout.placeAll(nodes);
-    } else if (!placing) { // nothing is moved or saved of a board still being placed
+    } else {
       // One at a time, each against the cards that have a place: a card still waiting is not a neighbour.
       const waiting = new Set([...moved, ...fresh]), queue = nodes.filter((n) => waiting.has(n));
-      const separated = layout.separate(waiting);
       const placed = new Set(nodes.filter((n) => !waiting.has(n)).map((n) => n.id));
       while (queue.length) {
         const node = takeNext(queue, placed, links);
@@ -723,11 +733,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         placed.add(node.id);
         items.get(node.id).slot.classList.add('arriving');
       }
-      // Only when something moved or a home is not recorded yet (a new card, a new home, an older save): a board that
-      // came in part must not wipe the places of the cards it lacks.
-      if (separated || nodes.some((n) => known[n.id]?.[4] !== homeOf(n))) persist();
+      layout.separate(); // only now that every card has a place, so every card counts when a cloud's body is chosen
     }
     if (!layout.busy()) startView();
+    persist(); // every board is saved as soon as it is placed: an older save learns its groups at its first opening
     paint('nodes');
   }
 

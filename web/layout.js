@@ -1025,19 +1025,11 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       onEnd();
     },
     // After a refresh or a reload, cards may lie on each other: one grew, or its text is set in another font. The taller
-    // one stays where it is and does what a dropped card does. The cards in `waiting` have no place yet, so nothing
-    // counts them. Returns true when anything lay on anything.
-    separate(waiting) {
-      const all = nodes;
-      nodes = all.filter((n) => !waiting.has(n));
-      let did = false;
+    // one stays where it is and does what a dropped card does.
+    separate() {
       for (const n of [...nodes].sort((a, b) => b.height - a.height)) {
-        if (!nodes.some((m) => m !== n && overlaps(n, m))) continue;
-        settleDrop(n);
-        did = true;
+        if (nodes.some((m) => m !== n && overlaps(n, m))) settleDrop(n);
       }
-      nodes = all;
-      return did;
     },
     // A cancelled drag: every card goes back to where it was when the drag began, and nothing is dropped.
     cancel(n) {
