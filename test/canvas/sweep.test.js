@@ -4,7 +4,7 @@
 /* global console, performance */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayout, placeNew } from '../../web/layout.js';
+import { createLayout, placeNew, PUSH_AIR } from '../../web/layout.js';
 import {
   makeBoard, layoutNode, crossingPairs, overlappingPairs, worstRows, ROWS_MAX,
 } from './sweep-board.js';
@@ -123,4 +123,44 @@ test('20 seeded boards: placed, dragged card by card, saved, reloaded, and given
   console.log(`sweep: slowest placement call ${placeMs.toFixed(1)} ms, slowest whole drag ${dragMs.toFixed(1)} ms, worst drop error ${dragErr.toFixed(3)} px`);
   console.log(`sweep: total ${(total / 1000).toFixed(1)} s`);
   assert.ok(total < 20000, `the sweep took ${(total / 1000).toFixed(1)} s`);
+});
+
+// One card dragged right through the 16-card cluster and out the far side, to open space. Cards it does not touch at
+// the end (its followers aside) must be back where they started: a drag does not leave a trail of pushed cards.
+test('a card dragged through the 16-card cluster and out the far side leaves untouched cards where they were', () => {
+  const board = makeBoard(1);
+  const nodes = board.nodes.map(layoutNode);
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, board.links, board.groups);
+  layout.placeAll(nodes);
+  settle(layout);
+  const cluster = nodes.filter((n) => n.subgroup === 'acme/rocket');
+  assert.equal(cluster.length, 16);
+  const card = cluster.reduce((a, b) => (b.x < a.x ? b : a));
+  const right = Math.max(...cluster.map((n) => n.x + n.width / 2));
+  const start = new Map(nodes.map((n) => [n, { x: n.x, y: n.y }]));
+  const followers = new Set(board.links
+    .filter((l) => l.source === card.id || l.target === card.id)
+    .map((l) => (l.source === card.id ? l.target : l.source)));
+  const touches = (c, m) => Math.abs(c.x - m.x) < (c.width + m.width) / 2 + PUSH_AIR && Math.abs(c.y - m.y) < (c.height + m.height) / 2 + PUSH_AIR;
+  // The pointer moves right until it is past the cluster and the card touches no card's start place: that is where it
+  // is dropped. (A card's current place can be a push away from its start, so the start is what counts.)
+  const y = card.y;
+  const atStart = (m) => ({ ...m, x: start.get(m).x, y: start.get(m).y });
+  layout.hold(card);
+  let endX = card.x;
+  for (let x = card.x + STEP; ; x += STEP) {
+    layout.move(card, x, y);
+    settle(layout);
+    endX = x;
+    if (x > right && !nodes.some((m) => m !== card && touches({ ...card, x }, atStart(m)))) break;
+    assert.ok(x < right + 5000, 'the drag never got clear of the cluster');
+  }
+  layout.release(card);
+  settle(layout);
+  assert.ok(Math.abs(card.x - endX) < 0.5 && Math.abs(card.y - y) < 0.5, 'the card is dropped at the pointer');
+  const off = nodes.filter((m) => m !== card && !followers.has(m.id)
+    && !touches(card, atStart(m)) && Math.hypot(m.x - start.get(m).x, m.y - start.get(m).y) > 0.5);
+  assert.deepEqual(off.map((m) => `${m.id} moved ${Math.hypot(m.x - start.get(m).x, m.y - start.get(m).y).toFixed(1)} px`), [],
+    'cards the drag does not touch at the end are where they started');
 });

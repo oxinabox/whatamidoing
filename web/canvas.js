@@ -42,6 +42,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   let frameId = 0, saveTimer = 0;
   let dirty = { nodes: false, view: false };
   let placing = false, placed = false; // a board is being placed, hidden; placed: it came to rest in the last frame
+  let lastFrame = null; // the time of the last frame, so easing runs on real time
   let runs = new Map(); // hint id -> what it does
   const hints = new Map();
 
@@ -63,7 +64,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   bar.className = 'canvas-bar';
   root.append(world, controls);
 
-  const layout = createLayout({ onEnd: settled });
+  const layout = createLayout({ onEnd: settled, reduced });
   const blobs = createBlobs(blobLayer, { titles: titleLayer });
   const lines = createLinks(lineLayer, { onFollow: followLink, front: frontLayer });
   const minimap = createMinimap(controls, { onMove: centreAt });
@@ -118,10 +119,12 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   function frame(now) {
     frameId = 0;
     frameSize = { width: root.clientWidth, height: root.clientHeight }; // read before this frame writes anything
+    const dt = Math.min(50, now - (lastFrame ?? now - 16));
+    lastFrame = now;
     if (anim) stepAnim(now);
     if (glideV) stepGlide(now);
     if (edgeTick) edgeTick();
-    if (layout.step(LAYOUT_MS) && !placing) dirty.nodes = true;
+    if (layout.step(LAYOUT_MS, dt) && !placing) dirty.nodes = true;
     if (placed) {
       placed = false;
       dirty.nodes = true;
@@ -423,26 +426,30 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       place();
       paint('nodes');
     };
-    const end = (ev) => {
+    // A drop keeps the places the drag worked out. A cancel (pointer cancel, a new press, a removed card) puts every
+    // card back where the drag began.
+    const end = (ev, cancelled = false) => {
       if (ev.pointerId !== id) return;
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', down);
       gesture = null;
       edgeTick = null;
       if (!moved) return;
       item.slot.classList.remove('dragging');
       root.classList.remove('dragging');
-      swallowClick();
-      layout.release(n);
+      if (cancelled) layout.cancel(n);
+      else { swallowClick(); layout.release(n); }
       paint('nodes');
     };
+    const up = (ev) => end(ev, false);
+    const down = (ev) => end(ev, true);
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', down);
     return {
       nodeId: n.id,
-      cancel: () => end({ pointerId: id }),
+      cancel: () => end({ pointerId: id }, true),
     };
   }
 

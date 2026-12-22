@@ -27,6 +27,9 @@ export const CENTRE_GROUP = 'my-prs'; // the group placed in the middle, and the
 const TICKS = { cluster: 300, cards: 150, groups: 200 };
 const SPIRAL = 24, NEAR = 1200, FAR = 4000; // spiral candidates for a new card: near ones stay in their outline
 const STEP_MS = 4; // ms of layout work per frame, the rest of the 8 ms goes to drawing
+const FRAME_MS = 16; // the frame time assumed when a caller gives none
+const EASE_MS = 40; // a drawn card eases towards its goal with this time constant: 95% of the way in 120 ms
+const SNAP = 0.25; // px from its goal at which a drawn card is set exactly there, and the easing stops
 
 const now = () => globalThis.performance.now();
 const hash = (s) => {
@@ -444,22 +447,27 @@ export function savedOf(nodes) {
   return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER]]));
 }
 
-// Job B: one card moved by hand. The pointer's card is exact; push moves the rest. Work happens only when the pointer
-// moved, and only the cards that were touched are looked at.
-export function createLayout({ onEnd = () => {} } = {}) {
+// Job B: one card moved by hand. Every card's place is worked out from where the cards were when the drag began and
+// where the held card is now, never from the last frame: a card the held card has passed goes back. The held card is
+// exact; the drawn cards ease towards their places, and a drop sets them there at once.
+export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
   let nodes = [], links = [], groups = [], byId = new Map(), adj = new Map();
   let job = null; // the placement in progress: a generator
   let held = null, target = null, followers = [], moving = new Set(), pending = false;
+  let starts = new Map(); // node -> {x, y} where it was when the drag began
+  let goals = null; // node -> {x, y} where the drag puts it, worked out from the starts
+  let easing = false; // some drawn card is still on its way to its goal
 
   const neighbours = (n) => (adj.get(n.id) ?? []).map((id) => byId.get(id)).filter((m) => m && m !== n);
 
-  // Pushes every card that overlaps a card in `queue` out of its way, the shortest way, until none overlaps.
-  // `fixed` is the held card, which never moves. A pushed card keeps GAP from the card that pushed it.
-  function resolve(queue, fixed) {
+  // Pushes every card that overlaps a card in `queue` out of its way, the shortest way, until none overlaps. `fixed`
+  // never moves. A pushed card keeps PUSH_AIR from the card that pushed it. Returns the cards pushed.
+  function resolve(queue, fixed, list) {
+    const pushed = new Set();
     let guard = 0;
     while (queue.length && guard++ < 20000) {
       const m = queue.shift();
-      for (const c of nodes) {
+      for (const c of list) {
         if (c === m || !overlaps(m, c)) continue;
         const [pusher, pushee] = c === fixed ? [c, m] : [m, c];
         const dx = pushee.x - pusher.x, dy = pushee.y - pusher.y;
@@ -467,30 +475,70 @@ export function createLayout({ onEnd = () => {} } = {}) {
         const oy = (pusher.height + pushee.height) / 2 + PUSH_AIR - Math.abs(dy);
         if (ox <= oy) pushee.x += (dx < 0 ? -1 : 1) * ox;
         else pushee.y += (dy < 0 ? -1 : 1) * oy;
-        moving.add(pushee);
+        pushed.add(pushee);
         queue.push(pushee);
       }
     }
+    return pushed;
   }
 
-  // The held card moves to the pointer. Its direct links follow, each at most FOLLOW of the move. The card that was
-  // moved and everything it pushes are then cleared of overlaps.
+  // The places for this drag, all from the starts: the held card at the pointer, its direct links at FOLLOW of the
+  // held card's move since the start, then everything it now overlaps pushed out of the way.
+  function solve() {
+    const h = held, s0 = starts.get(h);
+    const dx = target.x - s0.x, dy = target.y - s0.y;
+    const shadows = nodes.map((n) => {
+      const s = starts.get(n);
+      return { n, x: s.x, y: s.y, width: n.width, height: n.height };
+    });
+    const at = new Map(shadows.map((s) => [s.n, s]));
+    const hs = at.get(h);
+    hs.x = target.x; hs.y = target.y;
+    for (const f of followers) { at.get(f).x += FOLLOW * dx; at.get(f).y += FOLLOW * dy; }
+    resolve([hs, ...followers.map((f) => at.get(f))], hs, shadows);
+    return shadows;
+  }
+
+  // Works out the drag's places and starts easing towards them. Only the cards that end away from their start move.
   function applyMove() {
-    const h = held;
-    const mx = target.x - h.x, my = target.y - h.y;
-    h.x = target.x; h.y = target.y;
-    moving.add(h);
-    const cap = FOLLOW * Math.hypot(mx, my);
-    for (const f of followers) {
-      const ex = h.x + f.dx - f.m.x, ey = h.y + f.dy - f.m.y;
-      const d = Math.hypot(ex, ey);
-      if (!d || !cap) continue;
-      const s = Math.min(d, cap) / d;
-      f.m.x += ex * s; f.m.y += ey * s;
-      moving.add(f.m);
+    goals = new Map();
+    moving = new Set();
+    for (const s of solve()) {
+      goals.set(s.n, { x: s.x, y: s.y });
+      const s0 = starts.get(s.n);
+      if (s.x !== s0.x || s.y !== s0.y || s.n === held) moving.add(s.n);
     }
-    resolve([h, ...followers.map((f) => f.m)], h);
+    held.x = target.x; held.y = target.y;
+    easing = true;
     pending = false;
+  }
+
+  // Moves every drawn card a step towards its goal. The held card is not eased. Stops once all are there.
+  function ease(dt) {
+    const k = reduced ? 1 : 1 - Math.exp(-dt / EASE_MS);
+    let left = false;
+    for (const n of nodes) {
+      const g = goals.get(n);
+      if (n === held || !g) continue;
+      const dx = g.x - n.x, dy = g.y - n.y;
+      if (k === 1 || (Math.abs(dx) < SNAP && Math.abs(dy) < SNAP)) { n.x = g.x; n.y = g.y; continue; }
+      n.x += dx * k; n.y += dy * k;
+      left = true;
+    }
+    easing = left;
+  }
+
+  // Sets every drawn card to its goal at once, and forgets the drag.
+  function settleAtGoals() {
+    if (goals) for (const n of nodes) if (n !== held && goals.get(n)) { n.x = goals.get(n).x; n.y = goals.get(n).y; }
+    goals = null;
+    easing = false;
+  }
+  // Sets every card back to where it was when the drag began, and forgets the drag.
+  function backToStarts() {
+    for (const [m, s0] of starts) { m.x = s0.x; m.y = s0.y; }
+    goals = null;
+    easing = false;
   }
 
   // A card is far when it sits TETHER or more from the rest of its group.
@@ -573,20 +621,23 @@ export function createLayout({ onEnd = () => {} } = {}) {
         adj.set(l.source, [...(adj.get(l.source) ?? []), l.target]);
         adj.set(l.target, [...(adj.get(l.target) ?? []), l.source]);
       }
-      if (held && !byId.has(held.id)) held = null;
+      if (held && !byId.has(held.id)) { backToStarts(); held = null; followers = []; pending = false; }
     },
     // Job A: place the cards from nothing. Runs in slices from step(), and the cards are not seen until it is done.
     placeAll(list = nodes) {
       job = placeBoard(list, links);
     },
-    // Job B: a drag starts. The card's direct links that are not dropped follow it.
+    // Job B: a drag starts. The card's direct links that are not dropped follow it. Every card's start is kept.
     hold(n) {
       if (job) return;
       held = n;
       n.held = true;
       target = { x: n.x, y: n.y };
-      followers = neighbours(n).filter((m) => !m.pinned).map((m) => ({ m, dx: m.x - n.x, dy: m.y - n.y }));
+      starts = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }]));
+      followers = neighbours(n).filter((m) => !m.pinned);
       moving = new Set();
+      goals = null;
+      easing = false;
       pending = false;
     },
     move(n, x, y) {
@@ -594,24 +645,36 @@ export function createLayout({ onEnd = () => {} } = {}) {
       target = { x, y };
       pending = x !== n.x || y !== n.y;
     },
-    // The card stays exactly where it was dropped. What it lies on moves aside, and outlines that would cross are
-    // tethered. Saved through onEnd.
+    // The card stays exactly where it was dropped, and the places the drag worked out are final at once. What it lies
+    // on moves aside, and outlines that would cross are tethered. Saved through onEnd.
     release(n) {
       if (n !== held) return;
       if (pending) applyMove();
+      settleAtGoals();
       n.held = false;
       n.pinned = true;
       n.tether = farFromGroup(n) ? GROUP_TETHER : NO_TETHER;
       held = null;
       followers = [];
       moving.add(n);
-      resolve([n], n);
+      for (const p of resolve([n], n, nodes)) moving.add(p);
       settleTethers(n);
       moving = new Set();
       onEnd();
     },
-    // Does the layout's work for up to `budget` ms. Returns true when it did any work.
-    step(budget = STEP_MS) {
+    // A cancelled drag: every card goes back to where it was when the drag began, and nothing is dropped.
+    cancel(n) {
+      if (n !== held) return;
+      backToStarts();
+      n.held = false;
+      held = null;
+      followers = [];
+      moving = new Set();
+      onEnd();
+    },
+    // Does the layout's work for up to `budget` ms, and eases the drawn cards `dt` ms on. Returns true when it did
+    // any work.
+    step(budget = STEP_MS, dt = FRAME_MS) {
       if (job) {
         const t0 = now();
         for (;;) {
@@ -620,11 +683,13 @@ export function createLayout({ onEnd = () => {} } = {}) {
           if (now() - t0 >= budget) return true;
         }
       }
-      if (pending && held) { applyMove(); return true; }
-      return false;
+      let did = false;
+      if (pending && held) { applyMove(); did = true; }
+      if (easing && held) { ease(dt); did = true; }
+      return did;
     },
     busy() {
-      return job !== null || pending;
+      return job !== null || (held !== null && (pending || easing));
     },
   };
 }

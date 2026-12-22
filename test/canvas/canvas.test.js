@@ -187,7 +187,8 @@ test('a pointer cancel ends the drag, and nothing keeps running', () => {
   env.window.dispatchEvent(new FakeEvent('pointercancel', { pointerId: 1, timeStamp: 20 }));
   env.runFrames();
   assert.equal(env.pending(), 0);
-  assert.equal(saved({ map: storage.map }).nodes.a[2], true, 'the card is left where it was');
+  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0], 'the card goes back to where the drag began, not dropped');
+  assert.deepEqual(topLeft(slotOf(cards, 'a')), { x: -CARD.width / 2, y: 450 - CARD.height / 2 });
 });
 
 test('removing a card during its drag ends the drag', () => {

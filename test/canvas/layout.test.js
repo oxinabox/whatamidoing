@@ -260,3 +260,65 @@ test('edge hints can sit flush with the screen edge', () => {
   const spots = hintSpots([{ id: 'a', x: -300, y: 440, w: 120 }], size, { inset: 0, height: 24 });
   assert.equal(spots.get('a').x, 0);
 });
+
+test('a drawn card eases towards its place over frames, and a drop sets every card there at once', () => {
+  const a = card('a', 'g', 0, 0), b = card('b', 'g', 300, 0);
+  const layout = createLayout();
+  layout.setGraph([a, b], [], groups('g'));
+  layout.hold(a);
+  layout.move(a, 150, 0); // a overlaps b; the shorter way out is along x, so b goes right
+  layout.step(1000, 16);
+  const firstFrame = b.x;
+  assert.ok(firstFrame > 300, 'b is on its way');
+  let frames = 1;
+  while (layout.step(1000, 16)) frames += 1;
+  const goalB = b.x;
+  assert.ok(goalB > firstFrame, 'b is pushed further than one frame takes it');
+  assert.equal(goalB, 300 + (200 + 2 - 150), 'b is pushed the least it must');
+  assert.ok(frames > 2 && frames < 40, `easing took ${frames} frames`);
+  assert.equal(a.x, 150, 'the held card is exact, not eased');
+  layout.release(a);
+  assert.equal(a.x, 150);
+  assert.equal(b.x, goalB, 'a drop sets the pushed card at its place');
+});
+
+test('a drop while the cards are still easing sets them at their final places, and saves those', () => {
+  const a = card('a', 'g', 0, 0), b = card('b', 'g', 300, 0);
+  let saved = null;
+  const layout = createLayout({ onEnd: () => { saved = savedOf([a, b]); } });
+  layout.setGraph([a, b], [], groups('g'));
+  layout.hold(a);
+  layout.move(a, 150, 0);
+  layout.step(1000, 16);
+  assert.ok(b.x > 300 && b.x < 352, 'b is still easing');
+  layout.release(a);
+  assert.equal(b.x, 352, 'b is at its place at once');
+  assert.deepEqual(saved.b, [352, 0, false, NO_TETHER], 'and saved there');
+  assert.equal(layout.busy(), false);
+});
+
+test('a card the held card has passed goes back to where it was', () => {
+  const a = card('a', 'g', 0, 0), b = card('b', 'g', 300, 0);
+  const layout = createLayout({ reduced: true });
+  layout.setGraph([a, b], [], groups('g'));
+  layout.hold(a);
+  layout.move(a, 150, 0); // pushes b along x
+  layout.step(1000, 16);
+  assert.ok(b.x > 300);
+  layout.move(a, 800, 0); // past b: b is no longer in the way
+  layout.step(1000, 16);
+  assert.deepEqual([b.x, b.y], [300, 0]);
+});
+
+test('a cancelled drag puts every card back where the drag began', () => {
+  const a = card('a', 'g', 0, 0), b = card('b', 'g', 300, 0);
+  const layout = createLayout({ reduced: true });
+  layout.setGraph([a, b], [], groups('g'));
+  layout.hold(a);
+  layout.move(a, 250, 0);
+  layout.step(1000, 16);
+  layout.cancel(a);
+  assert.deepEqual([a.x, a.y, b.x, b.y], [0, 0, 300, 0]);
+  assert.equal(a.pinned, false);
+  assert.equal(layout.busy(), false);
+});
