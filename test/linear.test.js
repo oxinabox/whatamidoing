@@ -33,6 +33,20 @@ test('bad JSON throws an Error that names the file', async () => {
     && err.message.includes(path) && /JSON/.test(err.message));
 });
 
+test('bad JSON error does not repeat text from the file', async () => {
+  const path = await writeTemp('secret.json', '{ "title": "SECRETWORD" ');
+  await assert.rejects(readLinear({ path }), (err) => err instanceof Error
+    && err.message.includes(path) && !err.message.includes('SECRETWORD'));
+});
+
+test('an unreadable fetchedAt throws and says which field', async () => {
+  const broken = JSON.parse(JSON.stringify(fixture));
+  broken.fetchedAt = 'not a date';
+  const path = await writeTemp('bad-date.json', JSON.stringify(broken));
+  await assert.rejects(readLinear({ path }), (err) => err instanceof Error
+    && err.message.includes(path) && err.message.includes('fetchedAt'));
+});
+
 test('a missing top-level field throws and says which field', async () => {
   const broken = JSON.parse(JSON.stringify(fixture));
   delete broken.data.cycle;

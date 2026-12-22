@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 // Shape of the Linear snapshot, as in docs/data-shapes.md. A rule is a predicate,
 // a plain object of field rules, or one of nullable / list / optional.
 const str = (v) => typeof v === 'string';
+const date = (v) => str(v) && !Number.isNaN(Date.parse(v));
 const int = (v) => Number.isInteger(v);
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const obj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -33,7 +34,7 @@ const issue = {
   attachments: { nodes: list({ sourceType: str, title: str, url: str }) },
 };
 const schema = {
-  fetchedAt: str,
+  fetchedAt: date,
   source: str,
   data: {
     viewer: { id: str, name: str },
@@ -81,8 +82,9 @@ export async function readLinear({ path }) {
   let snapshot;
   try {
     snapshot = JSON.parse(text);
-  } catch (err) {
-    throw new Error(`Linear file ${path} is not valid JSON: ${err.message}`);
+  } catch {
+    // Not err.message: Node quotes pieces of the file in it, and the file is private.
+    throw new Error(`Linear file ${path} is not valid JSON`);
   }
   check(path, snapshot, schema, '');
   return snapshot;
