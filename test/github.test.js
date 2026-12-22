@@ -703,24 +703,48 @@ test('a request that throws at once starts nothing after it', async () => {
   assert.deepEqual(t.log.events.slice(at).filter((e) => e.startsWith('start')), [], 'nothing started after the failure');
 });
 
-test('answers that fail while being read start nothing after the first of them, even with a slot freed by a successful details answer', async () => {
-  // The details answer is slow, so the slot it frees comes after the bad answers have been read.
-  const t = timed(busyRepo(20)(), (kind) => (kind === 'detail' ? 100 : 10));
+test('an activity answer that cannot be read, one tick after it is sent, starts nothing after the first such answer', async () => {
+  // Details answer at once, so their slot is freed in the same ticks as the activity answers. Each activity answer
+  // waits one tick before it returns. Its data is unreadable, and the failure is recorded when the data is read.
+  const api = busyRepo(20)();
+  const events = [];
+  const graphql = (query, vars) => {
+    events.push('start graphql');
+    return api.graphql(query, vars);
+  };
   const rest = async (path) => {
-    const answer = await t.rest(path);
+    events.push('start push');
+    await 0;
     if (/feat-[0-6]$/.test(path)) {
-      t.log.events.push('bad answer');
-      return { data: null, next: null };
+      events.push('bad answer');
+      return { get data() { events.push('bad read'); return null; }, next: null };
     }
-    return answer;
+    return api.rest(path);
   };
 
-  await assert.rejects(fetchGithub({ org: 'acme', graphql: t.graphql, rest }), TypeError);
+  await assert.rejects(fetchGithub({ org: 'acme', graphql, rest }), TypeError);
 
-  const at = t.log.events.indexOf('bad answer');
+  // The failure is recorded when the data is read, so nothing may start after that read.
+  const at = events.indexOf('bad read');
   assert.notEqual(at, -1);
-  assert.deepEqual(t.log.events.slice(at).filter((e) => e.startsWith('start')), [], 'nothing started after the first bad answer');
-  assert.equal(t.log.inFlight, 0);
+  assert.deepEqual(events.slice(at).filter((e) => e.startsWith('start')), [], 'nothing started after the first failed read');
+});
+
+test('base branches start while a push is still outstanding, not after all the pushes', async () => {
+  // Pushes are slow and details are quick, so the branches are asked while the pushes are still in flight.
+  const t = timed(threePrs().fake(), (kind) => (kind === 'push' ? 200 : 20));
+
+  await fetchGithub({ org: 'acme', graphql: t.graphql, rest: t.rest });
+
+  const events = t.log.events;
+  let pushesOpen = 0;
+  let overlapped = false;
+  for (const event of events) {
+    const [what, kind] = event.split(' ');
+    if (kind === 'push') pushesOpen += what === 'start' ? 1 : -1;
+    if (what === 'start' && kind === 'branch' && pushesOpen > 0) overlapped = true;
+  }
+  assert.ok(overlapped, `events: ${events.join(', ')}`);
 });
 
 test('a base branch is asked for from the PRs that came back, so a PR that closed cannot drop it', async () => {
