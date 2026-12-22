@@ -2,7 +2,7 @@
 // view and the card positions, the only things it stores. It draws the board it is given and never changes it.
 // One animation frame does all the work: the layout step, the view's ease or glide, and one paint.
 import {
-  CENTRE_GROUP, DETACHED, blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots,
+  CENTRE_GROUP, blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots,
   placeNew, rectOf, savedOf, unionOf,
 } from './layout.js';
 import { createMinimap } from './minimap.js';
@@ -23,7 +23,7 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 
-export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false }) {
+export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null }) {
   const store = createPositionStore(storage);
   const saved = store.load();
   let known = saved.nodes ?? {};
@@ -67,7 +67,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   bar.className = 'canvas-bar';
   root.append(world, controls);
 
-  const layout = createLayout({ onEnd: settled, reduced });
+  const layout = createLayout({ onEnd: settled, reduced, away: saved.away ?? [] });
   const blobs = createBlobs(blobLayer, { titles: titleLayer });
   const lines = createLinks(lineLayer, { onFollow: followLink, front: frontLayer });
   const minimap = createMinimap(controls, { onMove: centreAt });
@@ -158,7 +158,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         slot.classList.add('arriving');
       }
     }
-    blobList = blobsFor(nodes, groups);
+    blobList = blobsFor(nodes, groups, new Set(layout.away()));
     blobs.update(blobList, view.k);
     lines.update({ links, rects, activeId: activeId(), scale: view.k });
     minimap.cards([...items.values()].map(({ node }) => ({ rect: rectOf(node), group: node.group })));
@@ -183,7 +183,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       targets.push({ id: `group:${g.id}`, label: g.title, x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => goGroup(g.id) });
     }
     for (const { node, data } of items.values()) {
-      if (!node.tether || node.tether === DETACHED) continue;
+      if (!node.tether) continue;
       const sr = screenOf(rectOf(node));
       if (meets(sr)) continue;
       targets.push({ id: `card:${node.id}`, label: clip(data.title), x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => jump(centreRect(rectOf(node), view.k, size())) });
@@ -191,7 +191,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const spots = hintSpots(
       targets.map((t) => ({ id: t.id, x: t.x, y: t.y, w: HINT.pad + HINT.char * t.label.length })),
       s,
-      { avoid: CONTROLS, inset: HINT.inset, height: HINT.height, blocked: [...items.values()].map(({ node }) => screenOf(rectOf(node))) },
+      { avoid: CONTROLS, inset: HINT.inset, height: HINT.height, blocked: [...items.values()].map(({ node }) => screenOf(rectOf(node))), keep: [reserved()].filter(Boolean) },
     );
     runs = new Map(targets.map((t) => [t.id, t.run]));
     for (const t of targets) {
@@ -221,7 +221,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (dragging) return;
     const nodes = savedOf([...items.values()].map(({ node }) => node));
     known = nodes;
-    if (viewSet) store.save({ view, nodes });
+    if (viewSet) store.save({ view, nodes, away: layout.away() });
   }
   // The layout has come to rest, after a first placement or a drop. A placed board is drawn and shown by the next
   // frame, and a board with no stored view starts on the centre group, which is only known now.
@@ -525,6 +525,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (e.key === ' ' && !TYPING.test(e.target.tagName) && !e.target.closest?.(CONTROL)) { spaceDown = true; e.preventDefault(); }
   });
   document.addEventListener('keyup', (e) => { if (e.key === ' ') spaceDown = false; });
+  // A key-up that never arrives (the window lost focus, or the page was hidden) ends the Space too.
+  window.addEventListener('blur', () => { spaceDown = false; });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') spaceDown = false; });
 
   root.addEventListener('pointerdown', (e) => {
     if ((e.button !== 0 && e.button !== 1) || e.target.closest?.(CONTROL)) return;
@@ -545,6 +548,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     e.preventDefault();
     e.stopPropagation();
   }, true);
+  // The middle button's press pans; its auxclick would open a link in another tab, so that is swallowed too.
+  root.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
   root.addEventListener('dragstart', (e) => e.preventDefault());
   root.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -679,7 +684,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       // One at a time, each against the cards that have a place: a card still waiting is not a neighbour.
       const waiting = new Set(fresh);
       for (const node of fresh) {
-        const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, links);
+        const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, links, new Set(layout.away()));
         node.x = spot.x;
         node.y = spot.y;
         node.tether = spot.tether;
@@ -692,5 +697,5 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     paint('nodes');
   }
 
-  return { show };
+  return { show, redraw: () => paint('nodes') }; // redraw: the hints re-read the reserved rectangle when its size changes
 }
