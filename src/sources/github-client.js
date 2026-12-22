@@ -1,0 +1,64 @@
+// Calls GitHub's GraphQL and REST APIs with one token. Retries 5xx answers and network failures.
+import { URL } from 'node:url';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const ORIGIN = 'https://api.github.com';
+const RETRY_WAITS_MS = [100, 200, 400];
+
+const nextLink = (link) => link?.match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null;
+
+export function createGithubClient({ token, fetch = globalThis.fetch }) {
+  // Every error message passes through here, so the token never leaves in one.
+  const scrub = (text) => (token ? String(text).replaceAll(token, '[token]') : String(text));
+
+  async function send(url, init) {
+    for (let attempt = 0; ; attempt += 1) {
+      const canRetry = attempt < RETRY_WAITS_MS.length;
+      let res;
+      try {
+        res = await fetch(url, {
+          ...init,
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            Authorization: `Bearer ${token}`,
+          },
+        });
+      } catch (err) {
+        if (!canRetry) throw new Error(scrub(`GitHub could not be reached: ${err.message}`));
+        await wait(RETRY_WAITS_MS[attempt]);
+        continue;
+      }
+      if (res.status >= 500 && canRetry) {
+        await wait(RETRY_WAITS_MS[attempt]);
+        continue;
+      }
+      return res;
+    }
+  }
+
+  async function call(url, init) {
+    const res = await send(url, init);
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(scrub(`GitHub answered ${res.status}${body?.message ? `: ${body.message}` : ''}`));
+    return { body, res };
+  }
+
+  async function graphql(query, variables = {}) {
+    const { body } = await call(`${ORIGIN}/graphql`, { method: 'POST', body: JSON.stringify({ query, variables }) });
+    if (body?.errors?.length) throw new Error(scrub(`GitHub GraphQL error: ${body.errors.map((e) => e.message).join('; ')}`));
+    if (!body?.data) throw new Error('GitHub GraphQL answer had no data');
+    return body.data;
+  }
+
+  // `path` is relative to api.github.com. A next-page URL from a Link header is absolute, and must stay on that host.
+  async function rest(path) {
+    const url = new URL(path, ORIGIN);
+    if (url.origin !== ORIGIN) throw new Error(`Refusing to send the token to another host: ${url.origin}`);
+    const { body, res } = await call(url.href, { method: 'GET' });
+    return { data: body, next: nextLink(res.headers.get('link')) };
+  }
+
+  return { graphql, rest };
+}
