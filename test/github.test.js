@@ -55,8 +55,8 @@ function takePage(queues, id, cursor) {
 // - `more`: later timeline and stack pages by PR id.
 // Search serves pages of the size the query asks for. It fails for a size over 20, or for a cursor it did not give,
 // or for a query that does not use its cursor.
-function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, more = { timelines: {}, stacks: {} } }) {
-  const log = { searchFirst: [], branchAsks: [], restPaths: [], inFlight: 0, maxInFlight: 0 };
+function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {} } }) {
+  const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], inFlight: 0, maxInFlight: 0 };
   let searchExpect = null;
   const graphql = async (query, vars = {}) => {
     if (query.includes('search(')) {
@@ -88,6 +88,17 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
       log.branchAsks.push(`${repo} ${vars.branch}`);
       const found = branches.find((b) => b.repository.nameWithOwner === repo && b.name === vars.branch);
       const author = found?.headCommit.author;
+      // Merged PRs come newest first. The fake answers the page size asked for, and the field only if asked for.
+      const first = Number(query.match(/pullRequests\([^)]*first: (\d+)/)[1]);
+      log.mergedFirst.push(first);
+      const pulls = mergedPulls[`${repo} ${vars.branch}`] ?? (found?.mergedPr ? [{ ...found.mergedPr, isCrossRepository: false }] : []);
+      const withField = query.includes('isCrossRepository');
+      const mergedNodes = pulls.slice(0, first).map((p) => {
+        if (withField) return p;
+        const copy = { ...p };
+        delete copy.isCrossRepository;
+        return copy;
+      });
       return {
         repository: {
           ref: found && {
@@ -98,7 +109,7 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
               statusCheckRollup: found.ci === null ? null : { state: found.ci },
             },
           },
-          pullRequests: { nodes: found?.mergedPr ? [found.mergedPr] : [] },
+          pullRequests: { nodes: mergedNodes },
         },
       };
     }
@@ -319,6 +330,41 @@ test('a fork PR and a local PR with the same head name: only the local PR gets t
   assert.deepEqual(pushesOf(500), []);
   assert.deepEqual(pushesOf(501), ['2026-12-16T10:00:00Z']);
   assert.deepEqual(api.log.restPaths, [activityPath('acme/rocket', 'feat/x')]);
+});
+
+// A base branch whose newest merged PR is a fork's, and whose local merged PR is older.
+const forkMergedFirst = (localPrs) => {
+  const base = { ...toNode(fixture.prs[0]), baseRefName: 'feat/done-thing', headRefName: 'other', createdAt: '2026-12-12T09:00:00Z' };
+  return {
+    nodes: [base],
+    mergedPulls: { 'acme/rocket feat/done-thing': localPrs },
+  };
+};
+const mergedPull = (number, isCrossRepository) => ({
+  number,
+  url: `https://github.com/acme/rocket/pull/${number}`,
+  isCrossRepository,
+});
+
+test('a fork PR merged from the same head name is not the branch\'s merged PR', async () => {
+  const { nodes, mergedPulls } = forkMergedFirst([mergedPull(900, true), mergedPull(119, false)]);
+  const api = fakeGithub({ nodes, branches: fixture.branches, mergedPulls });
+
+  const snapshot = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  const branch = snapshot.branches.find((b) => b.name === 'feat/done-thing');
+  assert.deepEqual(branch.mergedPr, { number: 119, url: 'https://github.com/acme/rocket/pull/119' });
+});
+
+test('the branch\'s merged PRs are read 20 at a time, so a local merge beyond the 20th is not seen', async () => {
+  const forks = Array.from({ length: 20 }, (_, i) => mergedPull(900 + i, true));
+  const { nodes, mergedPulls } = forkMergedFirst([...forks, mergedPull(119, false)]);
+  const api = fakeGithub({ nodes, branches: fixture.branches, mergedPulls });
+
+  const snapshot = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(api.log.mergedFirst, [20]);
+  assert.equal(snapshot.branches.find((b) => b.name === 'feat/done-thing').mergedPr, null);
 });
 
 test('a timeline and a stack longer than one page are read to the end, with each page asked for by its cursor', async () => {

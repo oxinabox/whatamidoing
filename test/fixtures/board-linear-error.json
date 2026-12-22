@@ -30,10 +30,6 @@
     {
       "id": "in-review",
       "title": "In review"
-    },
-    {
-      "id": "linked",
-      "title": "Linked"
     }
   ],
   "nodes": [
@@ -562,7 +558,7 @@
       "kind": "branch",
       "title": "feat/old-api",
       "url": "https://github.com/acme/engine/compare/main...feat/old-api",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -576,7 +572,7 @@
       "kind": "branch",
       "title": "feat/done-thing",
       "url": "https://github.com/acme/rocket/pull/119",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -590,7 +586,7 @@
       "kind": "branch",
       "title": "feat/old-api",
       "url": "https://github.com/acme/rocket/compare/main...feat/old-api",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": "https://avatars.example.com/u/alex",
@@ -604,7 +600,7 @@
       "kind": "pr",
       "title": "Config loader: sections",
       "url": "https://github.com/acme/rocket/pull/121",
-      "group": "linked",
+      "group": null,
       "subgroup": null,
       "extra": true,
       "avatarUrl": "https://avatars.example.com/u/alex",

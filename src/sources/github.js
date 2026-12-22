@@ -55,14 +55,21 @@ const BRANCH = `query($owner: String!, $name: String!, $qualified: String!, $bra
       committedDate
       statusCheckRollup { state }
     } } }
-    pullRequests(headRefName: $branch, states: MERGED, first: 1, orderBy: { field: CREATED_AT, direction: DESC }) {
-      nodes { number url }
+    pullRequests(headRefName: $branch, states: MERGED, first: 20, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes { number url isCrossRepository }
     }
   }
 }`;
 
 const key = (repo, name) => `${repo} ${name}`; // git forbids spaces in both names
 const ciOf = (rollup) => CI_STATE[rollup?.state] ?? null;
+
+// The newest merged PR from this repo whose head was the branch. A fork PR with the same head name does not count.
+// shortcut: only the newest 20 merged PRs with this head are read, so a local merge older than 20 fork merges is missed. Page further if that happens.
+const mergedPrOf = (nodes) => {
+  const own = nodes.find((p) => !p.isCrossRepository);
+  return own ? { number: own.number, url: own.url } : null;
+};
 
 // Follows a connection's cursor to the last page, so nothing is cut off.
 async function allNodes(graphql, query, id, first, pick) {
@@ -203,7 +210,7 @@ async function baseBranches(graphql, prs) {
         committedDate: commit.committedDate,
       },
       ci: ciOf(commit.statusCheckRollup),
-      mergedPr: found.repository.pullRequests.nodes[0] ?? null,
+      mergedPr: mergedPrOf(found.repository.pullRequests.nodes),
     });
   }
   return branches;

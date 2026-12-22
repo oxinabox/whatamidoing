@@ -72,6 +72,20 @@ test('a fork PR head is never a merge target, but a fork PR can still merge into
   ]);
 });
 
+test('a gap in GitHub stack positions gives no link across it', () => {
+  const stack = {
+    number: 11,
+    size: 3,
+    baseRefName: 'main',
+    entries: [
+      { position: 1, pullRequest: { number: 4 } },
+      { position: 3, pullRequest: { number: 5 } },
+    ],
+  };
+  const prs = [pr('acme/rocket', 4, 'main', 'four'), pr('acme/rocket', 5, 'main', 'five', stack)];
+  assert.deepEqual(findStacks(prs, []), []);
+});
+
 test('a base name in another repository is not a match', () => {
   const prs = [pr('acme/engine', 5, 'feat/x', 'a')];
   assert.deepEqual(findStacks(prs, [branch('acme/rocket', 'feat/x')]), []);

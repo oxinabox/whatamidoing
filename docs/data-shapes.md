@@ -116,7 +116,7 @@ Issue:
 | `builtAt` | string | no | Equal to `now`. |
 | `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. |
 
-| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review", `linked` "Linked". |
+| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review". |
 | `nodes` | array | no | Each item appears once. |
 | `links` | array | no | |
 
@@ -125,9 +125,9 @@ Source failures. A source module throws an `Error` whose message a person can re
 - A null snapshot gives no nodes from that source. The board still builds.
 - A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
 
-Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group`, `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).
+Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for an extra node), `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).
 
-`extra` is true when the node is shown only because something links to it. In the fixture that means it sits in the `linked` group.
+`extra` is true when the node is shown only because something links to it. An extra node has `group` null, `subgroup` null and `extra` true, and it comes after every grouped node in `nodes`, sorted by `id`.
 
 `pr` nodes add:
 
@@ -154,13 +154,13 @@ Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `grou
 | `identifier` | string | no | |
 | `status` | string | no | State name, such as `In Review`. |
 | `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
-| `assignee` | string or null | yes | Assignee's name. |
+| `assignee` | string or null | yes | Assignee's name. Null means nobody. A blocker outside the cycle has no `assignee` field at all, because its assignee is not known. |
 | `mine` | bool | no | Assignee is the viewer. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
 | `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. |
 | `description` | string or null | yes | Null only for a blocker outside the cycle. |
 
-A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. Its `assignee`, `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
+A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. It has no `assignee` field, its `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
 
 `branch` nodes add:
 
@@ -168,7 +168,7 @@ A ticket that is only a blocker outside the cycle is built from its inverse-rela
 |---|---|---|---|
 | `repo` | string | no | `owner/repo`. |
 | `ci` | string or null | yes | |
-| `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login. |
+| `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login, or `unknown` when neither is set. |
 | `alreadyMerged` | bool | no | `mergedPr` is not null. |
 
 A branch's `title` is its name. Its `url` is `https://github.com/<owner>/<repo>/compare/<default>...<name>`, or the merged PR's url when `alreadyMerged`. Its `avatarUrl` is the head commit author's avatar, or null.
@@ -240,9 +240,13 @@ Each node goes in the first group it fits, in the order below.
 3. `my-tasks`: current-cycle tickets assigned to the viewer. The subgroup is the status name.
 4. `open-todos`: current-cycle tickets with `statusType` `unstarted` and no assignee.
 5. `in-review`: current-cycle tickets with status `In Review`, except the viewer's.
-6. `linked`: the rest of any stack a shown PR belongs to, and the branches it merges into. Also the blockers of unfinished tickets (`statusType` not `completed`, `canceled` or `duplicate`) that are shown in groups 1 to 5. Blockers are not followed further.
+A node that fits none of these groups but is linked from a shown node is extra: `group` null, `subgroup` null, `extra` true. Extra nodes are:
+- the rest of any stack a shown PR belongs to, and the branches it merges into;
+- the unfinished blockers (`statusType` not `completed`, `canceled` or `duplicate`) of unfinished tickets that are shown in groups 1 to 5. Blockers are not followed further.
 
-A PR is linked to a ticket through the ticket's attachments. A blocker comes from `inverseRelations` with type `blocks`. `related` entries make no link.
+Finished tickets (`statusType` `completed`, `canceled` or `duplicate`) are shown only when they are the viewer's (`mine`). A viewer's finished ticket stays in `my-tasks`, and a blocked-by link to it stays, with `resolved` true. A finished blocker that is not the viewer's gives no node and no link. A blocker outside the cycle has no known assignee, so a finished one is never shown.
+
+A PR is linked to a ticket through the ticket's attachments. A blocker comes from `inverseRelations` with type `blocks`. `related` entries make no link. A blocker in the cycle takes its state and card from the cycle's ticket, not from the relation; only a blocker outside the cycle uses the relation's state.
 
 ### Stacks
 
@@ -264,7 +268,7 @@ The mismatch in stack 12 is deliberate. `#151` sits above `#150` in GitHub's sta
 
 ### Ordering
 
-Nodes are sorted by group order, then by `id` as a plain string comparison. Links are sorted by `id`.
+Nodes are sorted by group order, then by `id` as a plain string comparison. Extra nodes (group null) come last, sorted by `id` the same way. Links are sorted by `id`.
 
 ### Ids
 
@@ -312,10 +316,11 @@ The test in `test/fixtures.test.js` finds each case by its input record (PR numb
 | Stale Linear snapshot | `board-stale-linear.json`: the same nodes as `board.json`, `sources.linear` keeps its `fetchedAt` and has an error |
 | Timestamps with and without milliseconds | Linear's `fetchedAt` has milliseconds, GitHub's does not |
 | In Review ticket without a PR | `ticket:ROCK-121` |
-| Backlog blocker, unresolved | `ticket:ROCK-103` (unstarted, mine) blocked by `ROCK-150` (`backlog`, outside the cycle). `ticket:ROCK-150` is in `linked`, and the link is unresolved. |
+| Backlog blocker, unresolved | `ticket:ROCK-103` (unstarted, mine) blocked by `ROCK-150` (`backlog`, outside the cycle). `ticket:ROCK-150` is an extra node, and the link is unresolved. |
 | Fork PR from `main` into `main` | `pr:acme/rocket#160` (`sam`, `isCrossRepository` true, no pushes). Not on the board, and its head `main` is not a merge target. |
 | Unfinished blocker | `ticket:ROCK-130` blocks `ticket:ROCK-101` |
-| Finished blocker | `ticket:ROCK-131` blocks `ticket:ROCK-110` |
+| Finished blocker of someone else's, not shown | `ticket:ROCK-131` (Kim, completed) blocks `ticket:ROCK-110`. No node, no link. |
+| Viewer's own finished blocker, shown | `ticket:ROCK-133` (mine, completed) blocks `ticket:ROCK-101`. Link `resolved` true. |
 | Blocker of a finished ticket, not shown | `ticket:ROCK-132` blocks `ticket:ROCK-133` |
 | Unassigned todo | `ticket:ROCK-110` |
 | My todo, in `my-tasks` only | `ticket:ROCK-103` |

@@ -10,6 +10,7 @@ import { createGithubClient } from '../src/sources/github-client.js';
 import { fetchGithub } from '../src/sources/github.js';
 import { readLinear } from '../src/sources/linear.js';
 import { buildBoard } from '../src/model/board.js';
+import { browserEnv } from '../src/browser.js';
 import { createStore } from '../src/store.js';
 import { startServer } from '../src/server.js';
 
@@ -31,7 +32,7 @@ async function githubToken() {
 
 function openBrowser(url) {
   const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
-  const child = spawn(opener, [url], { stdio: 'ignore', detached: true });
+  const child = spawn(opener, [url], { stdio: 'ignore', detached: true, env: browserEnv(process.env) });
   child.on('error', () => console.log(`Open ${url} in your browser.`));
   child.unref();
 }
