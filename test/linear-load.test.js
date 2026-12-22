@@ -9,6 +9,7 @@ import { createLinearLoader } from '../src/sources/linear-api.js';
 import { readLinear } from '../src/sources/linear.js';
 import { linearSource } from '../src/linear-source.js';
 import { createStore } from '../src/store.js';
+import { buildBoard } from '../src/model/board.js';
 
 const KEY = 'key-not-real-0000';
 const fixturePath = fileURLToPath(new URL('./fixtures/linear.json', import.meta.url));
@@ -110,6 +111,34 @@ test('no active cycle resolves to a notice with no data, dated when Linear answe
     source: 'linear-api',
     notice: 'Linear has no active cycle right now.',
   });
+});
+
+test('a live answer is dated by the loader clock, not the wall clock', async () => {
+  const fake = fakeLinear();
+  const clock = Date.UTC(2026, 11, 22, 9, 20, 0);
+  const load = createLinearLoader({ apiKey: KEY, staticPath: fixturePath, fetch: fake.fetch, now: () => clock });
+  assert.equal((await load()).fetchedAt, '2026-12-22T09:20:00.000Z');
+});
+
+test('a notice, then a good answer straight away: the real board has the tickets back and no notice', async () => {
+  const fake = fakeLinear();
+  const store = createStore({
+    loadGithub: async () => ({ fetchedAt: '2026-12-22T09:00:00.000Z', viewer: { login: 'me-user' }, prs: [], branches: [] }),
+    loadLinear: createLinearLoader({ apiKey: KEY, staticPath: fixturePath, fetch: fake.fetch }),
+    build: buildBoard,
+  });
+  fake.mode = 'nocycle';
+  await store.refresh();
+  const withoutTickets = store.getBoard();
+  assert.equal(withoutTickets.nodes.length, 0);
+  assert.equal(withoutTickets.sources.linear.notice, 'Linear has no active cycle right now.');
+
+  fake.mode = 'ok';
+  await store.refresh();
+  const back = store.getBoard();
+  assert.ok(back.nodes.length > 0, 'the tickets are back');
+  assert.equal('notice' in back.sources.linear, false);
+  store.stop();
 });
 
 test('a notice goes away when a cycle starts, and a network failure after it shows the error with no notice', async () => {

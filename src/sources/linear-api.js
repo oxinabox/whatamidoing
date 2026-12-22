@@ -163,7 +163,7 @@ async function readSnapshot(apiKey, fetch, now) {
   for (const issue of issues) await allNested(issue);
 
   const snapshot = pick({
-    fetchedAt: new Date().toISOString(),
+    fetchedAt: new Date(now()).toISOString(),
     source: 'linear-api',
     data: { viewer: { id: viewer?.id, name: 'Me' }, cycle, issues: { nodes: issues.map(issueOut) } },
   }, schema);

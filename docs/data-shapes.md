@@ -84,7 +84,7 @@ A branch is a candidate when it is the `baseRefName` of an open PR, has no open 
 | `data.viewer` | `{ id, name }` | no | `name` is `Me`. |
 | `data.cycle` | `{ id, name, number, startsAt, endsAt }` | no | The current cycle. |
 | `data.issues.nodes` | array of Issue | no | The tickets of the current cycle. |
-| `notice` | string | yes | Present only when Linear answered with nothing to show, now "no active cycle". The snapshot then has no `data`, and `fetchedAt` is when Linear answered. Left out otherwise. |
+| `notice` | string, optional | no | Left out when there is nothing to say, and never null. Set when Linear answered with nothing to show, now "no active cycle". The snapshot then has no `data`, and `fetchedAt` is when Linear answered. |
 
 Issue:
 
@@ -123,7 +123,7 @@ Issue:
 
 Source failures. A source module throws an `Error` whose message a person can read. The server keeps the last good snapshot for each source. `buildBoard` receives a snapshot or null for each source, plus `errors`, which holds a message or null for each source.
 
-- A null snapshot, or one with no `data`, gives no nodes from that source. The board still builds.
+- A null snapshot gives no nodes from that source. The board still builds. For Linear, a snapshot with no `data` gives no nodes too.
 - A snapshot with a `notice` shows it on its source line, with no nodes from it and no error. If a later load fails, the store drops the notice and keeps the time, so the page shows the error and no notice.
 - A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
 
@@ -287,7 +287,7 @@ Names and arguments only.
 - `src/sources/linear.js`: `readLinear({ path })`, returns the Linear snapshot. Throws an `Error` with a readable message on failure.
 - `src/model/turn.js`: `prTurn(pr)`, returns `{ turn, approved, reviews }`.
 - `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids. Matches within one repository only.
-- `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null; a snapshot with no `data` gives no nodes. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
+- `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null; for Linear, a snapshot with no `data` gives no nodes. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
 - `src/server.js`: `startServer({ port, store, webDir })`, serves the files of `webDir`, `GET /api/board` and `POST /api/refresh`. `POST /api/refresh` answers 500 with `{ error }` when the board cannot be built, and `GET /api/board` keeps the last good board. The last good snapshot per source is kept by `createStore` in `src/store.js`.
 
 ## Fixture cases
