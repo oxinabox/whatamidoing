@@ -5,7 +5,7 @@
   font: inherit;
   color: var(--button-ink);
   background: var(--button-bg);
-  border: 2px solid var(--button-border);
+  border: var(--button-border);
   border-radius: var(--radius);
   box-shadow: var(--panel-shadow);
   padding: 4px 10px;
