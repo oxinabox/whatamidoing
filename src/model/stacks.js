@@ -11,7 +11,8 @@ export function findStacks(prs, branches) {
   const targets = new Map();
   const add = (key, id) => targets.set(key, [...(targets.get(key) ?? []), id]);
   for (const b of branches) add(`${b.repository.nameWithOwner}:${b.name}`, branchId(b.repository.nameWithOwner, b.name));
-  for (const p of prs) add(`${p.repository.nameWithOwner}:${p.headRefName}`, prId(p.repository.nameWithOwner, p.number));
+  // A fork's branch lives in the fork, so its name must not match a base in this repository.
+  for (const p of prs.filter((p) => !p.isCrossRepository)) add(`${p.repository.nameWithOwner}:${p.headRefName}`, prId(p.repository.nameWithOwner, p.number));
 
   // A Map keyed by id keeps each link once, even when two sources give it.
   const links = new Map();
@@ -26,6 +27,7 @@ export function findStacks(prs, branches) {
   }
 
   // Each entry merges into the one directly below it. The lowest position is nearest the base.
+  // The snapshot drops null entries, so only consecutive positions are neighbours.
   for (const p of prs) {
     if (!p.stack) continue;
     const repo = p.repository.nameWithOwner;
@@ -33,7 +35,8 @@ export function findStacks(prs, branches) {
     for (let i = 1; i < entries.length; i++) {
       const upper = prId(repo, entries[i].pullRequest.number);
       const lower = prId(repo, entries[i - 1].pullRequest.number);
-      if (openIds.has(upper) && openIds.has(lower)) link(upper, lower);
+      const adjacent = entries[i].position - entries[i - 1].position === 1;
+      if (adjacent && openIds.has(upper) && openIds.has(lower)) link(upper, lower);
     }
   }
 
