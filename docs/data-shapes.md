@@ -243,7 +243,7 @@ A node that fits none of these groups but is linked from a shown node is extra: 
 
 Finished tickets (`statusType` `completed`, `canceled` or `duplicate`) are shown only when they are the viewer's (`mine`). A viewer's finished ticket stays in `my-tasks`, and a blocked-by link to it stays, with `resolved` true. A finished blocker that is not the viewer's gives no node and no link. A blocker outside the cycle has no known assignee, so a finished one is never shown.
 
-A PR is linked to a ticket through the ticket's attachments. A blocker comes from `inverseRelations` with type `blocks`. `related` entries make no link.
+A PR is linked to a ticket through the ticket's attachments. A blocker comes from `inverseRelations` with type `blocks`. `related` entries make no link. A blocker in the cycle takes its state and card from the cycle's ticket, not from the relation; only a blocker outside the cycle uses the relation's state.
 
 ### Stacks
 
