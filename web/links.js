@@ -86,16 +86,24 @@ const LINE = {
   stack: { width: 4, min: 3, dash: [16, 5, 3, 5] },
   ticket: { width: 2.5, min: 2.5, dash: [1, 7] },
 };
-const HALO_PX = 20;
-const RING_PX = 12;
+// The focus ring and its halo sit around the line at every zoom: the ring is 8 px wider than the line, the halo
+// 6 px wider than that. The invisible hit stroke is 24 px.
+const RING_GAP_PX = 8;
+const HALO_GAP_PX = 14;
 const HIT_PX = 24;
 
-// A line as drawn at this zoom: its width in world units, and its dash pattern scaled to match.
+// A line as drawn at this zoom: its width in world units, its dash pattern scaled to match, and the widths of
+// the focus ring and halo around it.
 export function lineStyle(link, scale) {
   const spec = LINE[styleKey(link)];
   const width = Math.max(spec.width, spec.min / scale);
   const k = width / spec.width;
-  return { width, dash: spec.dash ? spec.dash.map((v) => f(v * k)).join(' ') : 'none' };
+  return {
+    width,
+    dash: spec.dash ? spec.dash.map((v) => f(v * k)).join(' ') : 'none',
+    ring: width + RING_GAP_PX / scale,
+    halo: width + HALO_GAP_PX / scale,
+  };
 }
 
 function el(doc, tag, attrs = {}, children = []) {
@@ -235,8 +243,8 @@ export function createLinks(svg, { onFollow, front: above }) {
     entry.halo.setAttribute('d', d);
     entry.ring.setAttribute('d', d);
     entry.hit.setAttribute('d', d);
-    entry.halo.setAttribute('stroke-width', HALO_PX / scale);
-    entry.ring.setAttribute('stroke-width', RING_PX / scale);
+    entry.halo.setAttribute('stroke-width', ls.halo);
+    entry.ring.setAttribute('stroke-width', ls.ring);
     entry.hit.setAttribute('stroke-width', HIT_PX / scale);
     // The tick and label are drawn at 1 / scale, so they keep their size on screen.
     entry.mark.setAttribute('transform', `translate(${f(mid[0])} ${f(mid[1])}) scale(${1 / scale})`);

@@ -1,7 +1,8 @@
 // Blobs: cloud-like outlines around the cards of a group or subgroup, with the title on the outline's top.
 // The outline is the hull of the cards' core corners grown by a radius, and each straight edge is cut into
 // scallops that bulge outward. So it holds every card and has no long straight side.
-// Titles are candy pills sized in screen pixels: update(blobs, scale) gets the zoom.
+// The title sits on the outline's top, at the middle of the cards. It is a candy pill sized in screen pixels:
+// update(blobs, scale) gets the zoom. A subgroup's title hides when it would touch its group's title.
 
 const NS = 'http://www.w3.org/2000/svg';
 // Room between a group's outline and its cards, and the same for a subgroup.
@@ -9,12 +10,13 @@ const GROUP_PAD = 44;
 const SUB_PAD = 8;
 const SCALLOP = 110; // world length of one scallop along an edge
 const BULGE = 0.25; // a scallop bulges out by this share of its own chord
-const SAMPLES = 16; // points per piece when sampling the outline
+const SAMPLES = 16; // points per piece when scanning the outline
 const TITLE = {
   group: { size: 15, height: 30, pad: 14 },
   sub: { size: 12, height: 22, pad: 10 },
 };
 const SUB_TITLE_MIN_SCALE = 0.5; // subgroup titles hide below this zoom
+const CROWD_GAP = 4; // screen px a subgroup title keeps clear of its group's title
 const f = (v) => Math.round(v * 10) / 10;
 const add = (p, v, s) => [p[0] + v[0] * s, p[1] + v[1] * s];
 const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
@@ -91,19 +93,44 @@ function outline(pts, r) {
   return { start, pieces };
 }
 
-// Points along the outline: enough to find its bounds and its topmost point.
-function sample(start, pieces) {
-  const pts = [start];
-  let p0 = start;
-  for (const [c1, c2, p1] of pieces) {
+// One pass over the outline, in plain numbers so it allocates nothing. Gives the bounds, and the height of
+// the top edge at x = cx: the highest crossing of the vertical line through cx.
+function scan(start, pieces, cx) {
+  let left = start[0];
+  let right = start[0];
+  let top = start[1];
+  let bottom = start[1];
+  let topAtX = Infinity;
+  let x0 = start[0];
+  let y0 = start[1];
+  for (const piece of pieces) {
+    const [c1, c2, p1] = piece;
+    let ax = x0;
+    let ay = y0;
     for (let s = 1; s <= SAMPLES; s++) {
       const t = s / SAMPLES;
       const u = 1 - t;
-      pts.push([0, 1].map((i) => u ** 3 * p0[i] + 3 * u * u * t * c1[i] + 3 * u * t * t * c2[i] + t ** 3 * p1[i]));
+      const a = u * u * u;
+      const b = 3 * u * u * t;
+      const c = 3 * u * t * t;
+      const d = t * t * t;
+      const x = a * x0 + b * c1[0] + c * c2[0] + d * p1[0];
+      const y = a * y0 + b * c1[1] + c * c2[1] + d * p1[1];
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+      if ((ax - cx) * (x - cx) <= 0) {
+        const yc = ax === x ? Math.min(ay, y) : ay + ((cx - ax) * (y - ay)) / (x - ax);
+        topAtX = Math.min(topAtX, yc);
+      }
+      ax = x;
+      ay = y;
     }
-    p0 = p1;
+    x0 = p1[0];
+    y0 = p1[1];
   }
-  return pts;
+  return { left, right, top, bottom, topAtX: topAtX === Infinity ? top : topAtX };
 }
 
 function toPath(start, pieces) {
@@ -113,14 +140,18 @@ function toPath(start, pieces) {
 }
 
 // Shape of one blob from its cards, or null when it has none. d is the outline, left/right/top/bottom its
-// bounds, and crest its topmost point, where the title goes.
+// bounds, and crest the title's point: the middle of the cards, on the outline's top there.
 export function blobShape(rects, pad = GROUP_PAD) {
   if (rects.length === 0) return null;
   const centres = [];
   let reach = 0;
+  let minX = Infinity;
+  let maxX = -Infinity;
   for (const r of rects) {
     const q = Math.min(r.width, r.height) / 2;
     reach = Math.max(reach, Math.SQRT2 * q);
+    minX = Math.min(minX, r.x);
+    maxX = Math.max(maxX, r.x + r.width);
     const x0 = r.x + q;
     const x1 = r.x + r.width - q;
     const y0 = r.y + q;
@@ -128,16 +159,17 @@ export function blobShape(rects, pad = GROUP_PAD) {
     centres.push([x0, y0], [x1, y0], [x0, y1], [x1, y1]);
   }
   const { start, pieces } = outline(hull(centres), reach + pad);
-  const pts = sample(start, pieces);
-  const crest = pts.reduce((best, p) => (p[1] < best[1] ? p : best));
-  return {
-    d: toPath(start, pieces),
-    left: Math.min(...pts.map((p) => p[0])),
-    right: Math.max(...pts.map((p) => p[0])),
-    top: crest[1],
-    bottom: Math.max(...pts.map((p) => p[1])),
-    crest,
-  };
+  const cx = (minX + maxX) / 2;
+  const s = scan(start, pieces, cx);
+  return { d: toPath(start, pieces), left: s.left, right: s.right, top: s.top, bottom: s.bottom, crest: [cx, s.topAtX] };
+}
+
+// Whether a subgroup's title would touch its group's title on screen. a and b have crest (world) and box
+// ([width, height] in px, which is screen px because the title is drawn at 1 / scale).
+export function crowded(a, b, scale) {
+  const dx = Math.abs(a.crest[0] - b.crest[0]) * scale;
+  const dy = Math.abs(a.crest[1] - b.crest[1]) * scale;
+  return dx < (a.box[0] + b.box[0]) / 2 + CROWD_GAP && dy < (a.box[1] + b.box[1]) / 2 + CROWD_GAP;
 }
 
 // Path from the nearest card of the blob to the nearest point of a far card.
@@ -157,6 +189,29 @@ export function tetherPath(ownRects, far) {
   const tx = Math.min(Math.max(from[0], far.x), far.x + far.width);
   const ty = Math.min(Math.max(from[1], far.y), far.y + far.height);
   return `M${f(from[0])} ${f(from[1])} L${f(tx)} ${f(ty)}`;
+}
+
+// Whether the rects and the padding are the ones an entry was last drawn with. Allocates nothing.
+function sameRects(key, rects, pad) {
+  if (key === null || key.length !== rects.length * 4 + 1 || key[key.length - 1] !== pad) return false;
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    const k = i * 4;
+    if (key[k] !== r.x || key[k + 1] !== r.y || key[k + 2] !== r.width || key[k + 3] !== r.height) return false;
+  }
+  return true;
+}
+
+function rectsKey(rects, pad) {
+  const key = new Float64Array(rects.length * 4 + 1);
+  rects.forEach((r, i) => {
+    key[i * 4] = r.x;
+    key[i * 4 + 1] = r.y;
+    key[i * 4 + 2] = r.width;
+    key[i * 4 + 3] = r.height;
+  });
+  key[key.length - 1] = pad;
+  return key;
 }
 
 function el(doc, tag, attrs = {}, children = []) {
@@ -181,29 +236,38 @@ export function createBlobs(svg, { titles } = {}) {
   svg.append(groupLayer, subLayer, tetherLayer);
   titles.append(groupTitles, subTitles);
   const entries = new Map();
+  let frame = 0;
 
   function build(blob) {
     const sub = blob.parent !== null;
     const size = TITLE[sub ? 'sub' : 'group'];
-    const shape = el(doc, 'path', { class: 'shape' });
+    const path = el(doc, 'path', { class: 'shape' });
     const pill = el(doc, 'rect', { class: 'pill', y: -size.height / 2, height: size.height });
     const text = el(doc, 'text', { class: 'blob-text', 'font-size': size.size });
     const title = el(doc, 'g', { class: 'blob-title', 'data-sub': sub ? 'yes' : 'no' }, [pill, text]);
-    const g = el(doc, 'g', { class: 'blob', 'data-group': blob.group, 'data-sub': sub ? 'yes' : 'no' }, [shape]);
+    const g = el(doc, 'g', { class: 'blob', 'data-group': blob.group, 'data-sub': sub ? 'yes' : 'no' }, [path]);
     (sub ? subLayer : groupLayer).append(g);
     (sub ? subTitles : groupTitles).append(title);
-    return { g, shape, title, pill, text, size, tethers: [] };
+    return { g, path, title, pill, text, size, tethers: [], key: null, geom: null, scale: 0, crest: null, box: [0, 0], seen: 0 };
   }
 
+  // Redraws only what changed: the outline when the cards move, the title's transform when the zoom does.
   function draw(entry, blob, scale) {
     const pad = blob.parent === null ? GROUP_PAD : SUB_PAD;
-    const shape = blobShape(blob.rects, pad);
-    entry.g.classList.toggle('is-empty', shape === null);
-    entry.title.classList.toggle('is-empty', shape === null);
-    if (shape) {
-      entry.shape.setAttribute('d', shape.d);
-      // The title is drawn at 1 / scale, so it keeps its size on screen.
-      entry.title.setAttribute('transform', `translate(${f(shape.crest[0])} ${f(shape.crest[1])}) scale(${1 / scale})`);
+    let moved = false;
+    if (!sameRects(entry.key, blob.rects, pad)) {
+      moved = true;
+      entry.key = rectsKey(blob.rects, pad);
+      entry.geom = blobShape(blob.rects, pad);
+      entry.crest = entry.geom ? entry.geom.crest : null;
+      entry.g.classList.toggle('is-empty', entry.geom === null);
+      entry.title.classList.toggle('is-empty', entry.geom === null);
+      if (entry.geom) entry.path.setAttribute('d', entry.geom.d);
+    }
+    // The title is drawn at 1 / scale, so it keeps its size on screen.
+    if (entry.geom && (moved || entry.scale !== scale)) {
+      entry.title.setAttribute('transform', `translate(${f(entry.crest[0])} ${f(entry.crest[1])}) scale(${1 / scale})`);
+      entry.scale = scale;
     }
     entry.title.classList.toggle('is-hidden', blob.parent !== null && scale < SUB_TITLE_MIN_SCALE);
     if (entry.text.textContent !== blob.title) {
@@ -211,6 +275,7 @@ export function createBlobs(svg, { titles } = {}) {
       const width = Math.round(blob.title.length * entry.size.size * 0.62) + 2 * entry.size.pad;
       entry.pill.setAttribute('width', width);
       entry.pill.setAttribute('x', -width / 2);
+      entry.box = [width, entry.size.height];
     }
 
     const far = blob.tethers ?? [];
@@ -225,18 +290,26 @@ export function createBlobs(svg, { titles } = {}) {
 
   function update(blobs, scale) {
     if (!(scale > 0)) throw new TypeError('update needs scale, the zoom');
-    const keep = new Set();
+    frame += 1;
     for (const blob of blobs) {
-      keep.add(blob.id);
       let entry = entries.get(blob.id);
       if (!entry) {
         entry = build(blob);
         entries.set(blob.id, entry);
       }
+      entry.seen = frame;
       draw(entry, blob, scale);
     }
+    // A subgroup's title gives way when it would touch its group's title.
+    for (const blob of blobs) {
+      if (blob.parent === null) continue;
+      const sub = entries.get(blob.id);
+      const group = entries.get(blob.parent);
+      const touching = Boolean(sub.crest && group?.crest && crowded(sub, group, scale));
+      sub.title.classList.toggle('is-crowded', touching);
+    }
     for (const [id, entry] of entries) {
-      if (keep.has(id)) continue;
+      if (entry.seen === frame) continue;
       entry.g.remove();
       entry.title.remove();
       for (const t of entry.tethers) t.remove();

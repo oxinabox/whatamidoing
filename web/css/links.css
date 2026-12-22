@@ -60,7 +60,7 @@
 
 /* Titles: candy pills on the outline's top. A group's is yellow, a subgroup's is a small white pill. */
 .blob-title { pointer-events: none; }
-.blob-title.is-hidden, .blob-title.is-empty { display: none; }
+.blob-title.is-hidden, .blob-title.is-empty, .blob-title.is-crowded { display: none; }
 .blob-title .pill { fill: var(--button-bg); stroke: var(--button-ink); stroke-width: 3px; rx: var(--radius); }
 .blob-title .blob-text { fill: var(--button-ink); font-family: var(--font-head); font-weight: 800; text-anchor: middle; dominant-baseline: central; }
 .blob-title[data-sub="yes"] .pill { fill: var(--card-ticket-bg); stroke: var(--ink); stroke-width: 2px; }

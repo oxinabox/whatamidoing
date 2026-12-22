@@ -21,6 +21,16 @@ test('dashes grow with the width, so a dotted line stays dotted when it is widen
   assert.equal(lineStyle({ kind: 'blocked-by', source: 'a', target: 'b' }, 0.4).dash, 'none');
 });
 
+test('the focus ring and halo always show around the line, at every zoom', () => {
+  for (const scale of [0.2, 0.4, 1, 2, 3]) {
+    for (const link of [ticket, stack, done, { kind: 'blocked-by', source: 'a', target: 'b' }]) {
+      const ls = lineStyle(link, scale);
+      assert.ok(ls.ring * scale - ls.width * scale >= 8 - 1e-9, `ring clears the line by 8 px at zoom ${scale}`);
+      assert.ok(ls.halo > ls.ring, 'the halo is outside the ring');
+    }
+  }
+});
+
 test('createLinks needs the front svg above the cards', () => {
   assert.throws(() => createLinks({}, { onFollow() {} }), /front/);
 });
