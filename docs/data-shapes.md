@@ -115,13 +115,14 @@ Issue:
 | `builtAt` | string | no | Equal to `now`. |
 | `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. |
 
+| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review", `linked` "Linked". |
+| `nodes` | array | no | Each item appears once. |
+| `links` | array | no | |
+
 Source failures. A source module throws an `Error` whose message a person can read. The server keeps the last good snapshot for each source. `buildBoard` receives a snapshot or null for each source, plus `errors`, which holds a message or null for each source.
 
 - A null snapshot gives no nodes from that source. The board still builds.
 - A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
-| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review", `linked` "Linked". |
-| `nodes` | array | no | Each item appears once. |
-| `links` | array | no | |
 
 Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group`, `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).
 

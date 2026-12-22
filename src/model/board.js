@@ -169,8 +169,8 @@ export function buildBoard({ github, linear, errors, now }) {
     if (prById.has(id)) nodes.set(id, prNode(prById.get(id), 'linked', true, viewerLogin));
     else if (branchById.has(id)) nodes.set(id, branchNode(branchById.get(id)));
   }
-  for (const { source, target } of stackLinks) {
-    if (nodes.has(source) && nodes.has(target)) links.set(`stack:${source}->${target}`, link('stack', source, target));
+  for (const stackLink of stackLinks) {
+    if (nodes.has(stackLink.source) && nodes.has(stackLink.target)) links.set(stackLink.id, stackLink);
   }
 
   // Blockers of unfinished tickets from groups 3 to 5. Blockers are not followed further.
