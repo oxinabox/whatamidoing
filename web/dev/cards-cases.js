@@ -37,4 +37,5 @@ export const cases = [
     { login: 'ghost', avatarUrl: null, verdict: 'commented', isBot: false },
     { login: 'quiet-reviewer', avatarUrl: 'https://avatars.example.com/u/q', verdict: 'approved', isBot: false },
   ] } },
+  { note: 'a wide author name with a label: the name stays whole, the label wraps', node: { id: 'pr:acme/rocket#555', kind: 'pr', title: 'Wide author names', url: 'https://github.com/acme/rocket/pull/555', group: 'could-review', subgroup: null, extra: false, avatarUrl: null, number: 555, repo: 'acme/rocket', author: 'wwwwwwwwwwwwwww', mine: false, description: 'A name with no spaces in it.', labels: [{ name: 'backend', color: '1d76db' }], comments: 1, additions: 10, deletions: 2, updatedAt: '2026-12-21T09:00:00Z', ci: 'SUCCESS', approved: false, turn: 'reviewer', reviews: [] } },
 ];

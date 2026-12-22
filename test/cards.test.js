@@ -218,10 +218,12 @@ test('the PR number and the ticket id never shrink or clip; only the repo does',
   assert.equal(repo['text-overflow'], 'ellipsis');
 });
 
-test('the author keeps up to 15 characters whole; labels give way first, wrapping or shortening with an ellipsis', () => {
+test('the author never shrinks while the row has room; it ends with an ellipsis only past the row beside the avatar', () => {
   const login = declarationsFor('.login');
-  assert.equal(login['max-width'], '15ch');
+  assert.notEqual(login['max-width'], '15ch');
   assert.equal(login['flex-shrink'] ?? (login.flex === 'none' ? '0' : undefined), '0');
+  assert.equal(login['text-overflow'], 'ellipsis');
+  assert.equal(login['max-width'], 'calc(100% - 26px)');
   assert.equal(declarationsFor('.card-meta')['flex-wrap'], 'wrap');
   const label = declarationsFor('.label');
   assert.equal(label['text-overflow'], 'ellipsis');

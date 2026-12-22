@@ -112,9 +112,10 @@
 
 .card-desc { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-/* The author keeps up to 15 characters whole. Labels give way first: they shorten, or wrap to their own row. */
+/* The author never shrinks while the row has room. Labels wrap to their own row first. The author ends
+   with an ellipsis only when it is wider than the row beside the 20px avatar and its 6px gap. */
 .card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
-.login { flex: none; max-width: 15ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; }
+.login { flex: none; max-width: calc(100% - 26px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; }
 .stats {
   flex: none;
   display: flex;
