@@ -10,6 +10,9 @@ const GROUP_PAD = 44;
 const SUB_PAD = 8;
 const SCALLOP = 110; // world length of one scallop along an edge
 const BULGE = 0.25; // a scallop bulges out by this share of its own chord
+// The deepest a scallop sticks out. A subgroup's padding is 36 less than its group's (44 against 8), and the
+// group's outline is at least that much further out, so a scallop this deep never takes a subgroup past its group.
+const SCALLOP_DEPTH = 20;
 const SAMPLES = 16; // points per piece when scanning the outline
 const TITLE = {
   group: { size: 15, height: 30, pad: 14 },
@@ -57,11 +60,13 @@ function arcPiece(c, r, p0, p1, delta) {
   ];
 }
 
-// A scallop from p to q, bulging outward along nrm. It is a shallow arc whose bulge is BULGE of its chord.
+// A scallop from p to q, bulging outward along nrm. It is a shallow arc whose depth is BULGE of its chord,
+// but never more than SCALLOP_DEPTH, however long the edge is.
 function bump(p, q, nrm) {
-  const half = Math.hypot(q[0] - p[0], q[1] - p[1]) / 2;
-  const x = 2 * Math.atan(2 * BULGE); // half the arc's angle, from tan(x / 2) = 2 * bulge / chord
-  const R = half / Math.sin(x);
+  const chord = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const depth = Math.min(BULGE * chord, SCALLOP_DEPTH);
+  const x = 2 * Math.atan((2 * depth) / chord); // half the arc's angle, from tan(x / 2) = 2 * depth / chord
+  const R = chord / 2 / Math.sin(x);
   const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
   const c = [mid[0] - nrm[0] * R * Math.cos(x), mid[1] - nrm[1] * R * Math.cos(x)];
   return arcPiece(c, R, p, q, 2 * x);

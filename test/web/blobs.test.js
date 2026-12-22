@@ -6,7 +6,7 @@ const rect = (x, y, width, height) => ({ x, y, width, height });
 const corners = (r) => [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]];
 
 // The outline as the browser draws it. The path is only M, C and Z, so the test reads it and samples each curve.
-function drawnOutline(d) {
+function drawnOutline(d, steps = 24) {
   const tokens = d.match(/[MCZ]|-?\d+(?:\.\d+)?/g);
   const pts = [];
   let at = null;
@@ -23,8 +23,8 @@ function drawnOutline(d) {
       const c1 = [n[0], n[1]];
       const c2 = [n[2], n[3]];
       const end = [n[4], n[5]];
-      for (let s = 1; s <= 24; s++) {
-        const t = s / 24;
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
         const u = 1 - t;
         pts.push([0, 1].map((k) => u ** 3 * at[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t ** 3 * end[k]));
       }
@@ -43,6 +43,21 @@ function inside([px, py], poly) {
     if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) hit = !hit;
   }
   return hit;
+}
+
+// The same test as inside(), on plain numbers, for the sweeps that run it thousands of times.
+function allInside(points, poly) {
+  const n = poly.length;
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  for (const [px, py] of points) {
+    let hit = false;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      if (ys[i] > py !== ys[j] > py && px < ((xs[j] - xs[i]) * (py - ys[i])) / (ys[j] - ys[i]) + xs[i]) hit = !hit;
+    }
+    if (!hit) return false;
+  }
+  return true;
 }
 
 function assertHolds(cards, pad) {
@@ -149,6 +164,43 @@ test('the title never hops while a card is dragged 1500 px, either way and on ei
       assert.ok(largestHop(axis, path) <= 2, `a hop on the ${axis} axis going ${path[0] === 0 ? 'out' : 'back'}`);
     }
   }
+});
+
+test('a subgroup never sticks out past its group, at any step of a sweep', () => {
+  const up = Array.from({ length: 3001 }, (_, i) => i * 0.5);
+  const down = up.toReversed();
+  for (const axis of ['x', 'y']) {
+    for (const path of [up, down]) {
+      // The group holds both cards. Two subgroups: the moving card alone, and both cards.
+      let groupCounts = null;
+      const subs = [{ counts: null, cards: (p) => [moving(axis, p)] }, { counts: null, cards: (p) => [fixed, moving(axis, p)] }];
+      for (const p of path) {
+        const group = blobShape([fixed, moving(axis, p)], 44, groupCounts);
+        groupCounts = group.counts;
+        const outer = drawnOutline(group.d);
+        for (const sub of subs) {
+          const s = blobShape(sub.cards(p), 8, sub.counts);
+          sub.counts = s.counts;
+          // 8 points a curve still includes each curve's midpoint, and the margin is 16 px, far above the error.
+          const inner = drawnOutline(s.d, 8);
+          assert.ok(allInside(inner, outer), `a subgroup point is outside its group at ${axis} ${p}`);
+        }
+      }
+    }
+  }
+});
+
+test('a subgroup stays inside its group on a layout where a long scallop used to leak', () => {
+  const cards = [
+    rect(138, 177, 240, 110),
+    rect(512, 363, 240, 110),
+    rect(299, 146, 240, 110),
+    rect(749, 164, 240, 110),
+    rect(26, 198, 240, 110),
+  ];
+  const group = blobShape(cards, 44);
+  const sub = blobShape(cards.slice(0, 3), 8);
+  assert.ok(allInside(drawnOutline(sub.d), drawnOutline(group.d)));
 });
 
 test('a scallop count does not flip back and forth at a rounding boundary', () => {
