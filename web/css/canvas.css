@@ -1,0 +1,100 @@
+/* The canvas paints only with theme tokens (css/tokens.md). It holds no colour, shadow, radius or font. */
+.canvas-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--page-bg);
+  color: var(--page-ink);
+  font-family: var(--font-text);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.canvas-root.panning, .canvas-root.dragging { cursor: grabbing; }
+
+.canvas-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+.canvas-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.canvas-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.canvas-slot.dragging { z-index: 2; }
+
+/* Cards bob very slightly at rest. Off under reduced motion. */
+.canvas-slot > * { animation: canvas-bob 7s ease-in-out infinite; }
+@keyframes canvas-bob { 50% { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-slot > * { animation: none; }
+}
+
+.canvas-slot :focus-visible,
+.canvas-controls button:focus-visible,
+.canvas-hint:focus-visible,
+.canvas-minimap-svg:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--focus-halo);
+}
+
+.canvas-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.canvas-bar { display: flex; gap: 6px; }
+.canvas-controls button,
+.canvas-hint {
+  font: inherit;
+  color: var(--button-ink);
+  background: var(--button-bg);
+  border: 2px solid var(--button-border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  padding: 4px 10px;
+  min-width: 34px;
+  cursor: pointer;
+}
+.canvas-hint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  white-space: nowrap;
+}
+
+.canvas-minimap-svg {
+  display: block;
+  background: var(--panel-bg);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  cursor: pointer;
+}
+.canvas-minimap-svg .card-dot { fill: var(--ink-soft); }
+.canvas-minimap-svg .frame {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
