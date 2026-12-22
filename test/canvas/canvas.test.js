@@ -622,3 +622,20 @@ test('an edge hint stays clear of the reserved rectangle in the top left, read w
   const HINT_HEIGHT = 24; // HINT.height in canvas.js
   assert.ok(y >= pill.y + pill.height || y + HINT_HEIGHT <= pill.y, `hint at y ${y} clears the rectangle`);
 });
+
+test('redraw re-reads the reserved rectangle, so a pill that changed size moves the hints without a pan', () => {
+  const storage = storageOf({
+    view: { x: 0, y: 0, k: 1 },
+    nodes: { a: [-300, -102, true, 2], b: [0, 0, false, 0] },
+  });
+  let pill = null;
+  const { canvas, root } = makeCanvas(storage, { reserved: () => pill });
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  pill = { x: 0, y: 0, width: 300, height: 120 };
+  canvas.redraw();
+  env.runFrames();
+  const hint = root.children.find((c) => c.dataset?.key === 'card:a');
+  const y = Number(/translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(hint.style.transform)[2]);
+  assert.ok(y >= pill.height || y + 24 <= pill.y, `hint at y ${y} clears the rectangle after redraw`);
+});

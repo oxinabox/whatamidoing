@@ -697,5 +697,5 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     paint('nodes');
   }
 
-  return { show };
+  return { show, redraw: () => paint('nodes') }; // redraw: the hints re-read the reserved rectangle when its size changes
 }
