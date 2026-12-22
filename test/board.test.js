@@ -145,6 +145,45 @@ test("the viewer's own finished blocker keeps resolved true, even when its relat
   assert.equal(built.links.find((l) => l.id === 'blocked-by:ticket:ROCK-101->ticket:ROCK-133').resolved, true);
 });
 
+// ROCK-103 and ROCK-110 both name the outside blocker ROCK-150, with the given states. reversed flips the page order.
+const twoBlockers = (firstState, secondState, reversed) => buildChanged((nodes) => {
+  issueOf(nodes, 'ROCK-103').inverseRelations.nodes.find((r) => r.issue.identifier === 'ROCK-150').issue.state = firstState;
+  issueOf(nodes, 'ROCK-110').inverseRelations.nodes.push({
+    type: 'blocks',
+    issue: { id: 'lin_150', identifier: 'ROCK-150', title: 'Backfill the old exports', url: 'https://linear.app/acme/issue/ROCK-150', state: secondState },
+  });
+  if (reversed) nodes.reverse();
+});
+
+test('two tickets name one outside blocker, one backlog and one completed: it is not shown and has no links, in either order', () => {
+  const backlog = { name: 'Backlog', type: 'backlog' };
+  const done = { name: 'Done', type: 'completed' };
+  for (const reversed of [false, true]) {
+    for (const [a, b] of [[backlog, done], [done, backlog]]) {
+      const built = twoBlockers(a, b, reversed);
+      assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-150'), false);
+      assert.equal(built.links.some((l) => l.target === 'ticket:ROCK-150'), false);
+    }
+  }
+});
+
+test('two tickets name one unfinished outside blocker with different states: one card and the same two unresolved links, in either order', () => {
+  const backlog = { name: 'Backlog', type: 'backlog' };
+  const todo = { name: 'Todo', type: 'unstarted' };
+  const seen = new Set();
+  for (const reversed of [false, true]) {
+    for (const [a, b] of [[backlog, todo], [todo, backlog]]) {
+      const built = twoBlockers(a, b, reversed);
+      const card = built.nodes.find((n) => n.id === 'ticket:ROCK-150');
+      assert.equal(card.statusType, 'backlog');
+      const links = built.links.filter((l) => l.target === 'ticket:ROCK-150');
+      assert.deepEqual(links.map((l) => [l.source, l.resolved]), [['ticket:ROCK-103', false], ['ticket:ROCK-110', false]]);
+      seen.add(JSON.stringify([card, links]));
+    }
+  }
+  assert.equal(seen.size, 1);
+});
+
 test('with no GitHub snapshot the board is tickets only, and says why', () => {
   const built = buildBoard({ github: null, linear, errors: { github: 'GitHub did not answer', linear: null }, now: NOW });
   assert.equal(built.sources.github.fetchedAt, null);

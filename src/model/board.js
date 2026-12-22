@@ -12,6 +12,8 @@ const GROUP_ORDER = new Map(GROUPS.map((g, i) => [g.id, i]));
 // Extra nodes (group null) come after every group.
 const groupRank = (n) => (n.group === null ? GROUPS.length : GROUP_ORDER.get(n.group));
 const FINISHED = new Set(['completed', 'canceled', 'duplicate']);
+// Finished sorts before unfinished, so a finished state wins when two relations disagree.
+const stateKey = (s) => [FINISHED.has(s.type) ? 0 : 1, s.type, s.name].join('|');
 
 const prIdOf = (pr) => `pr:${pr.repository.nameWithOwner}#${pr.number}`;
 const branchIdOf = (b) => `branch:${b.repository.nameWithOwner}:${b.name}`;
@@ -54,8 +56,8 @@ function ticketNode(issue, group, extra, viewerId) {
   };
 }
 
-// A blocker outside the cycle has only the relation's fields.
-function outOfCycleNode(issue) {
+// A blocker outside the cycle has only the relation's fields. The state is the one chosen for it.
+function outOfCycleNode(issue, state) {
   return {
     id: ticketId(issue.identifier),
     kind: 'ticket',
@@ -66,8 +68,8 @@ function outOfCycleNode(issue) {
     extra: true,
     avatarUrl: null,
     identifier: issue.identifier,
-    status: issue.state.name,
-    statusType: issue.state.type,
+    status: state.name,
+    statusType: state.type,
     assignee: null,
     mine: false,
     priority: null,
@@ -180,23 +182,26 @@ export function buildBoard({ github, linear, errors, now }) {
 
   // Blockers of unfinished tickets from groups 3 to 5. Blockers are not followed further.
   const primary = cycle.filter((issue) => ticketGroup(issue, viewerId) && !FINISHED.has(issue.state.type));
-  for (const issue of primary) {
-    const source = ticketId(issue.identifier);
-    for (const rel of issue.inverseRelations.nodes) {
-      if (rel.type !== 'blocks') continue;
-      const target = ticketId(rel.issue.identifier);
-      // A blocker in the cycle is read from its cycle ticket, so its card and its state agree.
-      const cycleTicket = cycleById.get(target);
-      const resolved = FINISHED.has(cycleTicket ? cycleTicket.state.type : rel.issue.state.type);
-      if (!nodes.has(target)) {
-        // A finished blocker is shown only as the viewer's ticket, and those are already in nodes.
-        if (resolved) continue;
-        nodes.set(target, cycleTicket
-          ? ticketNode(cycleTicket, null, true, viewerId)
-          : outOfCycleNode(rel.issue));
-      }
-      links.set(`blocked-by:${source}->${target}`, link('blocked-by', source, target, { resolved }));
+  const blocks = primary.flatMap((issue) => issue.inverseRelations.nodes
+    .filter((rel) => rel.type === 'blocks')
+    .map((rel) => ({ source: ticketId(issue.identifier), target: ticketId(rel.issue.identifier), blocker: rel.issue })));
+  // One state per blocker, whatever order the pages came in: the cycle's ticket when there is one, else the first by stateKey.
+  const stateOf = new Map();
+  for (const { target, blocker } of blocks) {
+    const state = cycleById.has(target) ? cycleById.get(target).state : blocker.state;
+    if (!stateOf.has(target) || stateKey(state) < stateKey(stateOf.get(target))) stateOf.set(target, state);
+  }
+  for (const { source, target, blocker } of blocks) {
+    const state = stateOf.get(target);
+    const resolved = FINISHED.has(state.type);
+    if (!nodes.has(target)) {
+      // A finished blocker is shown only as the viewer's ticket, and those are already in nodes.
+      if (resolved) continue;
+      nodes.set(target, cycleById.has(target)
+        ? ticketNode(cycleById.get(target), null, true, viewerId)
+        : outOfCycleNode(blocker, state));
     }
+    links.set(`blocked-by:${source}->${target}`, link('blocked-by', source, target, { resolved }));
   }
 
   // A ticket-pr link needs both ends shown.
