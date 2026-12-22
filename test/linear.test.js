@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, writeFile, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { URL, fileURLToPath } from 'node:url';
+import { readLinear } from '../src/sources/linear.js';
+
+const fixturePath = fileURLToPath(new URL('./fixtures/linear.json', import.meta.url));
+const fixture = JSON.parse(await readFile(fixturePath, 'utf8'));
+const tempDir = await mkdtemp(join(tmpdir(), 'linear-reader-'));
+
+const writeTemp = async (name, text) => {
+  const path = join(tempDir, name);
+  await writeFile(path, text);
+  return path;
+};
+
+test('returns the fixture snapshot by value', async () => {
+  const snapshot = await readLinear({ path: fixturePath });
+  assert.deepEqual(snapshot, fixture);
+});
+
+test('a missing file throws an Error that names the file', async () => {
+  const path = join(tempDir, 'nope.json');
+  await assert.rejects(readLinear({ path }), (err) => err instanceof Error
+    && err.message.includes(path) && /not found/i.test(err.message));
+});
+
+test('bad JSON throws an Error that names the file', async () => {
+  const path = await writeTemp('bad.json', '{ "fetchedAt": ');
+  await assert.rejects(readLinear({ path }), (err) => err instanceof Error
+    && err.message.includes(path) && /JSON/.test(err.message));
+});
+
+test('a missing top-level field throws and says which field', async () => {
+  const broken = JSON.parse(JSON.stringify(fixture));
+  delete broken.data.cycle;
+  const path = await writeTemp('no-cycle.json', JSON.stringify(broken));
+  await assert.rejects(readLinear({ path }), (err) => err instanceof Error
+    && err.message.includes(path) && err.message.includes('data.cycle'));
+});
+
+test('a wrong type deep in an issue throws and says where', async () => {
+  const broken = JSON.parse(JSON.stringify(fixture));
+  broken.data.issues.nodes[0].state.type = 42;
+  const path = await writeTemp('bad-type.json', JSON.stringify(broken));
+  await assert.rejects(readLinear({ path }), (err) => err instanceof Error
+    && err.message.includes(path) && err.message.includes('data.issues.nodes[0].state.type'));
+});
+
+test('an unknown status type throws', async () => {
+  const broken = JSON.parse(JSON.stringify(fixture));
+  broken.data.issues.nodes[1].state.type = 'paused';
+  const path = await writeTemp('bad-status.json', JSON.stringify(broken));
+  await assert.rejects(readLinear({ path }), /data\.issues\.nodes\[1\]\.state\.type/);
+});
+
+test('a JSON array at the top level throws', async () => {
+  const path = await writeTemp('array.json', '[]');
+  await assert.rejects(readLinear({ path }), (err) => err instanceof Error
+    && err.message.includes(path));
+});
