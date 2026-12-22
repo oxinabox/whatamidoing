@@ -1,0 +1,577 @@
+{
+  "fetchedAt": "2026-12-22T09:55:00Z",
+  "viewer": {
+    "login": "me-user"
+  },
+  "prs": [
+    {
+      "number": 101,
+      "title": "Retry failed uploads",
+      "url": "https://github.com/acme/rocket/pull/101",
+      "bodyText": "Uploads that fail get retried with backoff.",
+      "isDraft": false,
+      "createdAt": "2026-12-15T09:00:00Z",
+      "updatedAt": "2026-12-21T16:00:00Z",
+      "additions": 84,
+      "deletions": 12,
+      "baseRefName": "main",
+      "headRefName": "retry-uploads",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 2 },
+      "labels": { "nodes": [{ "name": "backend", "color": "1d76db" }] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": {
+        "nodes": [
+          { "__typename": "ReviewRequestedEvent", "createdAt": "2026-12-16T10:00:00Z" },
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-18T11:00:00Z",
+            "state": "APPROVED",
+            "author": { "__typename": "User", "login": "alex", "avatarUrl": "https://avatars.example.com/u/alex" }
+          }
+        ]
+      },
+      "pushes": ["2026-12-16T12:00:00Z"],
+      "stack": null
+    },
+    {
+      "number": 102,
+      "title": "Show import progress",
+      "url": "https://github.com/acme/rocket/pull/102",
+      "bodyText": "A progress bar for big imports.",
+      "isDraft": false,
+      "createdAt": "2026-12-10T09:00:00Z",
+      "updatedAt": "2026-12-20T10:00:00Z",
+      "additions": 120,
+      "deletions": 30,
+      "baseRefName": "main",
+      "headRefName": "import-progress",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [{ "name": "ui", "color": "c5def5" }] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "PENDING",
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-19T14:00:00Z",
+            "state": "APPROVED",
+            "author": { "__typename": "User", "login": "sam", "avatarUrl": "https://avatars.example.com/u/sam" }
+          }
+        ]
+      },
+      "pushes": ["2026-12-12T08:00:00Z"],
+      "stack": null
+    },
+    {
+      "number": 103,
+      "title": "Import progress tests",
+      "url": "https://github.com/acme/rocket/pull/103",
+      "bodyText": "Tests for the progress bar.",
+      "isDraft": false,
+      "createdAt": "2026-12-18T09:00:00Z",
+      "updatedAt": "2026-12-20T09:30:00Z",
+      "additions": 60,
+      "deletions": 2,
+      "baseRefName": "main",
+      "headRefName": "import-progress-tests",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 1 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "FAILURE",
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-20T09:00:00Z",
+            "state": "APPROVED",
+            "author": { "__typename": "User", "login": "alex", "avatarUrl": "https://avatars.example.com/u/alex" }
+          }
+        ]
+      },
+      "pushes": ["2026-12-19T08:00:00Z"],
+      "stack": null
+    },
+    {
+      "number": 104,
+      "title": "Bump the CLI parser",
+      "url": "https://github.com/acme/engine/pull/104",
+      "bodyText": "Bumps the parser to 2.1.",
+      "isDraft": false,
+      "createdAt": "2026-12-16T09:00:00Z",
+      "updatedAt": "2026-12-17T12:00:00Z",
+      "additions": 4,
+      "deletions": 4,
+      "baseRefName": "main",
+      "headRefName": "bump-parser",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "engine", "nameWithOwner": "acme/engine", "defaultBranchRef": { "name": "main" } },
+      "ci": null,
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-17T12:00:00Z",
+            "state": "APPROVED",
+            "author": { "__typename": "User", "login": "kim", "avatarUrl": "https://avatars.example.com/u/kim" }
+          }
+        ]
+      },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 105,
+      "title": "Card layout rework",
+      "url": "https://github.com/acme/rocket/pull/105",
+      "bodyText": "Work in progress.",
+      "isDraft": true,
+      "createdAt": "2026-12-20T09:00:00Z",
+      "updatedAt": "2026-12-21T09:00:00Z",
+      "additions": 200,
+      "deletions": 40,
+      "baseRefName": "main",
+      "headRefName": "card-layout",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": {
+        "nodes": [
+          { "__typename": "ConvertToDraftEvent", "createdAt": "2026-12-21T09:00:00Z" }
+        ]
+      },
+      "pushes": ["2026-12-20T15:00:00Z"],
+      "stack": null
+    },
+    {
+      "number": 106,
+      "title": "Load the config file",
+      "url": "https://github.com/acme/rocket/pull/106",
+      "bodyText": "Reads the config from the home folder.",
+      "isDraft": false,
+      "createdAt": "2026-12-17T09:00:00Z",
+      "updatedAt": "2026-12-19T09:00:00Z",
+      "additions": 95,
+      "deletions": 10,
+      "baseRefName": "main",
+      "headRefName": "config-load",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 3 },
+      "labels": { "nodes": [{ "name": "backend", "color": "1d76db" }] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": {
+        "nodes": [
+          { "__typename": "ReviewRequestedEvent", "createdAt": "2026-12-18T09:00:00Z" }
+        ]
+      },
+      "pushes": ["2026-12-17T15:00:00Z"],
+      "stack": null
+    },
+    {
+      "number": 107,
+      "title": "Fix the flaky sync test",
+      "url": "https://github.com/acme/rocket/pull/107",
+      "bodyText": "The sync test waits on a timer that is too short.",
+      "isDraft": false,
+      "createdAt": "2026-12-11T09:00:00Z",
+      "updatedAt": "2026-12-14T15:00:00Z",
+      "additions": 10,
+      "deletions": 6,
+      "baseRefName": "main",
+      "headRefName": "flaky-sync",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 4 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "PENDING",
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-14T15:00:00Z",
+            "state": "CHANGES_REQUESTED",
+            "author": { "__typename": "User", "login": "sam", "avatarUrl": "https://avatars.example.com/u/sam" }
+          }
+        ]
+      },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 108,
+      "title": "Tidy the board layout",
+      "url": "https://github.com/acme/rocket/pull/108",
+      "bodyText": "Spacing and alignment only.",
+      "isDraft": false,
+      "createdAt": "2026-12-12T09:00:00Z",
+      "updatedAt": "2026-12-15T10:00:00Z",
+      "additions": 30,
+      "deletions": 25,
+      "baseRefName": "main",
+      "headRefName": "tidy-layout",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 6 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-13T10:00:00Z",
+            "state": "COMMENTED",
+            "author": { "__typename": "User", "login": "sam", "avatarUrl": "https://avatars.example.com/u/sam" }
+          },
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-14T10:00:00Z",
+            "state": "CHANGES_REQUESTED",
+            "author": { "__typename": "User", "login": "alex", "avatarUrl": "https://avatars.example.com/u/alex" }
+          },
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-14T10:05:00Z",
+            "state": "COMMENTED",
+            "author": { "__typename": "Bot", "login": "review-bot[bot]", "avatarUrl": "https://avatars.example.com/u/review-bot" }
+          },
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-15T10:00:00Z",
+            "state": "COMMENTED",
+            "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" }
+          }
+        ]
+      },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 109,
+      "title": "Batch the retries",
+      "url": "https://github.com/acme/rocket/pull/109",
+      "bodyText": "Groups retries into one request.",
+      "isDraft": false,
+      "createdAt": "2026-12-16T09:00:00Z",
+      "updatedAt": "2026-12-19T14:00:00Z",
+      "additions": 40,
+      "deletions": 5,
+      "baseRefName": "main",
+      "headRefName": "batch-retries",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 2 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "PENDING",
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-17T10:00:00Z",
+            "state": "CHANGES_REQUESTED",
+            "author": { "__typename": "User", "login": "kim", "avatarUrl": "https://avatars.example.com/u/kim" }
+          },
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-19T14:00:00Z",
+            "state": "APPROVED",
+            "author": { "__typename": "User", "login": "kim", "avatarUrl": "https://avatars.example.com/u/kim" }
+          }
+        ]
+      },
+      "pushes": ["2026-12-17T11:00:00Z"],
+      "stack": null
+    },
+    {
+      "number": 110,
+      "title": "Pin the docs theme",
+      "url": "https://github.com/acme/rocket/pull/110",
+      "bodyText": "Keeps the docs in the light theme.",
+      "isDraft": false,
+      "createdAt": "2026-12-13T09:00:00Z",
+      "updatedAt": "2026-12-16T12:00:00Z",
+      "additions": 14,
+      "deletions": 3,
+      "baseRefName": "main",
+      "headRefName": "pin-docs-theme",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 1 },
+      "labels": { "nodes": [{ "name": "docs", "color": "0e8a16" }] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-14T09:00:00Z",
+            "state": "CHANGES_REQUESTED",
+            "author": { "__typename": "User", "login": "sam", "avatarUrl": "https://avatars.example.com/u/sam" }
+          }
+        ]
+      },
+      "pushes": ["2026-12-16T12:00:00Z"],
+      "stack": null
+    },
+    {
+      "number": 120,
+      "title": "Split the config loader",
+      "url": "https://github.com/acme/rocket/pull/120",
+      "bodyText": "Loads each section on its own.",
+      "isDraft": false,
+      "createdAt": "2026-12-14T09:00:00Z",
+      "updatedAt": "2026-12-20T09:00:00Z",
+      "additions": 70,
+      "deletions": 20,
+      "baseRefName": "feat/config-split",
+      "headRefName": "config-loader",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 121,
+      "title": "Config loader: sections",
+      "url": "https://github.com/acme/rocket/pull/121",
+      "bodyText": "Parses the config into sections.",
+      "isDraft": false,
+      "createdAt": "2026-12-14T08:00:00Z",
+      "updatedAt": "2026-12-19T09:00:00Z",
+      "additions": 150,
+      "deletions": 30,
+      "baseRefName": "main",
+      "headRefName": "feat/config-split",
+      "author": { "__typename": "User", "login": "alex", "avatarUrl": "https://avatars.example.com/u/alex" },
+      "comments": { "totalCount": 3 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 122,
+      "title": "Port the old API client",
+      "url": "https://github.com/acme/rocket/pull/122",
+      "bodyText": "Moves the client to the new endpoint.",
+      "isDraft": false,
+      "createdAt": "2026-12-18T09:00:00Z",
+      "updatedAt": "2026-12-18T11:00:00Z",
+      "additions": 50,
+      "deletions": 50,
+      "baseRefName": "feat/old-api",
+      "headRefName": "port-api-client",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": null,
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 124,
+      "title": "Use the new theme tokens",
+      "url": "https://github.com/acme/rocket/pull/124",
+      "bodyText": "Switches the board to CSS tokens.",
+      "isDraft": false,
+      "createdAt": "2026-12-19T09:00:00Z",
+      "updatedAt": "2026-12-21T09:00:00Z",
+      "additions": 12,
+      "deletions": 2,
+      "baseRefName": "feat/done-thing",
+      "headRefName": "theme-tokens",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 140,
+      "title": "Add CSV export",
+      "url": "https://github.com/acme/rocket/pull/140",
+      "bodyText": "Exports the board as CSV.",
+      "isDraft": false,
+      "createdAt": "2026-12-16T09:00:00Z",
+      "updatedAt": "2026-12-19T12:00:00Z",
+      "additions": 80,
+      "deletions": 0,
+      "baseRefName": "export-model",
+      "headRefName": "csv-export",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 1 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 141,
+      "title": "Export data model",
+      "url": "https://github.com/acme/rocket/pull/141",
+      "bodyText": "The data model behind the CSV export.",
+      "isDraft": false,
+      "createdAt": "2026-12-16T10:00:00Z",
+      "updatedAt": "2026-12-19T12:00:00Z",
+      "additions": 25,
+      "deletions": 3,
+      "baseRefName": "main",
+      "headRefName": "export-model",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 150,
+      "title": "Retire the flag, part 1",
+      "url": "https://github.com/acme/rocket/pull/150",
+      "bodyText": "Removes reads of the old flag.",
+      "isDraft": false,
+      "createdAt": "2026-12-20T09:00:00Z",
+      "updatedAt": "2026-12-21T09:00:00Z",
+      "additions": 10,
+      "deletions": 10,
+      "baseRefName": "main",
+      "headRefName": "flag-part-1",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 151,
+      "title": "Retire the flag, part 2",
+      "url": "https://github.com/acme/rocket/pull/151",
+      "bodyText": "Removes the flag itself.",
+      "isDraft": false,
+      "createdAt": "2026-12-20T10:00:00Z",
+      "updatedAt": "2026-12-21T10:00:00Z",
+      "additions": 4,
+      "deletions": 12,
+      "baseRefName": "main",
+      "headRefName": "flag-part-2",
+      "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 301,
+      "title": "Batch API calls",
+      "url": "https://github.com/acme/rocket/pull/301",
+      "bodyText": "Groups API calls into batches of 50.",
+      "isDraft": false,
+      "createdAt": "2026-12-12T09:00:00Z",
+      "updatedAt": "2026-12-19T09:00:00Z",
+      "additions": 88,
+      "deletions": 20,
+      "baseRefName": "main",
+      "headRefName": "batch-api",
+      "author": { "__typename": "User", "login": "alex", "avatarUrl": "https://avatars.example.com/u/alex" },
+      "comments": { "totalCount": 2 },
+      "labels": { "nodes": [{ "name": "backend", "color": "1d76db" }] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "SUCCESS",
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestReview",
+            "submittedAt": "2026-12-13T09:00:00Z",
+            "state": "COMMENTED",
+            "author": null
+          }
+        ]
+      },
+      "pushes": [],
+      "stack": null
+    },
+    {
+      "number": 302,
+      "title": "Experiment with a cache",
+      "url": "https://github.com/acme/rocket/pull/302",
+      "bodyText": "A cache in front of the API.",
+      "isDraft": false,
+      "createdAt": "2026-12-15T09:00:00Z",
+      "updatedAt": "2026-12-16T09:00:00Z",
+      "additions": 300,
+      "deletions": 0,
+      "baseRefName": "feat/stale",
+      "headRefName": "cache-experiment",
+      "author": { "__typename": "User", "login": "alex", "avatarUrl": "https://avatars.example.com/u/alex" },
+      "comments": { "totalCount": 0 },
+      "labels": { "nodes": [] },
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "ci": "PENDING",
+      "timelineItems": { "nodes": [] },
+      "pushes": [],
+      "stack": null
+    }
+  ],
+  "branches": [
+    {
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "name": "feat/old-api",
+      "headCommit": {
+        "message": "Stub the old client",
+        "author": { "name": "Alex", "login": "alex", "avatarUrl": "https://avatars.example.com/u/alex" },
+        "committedDate": "2026-12-17T08:00:00Z"
+      },
+      "ci": null,
+      "mergedPr": null
+    },
+    {
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "name": "feat/done-thing",
+      "headCommit": {
+        "message": "Add theme hooks",
+        "author": { "name": "Me", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
+        "committedDate": "2026-12-18T08:00:00Z"
+      },
+      "ci": "SUCCESS",
+      "mergedPr": { "number": 119, "url": "https://github.com/acme/rocket/pull/119" }
+    },
+    {
+      "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
+      "name": "feat/stale",
+      "headCommit": {
+        "message": "Try a cache",
+        "author": { "name": "Alex", "login": "alex", "avatarUrl": "https://avatars.example.com/u/alex" },
+        "committedDate": "2026-12-15T08:00:00Z"
+      },
+      "ci": "PENDING",
+      "mergedPr": null
+    }
+  ]
+}
