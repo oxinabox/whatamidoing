@@ -75,6 +75,22 @@ test('a branch name with # is encoded in its compare URL, and its slashes are ke
   assert.equal(node.url, 'https://github.com/acme/rocket/compare/main...feat/issue%2342');
 });
 
+test('a duplicate blocker counts as finished, and a backlog blocker does not', () => {
+  const changed = JSON.parse(JSON.stringify(linear));
+  const blocker = (identifier, type) => ({
+    type: 'blocks',
+    issue: { id: identifier, identifier, title: identifier, url: `https://linear.app/acme/issue/${identifier}`, state: { name: type, type } },
+  });
+  changed.data.issues.nodes.find((i) => i.identifier === 'ROCK-101').inverseRelations.nodes.push(
+    blocker('ROCK-901', 'duplicate'),
+    blocker('ROCK-902', 'backlog'),
+  );
+  const built = buildBoard({ github, linear: changed, errors: { github: null, linear: null }, now: NOW });
+  const resolvedOf = (target) => built.links.find((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-101' && l.target === target).resolved;
+  assert.equal(resolvedOf('ticket:ROCK-901'), true);
+  assert.equal(resolvedOf('ticket:ROCK-902'), false);
+});
+
 test('with no GitHub snapshot the board is tickets only, and says why', () => {
   const built = buildBoard({ github: null, linear, errors: { github: 'GitHub did not answer', linear: null }, now: NOW });
   assert.equal(built.sources.github.fetchedAt, null);
