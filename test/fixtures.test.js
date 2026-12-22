@@ -16,7 +16,7 @@ const TURNS = ['ready', 'ci-pending', 'ci-failing', 'reviewer', 'author', 'draft
 const CI_VALUES = ['SUCCESS', 'FAILURE', 'PENDING', null];
 const NODE_KINDS = ['pr', 'ticket', 'branch'];
 const LINK_KINDS = ['ticket-pr', 'blocked-by', 'stack'];
-const STATUS_TYPES = ['unstarted', 'started', 'completed', 'canceled'];
+const STATUS_TYPES = ['triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled'];
 const VERDICTS = ['approved', 'changes', 'commented'];
 const TIMESTAMP_START = /^\d{4}-\d{2}-\d{2}T/;
 
@@ -385,6 +385,17 @@ test('an unfinished blocker: ROCK-101 is blocked by unfinished ROCK-130', () => 
   assert.equal(node('ticket:ROCK-130').group, 'linked');
 });
 
+test('a backlog blocker: ROCK-103 is blocked by backlog ROCK-150, unresolved, and ROCK-150 is shown in linked', () => {
+  const rel = issue('ROCK-103').inverseRelations.nodes.find((r) => r.type === 'blocks');
+  assert.equal(rel.issue.identifier, 'ROCK-150');
+  assert.equal(rel.issue.state.type, 'backlog');
+  assert.equal(issue('ROCK-103').state.type, 'unstarted');
+  assert.deepEqual(board.links.filter((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-103')
+    .map((l) => [l.target, l.resolved]), [['ticket:ROCK-150', false]]);
+  assert.equal(node('ticket:ROCK-150').group, 'linked');
+  assert.equal(node('ticket:ROCK-150').statusType, 'backlog');
+});
+
 test('a finished blocker: ROCK-110 is blocked by finished ROCK-131', () => {
   const rel = issue('ROCK-110').inverseRelations.nodes.find((r) => r.type === 'blocks');
   assert.equal(rel.issue.identifier, 'ROCK-131');
@@ -450,7 +461,7 @@ test('no Linear snapshot: the board drops every ticket and #301, keeps the other
 
 test('a stale Linear snapshot: the board keeps the old nodes and records the error with the old fetch time', () => {
   assert.equal(issue('ROCK-130').identifier, 'ROCK-130');
-  assert.equal(boardStale.nodes.length, 35);
+  assert.equal(boardStale.nodes.length, 36);
   assert.equal(hasNode(boardStale, 'ticket:ROCK-130'), true);
   assert.equal(boardStale.sources.linear.fetchedAt, '2026-12-22T09:56:00.000Z');
   assert.equal(typeof boardStale.sources.linear.error, 'string');

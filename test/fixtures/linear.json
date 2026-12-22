@@ -91,7 +91,9 @@
           "labels": { "nodes": [] },
           "project": { "name": "Board" },
           "relations": { "nodes": [] },
-          "inverseRelations": { "nodes": [] },
+          "inverseRelations": { "nodes": [
+            { "type": "blocks", "issue": { "id": "lin_150", "identifier": "ROCK-150", "title": "Backfill the old exports", "url": "https://linear.app/acme/issue/ROCK-150", "state": { "name": "Backlog", "type": "backlog" } } }
+          ] },
           "attachments": { "nodes": [] }
         },
         {

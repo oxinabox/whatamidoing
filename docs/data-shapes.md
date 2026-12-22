@@ -97,7 +97,7 @@ Issue:
 | `estimate` | number | yes | |
 | `dueDate` | string | yes | |
 | `updatedAt` | string | no | |
-| `state` | `{ name, type }` | no | `type` is `unstarted`, `started`, `completed` or `canceled`. |
+| `state` | `{ name, type }` | no | `type` is `triage`, `backlog`, `unstarted`, `started`, `completed` or `canceled`. Any other value is allowed too and counts as unfinished. |
 | `assignee` | `{ id, name, displayName, avatarUrl }` or null | yes | |
 | `labels` | `{ nodes: [{ name, color }] }` | no | |
 | `project` | `{ name }` | yes | |
@@ -152,7 +152,7 @@ Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `grou
 |---|---|---|---|
 | `identifier` | string | no | |
 | `status` | string | no | State name, such as `In Review`. |
-| `statusType` | string | no | `unstarted`, `started`, `completed` or `canceled`. |
+| `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed` or `canceled`. Any other value is allowed too and counts as unfinished. Only `completed` and `canceled` are resolved. |
 | `assignee` | string or null | yes | Assignee's name. |
 | `mine` | bool | no | Assignee is the viewer. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
@@ -309,6 +309,7 @@ The test in `test/fixtures.test.js` finds each case by its input record (PR numb
 | Stale Linear snapshot | `board-stale-linear.json`: the same nodes as `board.json`, `sources.linear` keeps its `fetchedAt` and has an error |
 | Timestamps with and without milliseconds | Linear's `fetchedAt` has milliseconds, GitHub's does not |
 | In Review ticket without a PR | `ticket:ROCK-121` |
+| Backlog blocker, unresolved | `ticket:ROCK-103` (unstarted, mine) blocked by `ROCK-150` (`backlog`, outside the cycle). `ticket:ROCK-150` is in `linked`, and the link is unresolved. |
 | Fork PR from `main` into `main` | `pr:acme/rocket#160` (`sam`, `isCrossRepository` true, no pushes). Not on the board, and its head `main` is not a merge target. |
 | Unfinished blocker | `ticket:ROCK-130` blocks `ticket:ROCK-101` |
 | Finished blocker | `ticket:ROCK-131` blocks `ticket:ROCK-110` |
