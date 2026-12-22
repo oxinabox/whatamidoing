@@ -210,7 +210,7 @@ Only `buildBoard` reads these rules. `prTurn(pr)` in `src/model/turn.js` returns
 | `draft` | ready for review | `reviewer` |
 | any of the three non-draft states | convert to draft | `draft` |
 
-Any other pair leaves the state unchanged.
+Any other pair leaves the state unchanged. In particular, a push while `reviewer` holds the turn keeps it with the reviewer. Fixture `pr:acme/rocket#106` covers this.
 
 5. `approved` is true when the final state is `approved` and `isDraft` is false.
 6. If `approved`, the turn comes from CI: `SUCCESS` or null is `ready`, `PENDING` is `ci-pending`, `FAILURE` is `ci-failing`.
