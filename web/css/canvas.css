@@ -40,6 +40,13 @@
   top: 0;
 }
 .canvas-slot.dragging { z-index: 2; }
+/* A board being placed is hidden, then its cards fade in. Under reduced motion they just appear. */
+.canvas-slot.placing { opacity: 0; pointer-events: none; }
+.canvas-slot.arriving { animation: canvas-arrive 320ms ease-out; }
+@keyframes canvas-arrive { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-slot.arriving { animation: none; }
+}
 
 /* Cards bob very slightly at rest. Off under reduced motion. */
 .canvas-slot > .card { animation: canvas-bob 7s ease-in-out infinite; }
@@ -115,6 +122,9 @@
   left: 0;
   top: 0;
   z-index: 4;
+  font-size: 12px;
+  line-height: 16px;
+  padding: 2px 8px;
   white-space: nowrap;
   max-width: 220px;
   overflow: hidden;

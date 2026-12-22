@@ -2,8 +2,8 @@
 // view and the card positions, the only things it stores. It draws the board it is given and never changes it.
 // One animation frame does all the work: the layout step, the view's ease or glide, and one paint.
 import {
-  blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots, placeNew,
-  rectOf, startSpots, unionOf,
+  CENTRE_GROUP, blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots, placeNew,
+  rectOf, savedOf, unionOf,
 } from './layout.js';
 import { createMinimap } from './minimap.js';
 import { linkName } from './links.js';
@@ -14,8 +14,9 @@ const MIN_K = 0.1, MAX_K = 2;
 const EDGE = 56, EDGE_SPEED = 14; // px band at each edge that pans a dragged card, px per frame
 const ARROW = 70;
 const SLOP = 4; // px a press may move before it counts as a drag
-const FRAME_MS = 8; // layout work per frame
+const LAYOUT_MS = 4; // layout work per frame; drawing gets the rest of the 8 ms
 const CONTROLS = { right: 210, top: 190 }; // px the zoom buttons and the minimap take at the top right
+const HINT = { inset: 0, height: 24, char: 6.4, pad: 16 }; // edge hints: flush with the screen, 12 px text
 const CONTROL = 'button, input, textarea, select, .canvas-controls';
 const TYPING = /^(input|textarea|select)$/i;
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -26,11 +27,13 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   const store = createPositionStore(storage);
   const saved = store.load();
   let known = saved.nodes ?? {};
-  let view = saved.view ?? null;
+  let view = saved.view ?? { x: 0, y: 0, k: 1 }; // until a start view is chosen, it is the default
+  let viewSet = saved.view !== null && saved.view !== undefined;
   const back = [];
   const items = new Map(); // id -> { data, node, slot, stopSig }
   let groups = [], links = [];
   let blobList = [], rects = new Map();
+  let drawnK = null; // the zoom the cards, blobs and links were last drawn at
   let hoverId = null, focusId = null;
   let dropped = false; // a press that moved: the click that ends it is swallowed
   let gesture = null; // the drag or pan in progress: { nodeId, cancel() }
@@ -38,6 +41,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   let anim = null, glideV = null;
   let frameId = 0, saveTimer = 0;
   let dirty = { nodes: false, view: false };
+  let placing = false, placed = false; // a board is being placed, hidden; placed: it came to rest in the last frame
   let runs = new Map(); // hint id -> what it does
   const hints = new Map();
 
@@ -59,12 +63,14 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   bar.className = 'canvas-bar';
   root.append(world, controls);
 
-  const layout = createLayout({ reduced, onEnd: persist });
+  const layout = createLayout({ onEnd: settled });
   const blobs = createBlobs(blobLayer, { titles: titleLayer });
   const lines = createLinks(lineLayer, { onFollow: followLink, front: frontLayer });
   const minimap = createMinimap(controls, { onMove: centreAt });
 
-  const size = () => ({ width: root.clientWidth, height: root.clientHeight });
+  // The size is read once per frame: read after the frame has written the cards, it forces a layout in mid-frame.
+  let frameSize = null;
+  const size = () => frameSize ?? { width: root.clientWidth, height: root.clientHeight };
   const toWorld = (cx, cy) => {
     const r = root.getBoundingClientRect();
     return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k };
@@ -100,6 +106,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
   // One frame does the work: the view's ease or glide, the edge pan, the layout step, then one paint.
   // Requests coalesce, so a pan costs one paint and a layout tick costs one paint.
+  // A board that is placing is hidden, so it is drawn once, in the frame after it comes to rest: while placing,
+  // a frame does layout or drawing, not both, which keeps each frame under 8 ms.
   function ask() {
     if (!frameId) frameId = requestAnimationFrame(frame);
   }
@@ -109,23 +117,29 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   }
   function frame(now) {
     frameId = 0;
+    frameSize = { width: root.clientWidth, height: root.clientHeight }; // read before this frame writes anything
     if (anim) stepAnim(now);
     if (glideV) stepGlide(now);
     if (edgeTick) edgeTick();
-    // A frame that ends the layout still paints: its last tick is the position that is saved.
-    const working = layout.state().busy;
-    const busy = layout.step(FRAME_MS);
-    if (working || busy) dirty.nodes = true;
-    if (dirty.nodes) drawNodes();
-    if (dirty.nodes || dirty.view) drawView();
-    dirty = { nodes: false, view: false };
-    if (busy || anim || glideV || edgeTick) ask();
+    if (layout.step(LAYOUT_MS) && !placing) dirty.nodes = true;
+    if (placed) {
+      placed = false;
+      dirty.nodes = true;
+    } else {
+      if (view.k !== drawnK) dirty.nodes = true; // links and blobs take the zoom as soon as it changes
+      if (dirty.nodes) drawNodes();
+      if (dirty.nodes || dirty.view) drawView();
+      dirty = { nodes: false, view: false };
+    }
+    frameSize = null;
+    if (layout.busy() || anim || glideV || edgeTick || dirty.nodes) ask();
   }
 
   // Cards, blobs, links and the minimap's cards. Runs only when a card moved or changed.
   function drawNodes() {
     const nodes = [];
     rects = new Map();
+    drawnK = view.k;
     for (const { node, slot } of items.values()) {
       nodes.push(node);
       slot.style.transform = `translate(${node.x - node.width / 2}px, ${node.y - node.height / 2}px)`;
@@ -156,12 +170,16 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       targets.push({ id: `group:${g.id}`, label: g.title, x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => goGroup(g.id) });
     }
     for (const { node, data } of items.values()) {
-      if (!node.tethered) continue;
+      if (!node.tether) continue;
       const sr = screenOf(rectOf(node));
       if (meets(sr)) continue;
       targets.push({ id: `card:${node.id}`, label: clip(data.title), x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => jump(centreRect(rectOf(node), view.k, size())) });
     }
-    const spots = hintSpots(targets.map((t) => ({ id: t.id, x: t.x, y: t.y, w: 24 + 7.2 * t.label.length })), s, { avoid: CONTROLS });
+    const spots = hintSpots(
+      targets.map((t) => ({ id: t.id, x: t.x, y: t.y, w: HINT.pad + HINT.char * t.label.length })),
+      s,
+      { avoid: CONTROLS, inset: HINT.inset, height: HINT.height },
+    );
     runs = new Map(targets.map((t) => [t.id, t.run]));
     for (const t of targets) {
       let hint = hints.get(t.id);
@@ -186,10 +204,30 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
   // The view is saved after a short pause, so a drag does not write on every move.
   function persist() {
-    const nodes = {};
-    for (const { node } of items.values()) nodes[node.id] = [node.x, node.y, node.pinned];
+    const nodes = savedOf([...items.values()].map(({ node }) => node));
     known = nodes;
-    if (view) store.save({ view, nodes });
+    if (viewSet) store.save({ view, nodes });
+  }
+  // The layout has come to rest, after a first placement or a drop. The cards that were hidden while it worked
+  // arrive now, and a board with no stored view starts on the centre group, which is only known now.
+  function settled() {
+    if (placing) { placing = false; placed = true; }
+    for (const { slot } of items.values()) {
+      if (!slot.classList.contains('placing')) continue;
+      slot.classList.remove('placing');
+      slot.classList.add('arriving');
+    }
+    startView();
+    persist();
+  }
+  function startView() {
+    if (viewSet || !items.size) return;
+    const nodes = [...items.values()].map(({ node }) => node);
+    const lead = groups.find((g) => g.id === CENTRE_GROUP && nodes.some((n) => n.group === g.id))
+      ?? groups.find((g) => nodes.some((n) => n.group === g.id));
+    const rs = lead ? nodes.filter((n) => n.group === lead.id).map(rectOf) : [];
+    if (rs.length) view = centreRect(unionOf(rs), 1, size());
+    viewSet = true;
   }
   function scheduleSave() {
     clearTimeout(saveTimer);
@@ -269,13 +307,14 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   }
   // A followed link always ends with readable titles: both ends framed at 0.9 zoom or more, or the far end
   // centred at that zoom. Back returns to where the press started.
-  function followLink(link) {
+  // From a card's own link (`from` is that card's id), the far end is the other card, even when both are on screen.
+  function followLink(link, from = null) {
     const a = nodeRect(link.source), b = nodeRect(link.target);
     if (!a || !b) return;
     const s = size();
     const both = frameBoth(a, b, s, MIN_FOLLOW_K);
     if (both) { jump(both); return; }
-    const far = onScreen(b) ? a : b;
+    const far = from !== null ? (from === link.source ? b : a) : onScreen(b) ? a : b;
     jump(centreRect(far, Math.max(view.k, MIN_FOLLOW_K), s));
   }
 
@@ -486,7 +525,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       const b = document.createElement('button');
       b.className = 'link-stop';
       b.textContent = linkName(link);
-      b.addEventListener('click', () => followLink(link));
+      b.addEventListener('click', () => followLink(link, item.node.id));
       return b;
     }));
   }
@@ -502,11 +541,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   }
 
   // The board in: keeps every card whose data has not changed, adds new cards, removes gone ones.
-  // Saved positions come back exactly. A new card is placed near its group and nothing else moves. The first
-  // board is laid out by the simulation, on screen, after it has been painted.
+  // Saved positions come back exactly. A board with nothing saved is placed from nothing, hidden until it is done.
+  // Otherwise a new card goes to the free space nearest its repo, and nothing else moves.
   function show(board) {
     groups = board.groups;
-    const first = items.size === 0;
     const ids = new Set(board.nodes.map((n) => n.id));
     if (gesture?.nodeId && !ids.has(gesture.nodeId)) gesture.cancel();
     for (const [id, item] of items) {
@@ -526,7 +564,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       }
       const node = {
         id: data.id, group: data.group, subgroup: data.subgroup ?? null, width: 0, height: 0,
-        x: 0, y: 0, fx: null, fy: null, pinned: false, held: false, loose: false,
+        x: 0, y: 0, pinned: false, held: false, tether: 0,
       };
       const slot = mountSlot(data);
       items.set(data.id, { data, node, slot, stopSig: '' });
@@ -543,29 +581,26 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const fresh = [];
     for (const node of added) {
       const pos = known[node.id];
-      if (pos) [node.x, node.y, node.pinned] = pos;
+      if (pos) [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
       else fresh.push(node);
     }
-    if (fresh.length && first) startSpots(fresh, groups);
-    if (fresh.length && !first) {
-      const placed = nodes.filter((n) => !fresh.includes(n));
+    layout.setGraph(nodes, links, groups);
+    if (fresh.length && !nodes.some((n) => known[n.id])) {
+      for (const { slot } of items.values()) slot.classList.add('placing');
+      placing = true;
+      layout.placeAll(nodes);
+    } else if (fresh.length) {
       for (const node of fresh) {
-        const spot = placeNew(node, placed, groups);
+        const spot = placeNew(node, nodes, groups);
         node.x = spot.x;
         node.y = spot.y;
-        placed.push(node);
+        node.tether = spot.tether;
+        items.get(node.id).slot.classList.add('arriving');
       }
+      persist();
     }
-    layout.setGraph(nodes, links, groups);
-    if (fresh.length && first) layout.loosen(fresh);
-
-    if (!view) {
-      const lead = groups.find((g) => nodes.some((n) => n.group === g.id));
-      const rs = lead ? nodes.filter((n) => n.group === lead.id).map(rectOf) : [];
-      view = rs.length ? centreRect(unionOf(rs), 1, size()) : { x: 0, y: 0, k: 1 };
-    }
+    if (!layout.busy()) startView();
     paint('nodes');
-    scheduleSave();
   }
 
   return { show };

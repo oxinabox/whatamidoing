@@ -1,98 +1,156 @@
-// Card layout for the canvas. A d3-force simulation that moves only the loose cards: all of them in the
-// first layout, and while a card is held, its linked cards and the ones it bumps into. Every other card stays
-// where it was settled. Also the pure helpers the canvas and the tests share: blobs, placing a new card,
-// framing, edge hints and position storage.
-// Nodes are plain objects {id, group, subgroup, width, height, x, y, fx, fy, pinned, held, tethered, loose};
-// x and y are centres. In the page d3 is the vendored global; under node --test it comes from the package.
-import { blobShape, GROUP_PAD, SUB_PAD } from './blobs.js';
+// Card layout for the canvas, in two jobs. Job A places a board that has nothing saved, from the inside out: the
+// cards of one repo settle as a loose cluster (d3-force), each cluster's outline becomes a solid piece placed in
+// its group, and the groups are placed last. It runs in slices, one per frame. Job B moves one card by hand with no
+// simulation: the held card follows the pointer, its direct links follow softly, and cards it really overlaps are
+// pushed the shortest way. A drop is final, and an outline that would cross another is kept apart by a tether.
+// New cards go to the free space nearest their repo. Also the pure helpers the canvas and the tests share: blob
+// membership, framing, edge hints and position storage.
+// Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, held, tether}; x and y are centres.
+// In the page d3 is the vendored global; under node --test it comes from the package.
+import { GROUP_PAD, SUB_PAD, hull } from './blobs.js';
 
 const d3 = globalThis.d3 ?? (await import('d3'));
 
-export const GAP = 36; // space kept between cards
-export const BLOB_GAP = 24; // space kept between two blobs
-export const TETHER = 260; // a dropped card this far from the anchored cards of its group leaves the blob
+export const GAP = 36; // air kept between cards of a cluster, and the clearance a pushed card is left with
+export const BLOB_GAP = 24; // air kept between two outlines
+export const PUSH_AIR = 2; // air a pushed card is left with: enough that two cards never touch, as little as possible
+export const TETHER = 260; // a card dropped this far from the rest of its group leaves the group's outline
 export const INSETS = { top: 150, right: 210, bottom: 40, left: 40 }; // the controls sit at the top right
+// How far a tethered card sits from its blob: NO_TETHER is in both outlines, SUB_TETHER is off its subgroup's
+// outline only, GROUP_TETHER is off its group's outline (and so off its subgroup's too).
+export const NO_TETHER = 0, SUB_TETHER = 1, GROUP_TETHER = 2;
+export const FOLLOW = 0.4; // a linked card moves at most this share of the held card's move
+const SCALLOP = 20; // shortcut: how far blobs.js scallops bulge past the padded outline, copied from blobs.js
+const ROUND = 12; // sides of the polygon that stands in for a blob's rounded corners
 const GOLDEN = 2.39996; // golden angle in radians, so spiral spots never line up
-const PLACE_STEP = 40, PLACE_TRIES = 400;
-const SETTLE_TICKS = 1500; // extra ticks allowed while cards still clash, then the layout stops anyway
+export const CENTRE_GROUP = 'my-prs'; // the group placed in the middle, and the one the start view is set on
+const TICKS = { cluster: 300, cards: 150, groups: 200 };
+const SPIRAL = 24, NEAR = 1200, FAR = 4000; // spiral candidates for a new card: near ones stay in their outline
+const STEP_MS = 4; // ms of layout work per frame, the rest of the 8 ms goes to drawing
+
+const now = () => globalThis.performance.now();
+const hash = (s) => {
+  let h = 2166136261;
+  for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+};
+// A seeded random source, so the same board always gives the same picture.
+function seeded(key) {
+  let a = hash(key);
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 export function rectOf(n) {
   return { x: n.x - n.width / 2, y: n.y - n.height / 2, width: n.width, height: n.height };
 }
 
 export function unionOf(rects) {
-  const b = boundsOf(rects);
-  return { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 };
-}
-
-function boundsOf(rects) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const r of rects) {
     x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
     x1 = Math.max(x1, r.x + r.width); y1 = Math.max(y1, r.y + r.height);
   }
-  return { x0, y0, x1, y1 };
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
-const overlaps = (a, b, gap = 0) => a.x < b.x + b.width + gap && b.x < a.x + a.width + gap
-  && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
-const boxOverlaps = (a, b, gap) => a.left < b.right + gap && b.left < a.right + gap
-  && a.top < b.bottom + gap && b.top < a.bottom + gap;
-// A subgroup's blob sits inside its group's blob, so the two are never compared.
-const nested = (a, b) => a.id === b.parent || b.id === a.parent;
+// Two cards overlap when their rectangles share any area. Touching edges do not count.
+const overlaps = (a, b) => Math.abs(a.x - b.x) < (a.width + b.width) / 2 && Math.abs(a.y - b.y) < (a.height + b.height) / 2;
+// Two cards are clear when they keep `gap` between their rectangles.
+const clearBy = (a, b, gap) => Math.abs(a.x - b.x) >= (a.width + b.width) / 2 + gap
+  || Math.abs(a.y - b.y) >= (a.height + b.height) / 2 + gap;
 
-// The space two cards keep. Inside one subgroup it is GAP. Across subgroups, or across groups, it is enough that
-// their blob outlines cannot meet: an outline reaches past its cards by the pad plus the rounding of the corners.
-// Keeping the cards apart therefore keeps the blobs apart, with no separate push between blobs.
-export function spacingFor(nodes) {
-  let maxQ = 0, minQ = Infinity;
-  for (const n of nodes) {
-    const q = Math.min(n.width, n.height) / 2;
-    maxQ = Math.max(maxQ, q);
-    minQ = Math.min(minQ, q);
+// The outline's convex shape, for keeping outlines apart. A blob is the padded hull of its cards' core corners:
+// its corners are arcs of radius `reach + pad` round the hull and its scallops reach SCALLOP further out. A disc of
+// that radius round the hull holds the whole outline, and a ROUND-sided polygon that circumscribes the disc holds
+// the disc. So two shapes that are apart here have outlines that are apart. The shape is {x, y, poly, r}: x and y
+// are its anchor (the mean centre of its cards), poly is relative to the anchor, r bounds poly.
+export function solidOf(rects, pad) {
+  const pts = [];
+  let reach = 0, sx = 0, sy = 0;
+  for (const r of rects) {
+    const q = Math.min(r.width, r.height) / 2;
+    reach = Math.max(reach, Math.SQRT2 * q);
+    sx += r.x + r.width / 2; sy += r.y + r.height / 2;
+    const x0 = r.x + q, x1 = r.x + r.width - q, y0 = r.y + q, y1 = r.y + r.height - q;
+    pts.push([x0, y0], [x1, y0], [x0, y1], [x1, y1]);
   }
-  if (!nodes.length) minQ = 0;
-  const reach = (pad) => Math.SQRT2 * maxQ + pad - minQ;
-  return { same: GAP, sub: 2 * reach(SUB_PAD) + BLOB_GAP, group: 2 * reach(GROUP_PAD) + BLOB_GAP };
-}
-export function gapBetween(a, b, sp) {
-  if (a.group !== b.group) return sp.group;
-  return (a.subgroup ?? null) === (b.subgroup ?? null) ? sp.same : sp.sub;
-}
-
-function distanceTo(rect, box) {
-  const dx = Math.max(box.x0 - (rect.x + rect.width), rect.x - box.x1, 0);
-  const dy = Math.max(box.y0 - (rect.y + rect.height), rect.y - box.y1, 0);
-  return Math.hypot(dx, dy);
-}
-
-// Splits a group's cards into those inside its blob and the tethered ones: a dropped or held card that sits
-// TETHER or more from the anchored cards. Anchors are cards neither dropped nor held, so a card dropped far
-// away keeps its tether while the rest of the group moves.
-export function splitMembers(members) {
-  const pick = (test) => members.filter(test);
-  let anchors = pick((m) => !m.held && !m.pinned && !m.tethered);
-  if (!anchors.length) anchors = pick((m) => !m.tethered);
-  if (!anchors.length) anchors = members;
-  const box = boundsOf(anchors.map(rectOf));
-  const inside = [], tethered = [];
-  for (const m of members) {
-    (m.pinned || m.held) && distanceTo(rectOf(m), box) > TETHER ? tethered.push(m) : inside.push(m);
+  const cx = sx / rects.length, cy = sy / rects.length;
+  const R = (reach + pad + SCALLOP) / Math.cos(Math.PI / ROUND);
+  const ring = [];
+  for (const [x, y] of hull(pts)) {
+    for (let k = 0; k < ROUND; k++) {
+      const a = (2 * Math.PI * k) / ROUND;
+      ring.push([x + R * Math.cos(a) - cx, y + R * Math.sin(a) - cy]);
+    }
   }
-  return { inside, tethered };
+  const poly = hull(ring);
+  let r = 0;
+  for (const [px, py] of poly) r = Math.max(r, Math.hypot(px, py));
+  return { x: cx, y: cy, poly, r };
 }
 
-// The blobs with the cards each holds: one per group, one per subgroup inside it.
+function projectOn(s, ux, uy) {
+  let lo = Infinity, hi = -Infinity;
+  for (const [px, py] of s.poly) {
+    const v = px * ux + py * uy;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  const base = s.x * ux + s.y * uy;
+  return [lo + base, hi + base];
+}
+
+// The smallest move of A that leaves it `gap` clear of B, as [dx, dy]; null when they are clear already. Separating
+// axis test on the two convex shapes: the axis that needs the least move decides.
+export function separation(A, B, gap) {
+  let best = null, least = Infinity;
+  for (const P of [A, B]) {
+    const n = P.poly.length;
+    for (let i = 0; i < n; i++) {
+      const p = P.poly[i], q = P.poly[(i + 1) % n];
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (!len) continue;
+      const ux = -(q[1] - p[1]) / len, uy = (q[0] - p[0]) / len;
+      const [a0, a1] = projectOn(A, ux, uy), [b0, b1] = projectOn(B, ux, uy);
+      const up = b1 + gap - a0; // move A along the axis by this to clear B on the far side
+      const down = b0 - gap - a1; // or by this to clear it on the near side
+      if (up <= 0 || down >= 0) return null;
+      const t = up < -down ? up : down;
+      if (Math.abs(t) < least) { least = Math.abs(t); best = [ux * t, uy * t]; }
+    }
+  }
+  return best;
+}
+const clash = (A, B) => Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r && separation(A, B, 0) !== null;
+
+// The space each blob takes up in the layout: the group's cards and, inside it, each subgroup's. Tethered cards are
+// left out: a card is in its group's outline unless its tether is GROUP_TETHER, and in its subgroup's unless it has
+// any tether.
 export function blobGroups(nodes, groups) {
   const out = [];
   for (const g of groups) {
     const members = nodes.filter((n) => n.group === g.id);
     if (!members.length) continue;
-    const { inside, tethered } = splitMembers(members);
-    out.push({ id: g.id, title: g.title, group: g.id, parent: null, members: inside, tethers: tethered, pad: GROUP_PAD });
+    const inGroup = members.filter((m) => m.tether < GROUP_TETHER);
+    const far = members.filter((m) => m.tether === GROUP_TETHER);
+    const groupBlob = { id: g.id, title: g.title, group: g.id, parent: null, members: inGroup, tethers: far, pad: GROUP_PAD };
+    if (inGroup.length) out.push(groupBlob);
     for (const s of [...new Set(members.map((m) => m.subgroup).filter(Boolean))]) {
-      const sub = splitMembers(members.filter((m) => m.subgroup === s));
-      out.push({ id: `${g.id}/${s}`, title: s, group: g.id, parent: g.id, members: sub.inside, tethers: sub.tethered, pad: SUB_PAD });
+      const sub = members.filter((m) => m.subgroup === s);
+      const inSub = sub.filter((m) => m.tether === NO_TETHER);
+      const offSub = sub.filter((m) => m.tether === SUB_TETHER);
+      // A subgroup with no outline left draws its tethers from its group's outline instead.
+      if (!inSub.length) { groupBlob.tethers = [...groupBlob.tethers, ...offSub]; continue; }
+      out.push({
+        id: `${g.id}/${s}`, title: s.split('/').pop(), group: g.id, parent: g.id,
+        members: inSub, tethers: offSub, pad: SUB_PAD,
+      });
     }
   }
   return out;
@@ -106,247 +164,263 @@ export function blobsFor(nodes, groups) {
   }));
 }
 
-// Every non-empty blob with the bounds of its outline, as the layout compares them.
-function blobList(nodes, groups) {
-  const out = [];
-  for (const b of blobGroups(nodes, groups)) {
-    if (!b.members.length) continue;
-    const s = blobShape(b.members.map(rectOf), b.pad);
-    out.push({ b, box: { left: s.left, right: s.right, top: s.top, bottom: s.bottom } });
-  }
-  return out;
-}
-
-// The cards a move may loosen: the seeds, every card one of them overlaps, and every card of a blob whose
-// outline meets a loose blob's. Repeats until nothing more joins, so no frozen card ends up in a clash.
-// Dropped cards never loosen; they are obstacles.
-function looseSet(nodes, seeds, sp) {
-  const loose = new Set(seeds);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const a of [...loose]) {
-      for (const n of nodes) {
-        if (loose.has(n) || n.pinned) continue;
-        if (overlaps(rectOf(a), rectOf(n), gapBetween(a, n, sp))) { loose.add(n); grew = true; }
-      }
-    }
-  }
-  return loose;
-}
-
-// True while a loose card is still closer to a card than its spacing. The simulation runs until this is false.
-function clashing(nodes, loose, sp) {
-  for (const a of loose) for (const n of nodes) {
-    if (n !== a && overlaps(rectOf(a), rectOf(n), gapBetween(a, n, sp) - 0.5)) return true;
-  }
-  return false;
-}
-
-// Rectangle collision: pushes cards closer than their spacing apart along the shallower axis. A fixed card (fx
-// set) does not move; the other card takes the whole push.
-function rectCollide(gapOf) {
+// Rectangle air for one cluster: two cards closer than `gap` are pushed apart on the shallower axis, half each.
+function airForce(gap) {
   let ns = [];
   const force = () => {
-    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
+    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
       const a = ns[i], b = ns[j];
       const dx = b.x - a.x, dy = b.y - a.y;
-      const gap = gapOf(a, b);
-      const ox = (a.width + b.width) / 2 + gap - Math.abs(dx), oy = (a.height + b.height) / 2 + gap - Math.abs(dy);
+      const ox = (a.width + b.width) / 2 + gap - Math.abs(dx);
+      const oy = (a.height + b.height) / 2 + gap - Math.abs(dy);
       if (ox <= 0 || oy <= 0) continue;
-      const wa = a.fx == null ? 1 : 0, wb = b.fx == null ? 1 : 0, tot = wa + wb;
-      if (!tot) continue;
       if (ox < oy) {
-        const s = (dx < 0 ? -1 : 1) * ox;
-        a.x -= (s * wa) / tot; b.x += (s * wb) / tot;
+        const s = ((dx < 0 || (dx === 0 && a.key > b.key) ? -1 : 1) * ox) / 2;
+        a.x -= s; b.x += s;
       } else {
-        const s = (dy < 0 ? -1 : 1) * oy;
-        a.y -= (s * wa) / tot; b.y += (s * wb) / tot;
+        const s = ((dy < 0 || (dy === 0 && a.key > b.key) ? -1 : 1) * oy) / 2;
+        a.y -= s; b.y += s;
       }
     }
   };
-  force.initialize = (nodes) => { ns = nodes; };
+  force.initialize = (list) => { ns = list; };
   return force;
 }
 
-// Loose cards drift toward the middle of their subgroup (or group), so one repo's cards sit together.
-function cohesion(k) {
-  let ns = [];
-  const key = (n) => `${n.group}/${n.subgroup ?? ''}`;
-  const force = (alpha) => {
-    const sums = new Map();
-    for (const n of ns) {
-      const s = sums.get(key(n)) ?? { x: 0, y: 0, n: 0 };
-      s.x += n.x; s.y += n.y; s.n += 1;
-      sums.set(key(n), s);
-    }
-    for (const n of ns) {
-      const s = sums.get(key(n));
-      if (n.fx != null || s.n < 2) continue;
-      n.vx += (s.x / s.n - n.x) * k * alpha;
-      n.vy += (s.y / s.n - n.y) * k * alpha;
-    }
-  };
-  force.initialize = (nodes) => { ns = nodes; };
-  return force;
+// Rows: in a cluster of ROWS.min cards or more, no more than ROWS.max may share a top or a left edge within ROWS.near px.
+const ROWS = { min: 6, max: 3, near: 6 };
+const NUDGE = 12; // px a cluster that lines up is shaken by
+// The most cards that share one top or left edge within ROWS.near px, counting each card itself.
+function alignedWorst(list) {
+  let worst = 0;
+  for (const edge of [(s) => s.y - s.height / 2, (s) => s.x - s.width / 2]) {
+    const at = list.map(edge);
+    for (const v of at) worst = Math.max(worst, at.filter((w) => Math.abs(w - v) <= ROWS.near).length);
+  }
+  return worst;
 }
 
-function markTethers(nodes, groups) {
-  for (const g of groups) {
-    const members = nodes.filter((n) => n.group === g.id);
-    if (!members.length) continue;
-    const { tethered } = splitMembers(members);
-    for (const m of members) m.tethered = tethered.includes(m);
-  }
-}
-
-// The simulation. setGraph gives it the cards and links and freezes them where they are. loosen starts a first
-// layout, hold / move / release follow a drag, and step runs the work for a time budget. onEnd runs when the
-// layout has come to rest, and the cards are frozen again.
-export function createLayout({ reduced = false, onEnd = () => {} } = {}) {
-  let nodes = [], linkList = [], groups = [];
-  let sp = spacingFor([]); // the space cards keep, from the sizes on the board
-  let busy = false;
-  let settling = new Set(); // loose cards kept loose while a drop settles
-  let extra = 0;
-  let boost = 0.05; // link strength: gentle at rest, harder while a card is held
-  const linkForce = d3.forceLink().id((d) => d.id).distance(60).strength(boost);
-  const sim = d3.forceSimulation().stop()
-    .alphaDecay(reduced ? 0.1 : 0.05)
-    .velocityDecay(0.4)
-    .force('collide', rectCollide((a, b) => gapBetween(a, b, sp)))
-    .force('cohesion', cohesion(0.15))
-    .force('link', linkForce);
-
-  const heldNodes = () => nodes.filter((n) => n.held);
-
-  function seeds() {
-    const held = heldNodes();
-    const ids = new Set(held.map((n) => n.id));
-    const byId = new Map(nodes.map((n) => [n.id, n]));
-    const near = [];
-    for (const l of linkList) {
-      if (ids.has(l.source)) near.push(byId.get(l.target));
-      if (ids.has(l.target)) near.push(byId.get(l.source));
-    }
-    return [...held, ...near.filter((n) => n && (!n.pinned || n.held)), ...settling];
-  }
-
-  // Sets which cards move this tick. A card that stops being loose is frozen where it is.
-  function refresh() {
-    const loose = looseSet(nodes, seeds(), sp);
-    for (const n of nodes) {
-      if (n.held) continue;
-      const want = loose.has(n) && !n.pinned;
-      if (want && !n.loose) { n.loose = true; n.fx = null; n.fy = null; }
-      else if (!want && n.loose) { n.loose = false; n.fx = n.x; n.fy = n.y; n.vx = 0; n.vy = 0; }
-    }
-    return loose;
-  }
-
-  function tick() {
-    const loose = refresh();
-    sim.tick();
-    if (heldNodes().length || sim.alpha() > sim.alphaMin()) return;
-    if (clashing(nodes, loose, sp) && extra < SETTLE_TICKS) {
-      extra += 1;
-      sim.alpha(0.02);
-      return;
-    }
-    finish();
-  }
-
-  function finish() {
-    busy = false;
-    settling = new Set();
-    extra = 0;
-    for (const n of nodes) {
-      if (n.held) continue;
-      n.loose = false; n.fx = n.x; n.fy = n.y; n.vx = 0; n.vy = 0;
-    }
-    markTethers(nodes, groups);
-    onEnd();
-  }
-
-  function setBoost(v) {
-    boost = v;
-    linkForce.strength(boost);
-  }
-
-  return {
-    setGraph(nextNodes, nextLinks, nextGroups) {
-      nodes = nextNodes;
-      linkList = nextLinks;
-      groups = nextGroups;
-      sp = spacingFor(nodes);
-      settling = new Set([...settling].filter((n) => nodes.includes(n)));
-      for (const n of nodes) {
-        if (n.held) continue;
-        n.loose = false; n.fx = n.x; n.fy = n.y;
-      }
-      sim.nodes(nodes);
-      linkForce.links(nextLinks.map((l) => ({ source: l.source, target: l.target })));
-      markTethers(nodes, groups);
-    },
-    // A first layout: these cards move until the layout settles.
-    loosen(list) {
-      settling = new Set(list);
-      busy = true;
-      extra = 0;
-      sim.alpha(1);
-    },
-    hold(n) {
-      n.held = true; n.fx = n.x; n.fy = n.y;
-      setBoost(0.6);
-      busy = true;
-      extra = 0;
-      sim.alpha(Math.max(sim.alpha(), 0.3)).alphaTarget(0.3);
-    },
-    move(n, x, y) {
-      n.fx = x; n.fy = y;
-    },
-    // The card stays where it was put, and the cards it loosened settle, then freeze.
-    release(n) {
-      if (n.fx != null) { n.x = n.fx; n.y = n.fy; }
-      n.held = false; n.pinned = true; n.loose = false;
-      n.fx = n.x; n.fy = n.y;
-      settling = new Set(nodes.filter((m) => m.loose));
-      setBoost(0.05);
-      sim.alphaTarget(0);
-      busy = true;
-      extra = 0;
-    },
-    // Runs the layout for up to `budget` ms (at least one tick). Returns true while more work is left.
-    step(budget = 8) {
-      if (!busy) return false;
-      const t0 = globalThis.performance.now();
-      do {
-        tick();
-      } while (busy && globalThis.performance.now() - t0 < budget);
-      return busy;
-    },
-    state() {
-      return { busy, boost, loose: nodes.filter((n) => n.loose).length };
-    },
-  };
-}
-
-// Starting spots for a first layout: each group on a spiral, its subgroups round it, its cards round them.
-// They overlap at first; the first layout's simulation sorts them out on screen.
-export function startSpots(nodes, groups) {
-  groups.forEach((g, gi) => {
-    const members = nodes.filter((n) => n.group === g.id);
-    if (!members.length) return;
-    const anchor = spiralAt(gi, 900);
-    const subs = [...new Set(members.map((m) => m.subgroup ?? ''))];
-    subs.forEach((s, si) => {
-      const at = s === '' ? anchor : spiralAt(si, 320, anchor);
-      members.filter((m) => (m.subgroup ?? '') === s).forEach((m, i) => Object.assign(m, spiralAt(i, 110, at)));
-    });
+// Job A, level 1: a repo's cards settle as a loose cluster. Each card starts at a spot seeded by its id, so no two
+// line up, and d3-force pulls linked cards together. Leaves the cards' x and y relative to the cluster's centre.
+function* placeCluster(items, links) {
+  const idx = new Set(items.map((it) => it.id));
+  const sims = items.map((it, i) => {
+    const r = seeded(it.id);
+    const a = i * GOLDEN + r() * 0.5, rad = 120 * Math.sqrt(i + 1) + r() * 40;
+    return { id: it.id, key: hash(it.id), x: Math.cos(a) * rad, y: Math.sin(a) * rad, width: it.width, height: it.height };
   });
+  const pairs = links.filter((l) => idx.has(l.source) && idx.has(l.target)).map((l) => ({ source: l.source, target: l.target }));
+  const air = airForce(GAP);
+  const sim = d3.forceSimulation(sims).stop()
+    .force('air', air)
+    .force('link', d3.forceLink(pairs).id((d) => d.id).distance(GAP + 180))
+    .force('x', d3.forceX(0).strength(0.03))
+    .force('y', d3.forceY(0).strength(0.03));
+  for (let t = 0; t < TICKS.cluster; t++) { sim.tick(); yield; }
+  // Clears overlaps, a pass at a time, so no single frame carries a long run of them.
+  const crowded = () => sims.some((a, i) => sims.some((b, j) => j > i && !clearBy(a, b, GAP - 1)));
+  function* settle() {
+    for (let t = 0; t < 400 && crowded(); t++) { air(); yield; }
+  }
+  yield* settle();
+  // The person hates rows: a cluster of six or more may not line up, so a cluster that does is nudged, seeded by its
+  // cards, and cleared of overlaps again.
+  const nudge = seeded(items.map((it) => it.id).sort().join());
+  for (let tries = 0; tries < 20 && sims.length >= ROWS.min && alignedWorst(sims) > ROWS.max; tries++) {
+    for (const s of sims) { s.x += (nudge() * 2 - 1) * NUDGE; s.y += (nudge() * 2 - 1) * NUDGE; }
+    yield* settle();
+  }
+  const cx = sims.reduce((s, v) => s + v.x, 0) / sims.length, cy = sims.reduce((s, v) => s + v.y, 0) / sims.length;
+  items.forEach((it, i) => { it.x = sims[i].x - cx; it.y = sims[i].y - cy; });
 }
 
-function spiralAt(i, step, centre = { x: 0, y: 0 }) {
+// Job A, levels 2 and 3: solid pieces are pushed apart with their outlines kept `gap` clear. Pieces that are linked
+// are pulled together by the number of links between them, and all drift gently to the middle. A fixed piece stays.
+function* pack(solids, pairs, gap, ticks) {
+  const collide = (A, B) => {
+    if (Math.hypot(B.x - A.x, B.y - A.y) >= A.r + B.r + gap) return;
+    const v = separation(A, B, gap);
+    if (!v) return;
+    const wa = A.fixed ? 0 : 1, wb = B.fixed ? 0 : 1, tot = wa + wb;
+    if (!tot) return;
+    A.x += (v[0] * wa) / tot; A.y += (v[1] * wa) / tot;
+    B.x -= (v[0] * wb) / tot; B.y -= (v[1] * wb) / tot;
+  };
+  const passes = (n) => {
+    for (let pass = 0; pass < n; pass++) for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
+      collide(solids[i], solids[j]);
+    }
+  };
+  for (let t = 0; t < ticks; t++) {
+    for (const p of pairs) {
+      const A = solids[p.a], B = solids[p.b];
+      const dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy);
+      const rest = A.r + B.r + gap;
+      if (d <= rest || d === 0) continue;
+      const wa = A.fixed ? 0 : 1, wb = B.fixed ? 0 : 1, tot = wa + wb;
+      if (!tot) continue;
+      const k = (Math.min(0.1, 0.03 * p.w) * (d - rest)) / d;
+      A.x += (dx * k * wa) / tot; A.y += (dy * k * wa) / tot;
+      B.x -= (dx * k * wb) / tot; B.y -= (dy * k * wb) / tot;
+    }
+    const mx = solids.reduce((s, v) => s + v.x, 0) / solids.length;
+    const my = solids.reduce((s, v) => s + v.y, 0) / solids.length;
+    for (const s of solids) if (!s.fixed) { s.x += (mx - s.x) * 0.02; s.y += (my - s.y) * 0.02; }
+    passes(2);
+    yield;
+  }
+  // The last word goes to the air: no two solids may end up closer than the gap.
+  for (let t = 0; t < 200; t++) {
+    let any = false;
+    for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
+      const A = solids[i], B = solids[j];
+      if (Math.hypot(B.x - A.x, B.y - A.y) < A.r + B.r + gap && separation(A, B, gap)) any = true;
+    }
+    if (!any) break;
+    passes(1);
+    yield;
+  }
+}
+
+// A starting spot on a spiral, seeded by a key, so the start is the same every time.
+function seededSpot(i, step, key) {
+  const r = seeded(key);
+  const a = i * GOLDEN + r() * 0.6;
+  const rad = step * Math.sqrt(i + 1) * (0.9 + 0.2 * r());
+  return { x: Math.cos(a) * rad, y: Math.sin(a) * rad };
+}
+
+const rectsOf = (items) => items.map((it) => ({ x: it.x - it.width / 2, y: it.y - it.height / 2, width: it.width, height: it.height }));
+// The links between pieces, as {a, b, w} with piece indices and the number of links w. pairsOf holds the two keys of
+// each link, and index maps each key to its piece's index.
+const linksBetween = (pairsOf, index) => {
+  const acc = new Map();
+  for (const [ka, kb] of pairsOf) {
+    const i = index.get(ka), j = index.get(kb);
+    if (i === undefined || j === undefined || i === j) continue;
+    const a = Math.min(i, j), b = Math.max(i, j), key = `${a}|${b}`;
+    acc.set(key, { a, b, w: (acc.get(key)?.w ?? 0) + 1 });
+  }
+  return [...acc.values()];
+};
+
+// Job A: the whole board, level by level. Yields between ticks, so the caller can stop at any frame.
+function* placeBoard(list, links) {
+  const items = list.map((n) => ({
+    n, id: n.id, x: 0, y: 0, bx: 0, by: 0, width: n.width, height: n.height, group: n.group, sub: n.subgroup ?? '',
+  }));
+  const clusterOf = new Map(); // item id -> its cluster's key, for the links between clusters
+  const byGroupOf = new Map(items.map((it) => [it.id, it.group])); // item id -> its group
+  const clusters = new Map();
+  for (const it of items) {
+    const key = `${it.group}\u0000${it.sub}`;
+    clusters.set(key, [...(clusters.get(key) ?? []), it]);
+  }
+  for (const cards of clusters.values()) yield* placeCluster(cards, links);
+
+  // Level 2: each group's clusters are solid pieces inside it.
+  const byGroup = new Map();
+  for (const it of items) byGroup.set(it.group, [...(byGroup.get(it.group) ?? []), it]);
+  for (const [gid, gItems] of byGroup) {
+    const subs = [...new Map(gItems.map((it) => [it.sub, []])).keys()];
+    const lists = subs.map((s) => gItems.filter((it) => it.sub === s));
+    const solids = lists.map((cards) => solidOf(rectsOf(cards), SUB_PAD));
+    lists.forEach((cards, k) => {
+      cards.forEach((it) => { it.bx = it.x - solids[k].x; it.by = it.y - solids[k].y; });
+      const at = seededSpot(k, 320, `${gid}\u0000${subs[k]}`);
+      solids[k].x = at.x; solids[k].y = at.y;
+    });
+    subs.forEach((s, k) => lists[k].forEach((it) => clusterOf.set(it.id, `${gid}\u0000${s}`)));
+    const index = new Map(subs.map((s) => [`${gid}\u0000${s}`, subs.indexOf(s)]));
+    const pairs = links.filter((l) => clusterOf.has(l.source) && clusterOf.has(l.target)
+      && byGroupOf.get(l.source) === gid && byGroupOf.get(l.target) === gid)
+      .map((l) => [clusterOf.get(l.source), clusterOf.get(l.target)]);
+    const linked = linksBetween(pairs, index);
+    if (solids.length > 1) yield* pack(solids, linked, BLOB_GAP, TICKS.cards);
+    lists.forEach((cards, k) => cards.forEach((it) => { it.x = solids[k].x + it.bx; it.y = solids[k].y + it.by; }));
+  }
+
+  // Level 3: the groups are solid pieces on the board, the centre group in the middle.
+  const groupIds = [...byGroup.keys()];
+  const gSolids = groupIds.map((gid) => {
+    const cards = byGroup.get(gid);
+    const s = solidOf(rectsOf(cards), GROUP_PAD);
+    cards.forEach((it) => { it.bx = it.x - s.x; it.by = it.y - s.y; });
+    return s;
+  });
+  groupIds.forEach((gid, k) => {
+    const at = gid === CENTRE_GROUP ? { x: 0, y: 0 } : seededSpot(k, 900, gid);
+    gSolids[k].x = at.x; gSolids[k].y = at.y;
+    gSolids[k].fixed = gid === CENTRE_GROUP;
+  });
+  const gIndex = new Map(groupIds.map((gid, k) => [gid, k]));
+  const groupOf = new Map(items.map((it) => [it.id, it.group]));
+  const gPairs = [];
+  for (const l of links) {
+    const a = groupOf.get(l.source), b = groupOf.get(l.target);
+    if (a && b && a !== b) gPairs.push([a, b]);
+  }
+  if (gSolids.length > 1) yield* pack(gSolids, linksBetween(gPairs, gIndex), BLOB_GAP, TICKS.groups);
+  groupIds.forEach((gid, k) => byGroup.get(gid).forEach((it) => { it.x = gSolids[k].x + it.bx; it.y = gSolids[k].y + it.by; }));
+  for (const it of items) {
+    it.n.x = it.x; it.n.y = it.y; it.n.pinned = false; it.n.tether = NO_TETHER;
+  }
+}
+
+// A free spot for a new card: the first spot on a spiral round its repo's cluster where it clears every other
+// card and its outlines cross none. Past NEAR the spiral goes further out, and the card is tethered.
+export function placeNew(node, nodes, groups) {
+  const others = nodes.filter((n) => n !== node);
+  const repo = others.filter((n) => n.group === node.group && (n.subgroup ?? null) === (node.subgroup ?? null) && n.tether === NO_TETHER);
+  const mates = repo.length ? repo : others.filter((n) => n.group === node.group && n.tether < GROUP_TETHER);
+  const anchor = mates.length ? centroid(mates) : cornerRight(others);
+  const solids = outlinesOf(others, groups);
+  const freeAt = (spot) => {
+    const c = { ...node, ...spot };
+    return others.every((o) => clearBy(c, o, GAP)) ? c : null;
+  };
+  for (let i = 0; i < NEAR; i++) {
+    const spot = spiralAt(i, SPIRAL, anchor);
+    const c = freeAt(spot);
+    if (c && outlinesFit(c, others, solids)) return { x: spot.x, y: spot.y, tether: NO_TETHER };
+  }
+  for (let i = NEAR; i < FAR; i++) {
+    const spot = spiralAt(i, SPIRAL, anchor);
+    if (freeAt(spot)) return { x: spot.x, y: spot.y, tether: GROUP_TETHER };
+  }
+  return { ...cornerRight(others), tether: GROUP_TETHER };
+}
+
+// The solids of every group and subgroup on the board, for testing a new card against them.
+function outlinesOf(nodes, groups) {
+  const groupSolids = new Map(), subSolids = [];
+  for (const g of groups) {
+    const members = nodes.filter((n) => n.group === g.id && n.tether < GROUP_TETHER);
+    if (members.length) groupSolids.set(g.id, solidOf(members.map(rectOf), GROUP_PAD));
+    for (const s of [...new Set(nodes.filter((n) => n.group === g.id).map((n) => n.subgroup).filter(Boolean))]) {
+      const sub = nodes.filter((n) => n.group === g.id && n.subgroup === s && n.tether === NO_TETHER);
+      if (sub.length) subSolids.push({ key: `${g.id}\u0000${s}`, group: g.id, solid: solidOf(sub.map(rectOf), SUB_PAD) });
+    }
+  }
+  return { groupSolids, subSolids };
+}
+
+// True when the card's own group and subgroup outlines, with the card in them, cross none of the others.
+function outlinesFit(c, others, { groupSolids, subSolids }) {
+  const members = others.filter((o) => o.group === c.group && o.tether < GROUP_TETHER);
+  const gs = solidOf([...members.map(rectOf), rectOf(c)], GROUP_PAD);
+  for (const [gid, other] of groupSolids) if (gid !== c.group && clash(gs, other)) return false;
+  if (c.subgroup == null) return true;
+  const key = `${c.group}\u0000${c.subgroup}`;
+  const sub = others.filter((o) => o.group === c.group && o.subgroup === c.subgroup && o.tether === NO_TETHER);
+  const ss = solidOf([...sub.map(rectOf), rectOf(c)], SUB_PAD);
+  for (const other of subSolids) if (other.key !== key && clash(ss, other.solid)) return false;
+  for (const [gid, other] of groupSolids) if (gid !== c.group && clash(ss, other)) return false;
+  return true;
+}
+
+// Spots on the spiral round a point: the i-th is SPIRAL * sqrt(i) away, at the golden angle from the last.
+function spiralAt(i, step, centre) {
   const r = step * Math.sqrt(i), a = i * GOLDEN;
   return { x: centre.x + Math.cos(a) * r, y: centre.y + Math.sin(a) * r };
 }
@@ -365,28 +439,194 @@ function cornerRight(list) {
   };
 }
 
-// True when a candidate overlaps no card and its blobs stay apart from every other blob.
-function fits(cand, others, groups) {
-  const r = rectOf(cand);
-  const s = spacingFor([...others, cand]);
-  if (others.some((o) => overlaps(r, rectOf(o), gapBetween(cand, o, s)))) return false;
-  const list = blobList([...others, cand], groups);
-  return list.filter(({ b }) => b.members.includes(cand)).every(({ b, box }) => list.every(
-    (o) => o.b === b || nested(b, o.b) || !boxOverlaps(box, o.box, BLOB_GAP),
-  ));
+// The record the page keeps for each card: [x, y, pinned, tether].
+export function savedOf(nodes) {
+  return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER]]));
 }
 
-// A free spot for a new card: the first on a spiral round the middle of its group where it fits. Groups with
-// no cards yet start to the right of everything. Only the new card is placed; nothing else moves.
-export function placeNew(node, nodes, groups) {
-  const others = nodes.filter((n) => n !== node);
-  const mates = others.filter((n) => n.group === node.group);
-  const anchor = mates.length ? centroid(mates) : cornerRight(others);
-  for (let i = 0; i < PLACE_TRIES; i++) {
-    const spot = spiralAt(i, PLACE_STEP, anchor);
-    if (fits({ ...node, ...spot }, others, groups)) return spot;
+// Job B: one card moved by hand. The pointer's card is exact; push moves the rest. Work happens only when the pointer
+// moved, and only the cards that were touched are looked at.
+export function createLayout({ onEnd = () => {} } = {}) {
+  let nodes = [], links = [], groups = [], byId = new Map(), adj = new Map();
+  let job = null; // the placement in progress: a generator
+  let held = null, target = null, followers = [], moving = new Set(), pending = false;
+
+  const neighbours = (n) => (adj.get(n.id) ?? []).map((id) => byId.get(id)).filter((m) => m && m !== n);
+
+  // Pushes every card that overlaps a card in `queue` out of its way, the shortest way, until none overlaps.
+  // `fixed` is the held card, which never moves. A pushed card keeps GAP from the card that pushed it.
+  function resolve(queue, fixed) {
+    let guard = 0;
+    while (queue.length && guard++ < 20000) {
+      const m = queue.shift();
+      for (const c of nodes) {
+        if (c === m || !overlaps(m, c)) continue;
+        const [pusher, pushee] = c === fixed ? [c, m] : [m, c];
+        const dx = pushee.x - pusher.x, dy = pushee.y - pusher.y;
+        const ox = (pusher.width + pushee.width) / 2 + PUSH_AIR - Math.abs(dx);
+        const oy = (pusher.height + pushee.height) / 2 + PUSH_AIR - Math.abs(dy);
+        if (ox <= oy) pushee.x += (dx < 0 ? -1 : 1) * ox;
+        else pushee.y += (dy < 0 ? -1 : 1) * oy;
+        moving.add(pushee);
+        queue.push(pushee);
+      }
+    }
   }
-  return cornerRight(others);
+
+  // The held card moves to the pointer. Its direct links follow, each at most FOLLOW of the move. The card that was
+  // moved and everything it pushes are then cleared of overlaps.
+  function applyMove() {
+    const h = held;
+    const mx = target.x - h.x, my = target.y - h.y;
+    h.x = target.x; h.y = target.y;
+    moving.add(h);
+    const cap = FOLLOW * Math.hypot(mx, my);
+    for (const f of followers) {
+      const ex = h.x + f.dx - f.m.x, ey = h.y + f.dy - f.m.y;
+      const d = Math.hypot(ex, ey);
+      if (!d || !cap) continue;
+      const s = Math.min(d, cap) / d;
+      f.m.x += ex * s; f.m.y += ey * s;
+      moving.add(f.m);
+    }
+    resolve([h, ...followers.map((f) => f.m)], h);
+    pending = false;
+  }
+
+  // A card is far when it sits TETHER or more from the rest of its group.
+  function farFromGroup(n) {
+    const rest = nodes.filter((m) => m !== n && m.group === n.group && m.tether < GROUP_TETHER);
+    if (!rest.length) return false;
+    const r = rectOf(n);
+    const x0 = Math.min(...rest.map((m) => m.x - m.width / 2)), x1 = Math.max(...rest.map((m) => m.x + m.width / 2));
+    const y0 = Math.min(...rest.map((m) => m.y - m.height / 2)), y1 = Math.max(...rest.map((m) => m.y + m.height / 2));
+    const dx = Math.max(x0 - (r.x + r.width), r.x - x1, 0), dy = Math.max(y0 - (r.y + r.height), r.y - y1, 0);
+    return Math.hypot(dx, dy) > TETHER;
+  }
+
+  // After a drop, a group's or subgroup's outline must not cross another's. The first clash is settled by
+  // tethering one card of the outlines that moved, the dropped card first. The tether goes on the card, so nothing
+  // else has to move. Repeats until no outlines clash, or no moved card is left to tether.
+  function settleTethers(dropped) {
+    for (let guard = 0; guard < 500; guard++) {
+      const groupPair = firstClash(groupOutlines(), (a, b) => a.group !== b.group);
+      if (groupPair) {
+        const cands = moving.size ? [...moving].filter((m) => (m.group === groupPair[0].group || m.group === groupPair[1].group) && m.tether < GROUP_TETHER) : [];
+        if (!cands.length) return;
+        const pick = cands.includes(dropped) ? dropped : cands[cands.length - 1];
+        pick.tether = GROUP_TETHER;
+        continue;
+      }
+      const subPair = firstClash(subOutlines(), () => true);
+      if (subPair) {
+        const cands = [...moving].filter((m) => m.tether === NO_TETHER && m.subgroup != null
+          && subKey(m) && (subKey(m) === subPair[0].key || subKey(m) === subPair[1].key));
+        if (!cands.length) return;
+        const pick = cands.includes(dropped) ? dropped : cands[cands.length - 1];
+        pick.tether = SUB_TETHER;
+        continue;
+      }
+      return;
+    }
+  }
+  const subKey = (m) => (m.subgroup == null ? null : `${m.group}\u0000${m.subgroup}`);
+  function groupOutlines() {
+    return groups.map((g) => {
+      const members = nodes.filter((n) => n.group === g.id && n.tether < GROUP_TETHER);
+      return members.length ? { group: g.id, solid: solidOf(members.map(rectOf), GROUP_PAD) } : null;
+    }).filter(Boolean);
+  }
+  function subOutlines() {
+    const out = [];
+    for (const g of groups) {
+      for (const s of [...new Set(nodes.filter((n) => n.group === g.id).map((n) => n.subgroup).filter(Boolean))]) {
+        const sub = nodes.filter((n) => n.group === g.id && n.subgroup === s && n.tether === NO_TETHER);
+        if (sub.length) out.push({ key: `${g.id}\u0000${s}`, group: g.id, solid: solidOf(sub.map(rectOf), SUB_PAD) });
+      }
+    }
+    return out;
+  }
+  // The first two outlines that clash, or null. Outlines in one group are nested, so only different groups are paired.
+  function firstClash(list, want) {
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j];
+      if (!want(a, b)) continue;
+      const A = a.solid ?? a, B = b.solid ?? b;
+      if (clash(A, B)) return [a, b];
+    }
+    return null;
+  }
+
+  function finishJob() {
+    job = null;
+    onEnd();
+  }
+
+  return {
+    setGraph(nextNodes, nextLinks, nextGroups) {
+      nodes = nextNodes;
+      links = nextLinks;
+      groups = nextGroups;
+      byId = new Map(nodes.map((n) => [n.id, n]));
+      adj = new Map();
+      for (const l of links) {
+        adj.set(l.source, [...(adj.get(l.source) ?? []), l.target]);
+        adj.set(l.target, [...(adj.get(l.target) ?? []), l.source]);
+      }
+      if (held && !byId.has(held.id)) held = null;
+    },
+    // Job A: place the cards from nothing. Runs in slices from step(), and the cards are not seen until it is done.
+    placeAll(list = nodes) {
+      job = placeBoard(list, links);
+    },
+    // Job B: a drag starts. The card's direct links that are not dropped follow it.
+    hold(n) {
+      if (job) return;
+      held = n;
+      n.held = true;
+      target = { x: n.x, y: n.y };
+      followers = neighbours(n).filter((m) => !m.pinned).map((m) => ({ m, dx: m.x - n.x, dy: m.y - n.y }));
+      moving = new Set();
+      pending = false;
+    },
+    move(n, x, y) {
+      if (n !== held) return;
+      target = { x, y };
+      pending = x !== n.x || y !== n.y;
+    },
+    // The card stays exactly where it was dropped. What it lies on moves aside, and outlines that would cross are
+    // tethered. Saved through onEnd.
+    release(n) {
+      if (n !== held) return;
+      if (pending) applyMove();
+      n.held = false;
+      n.pinned = true;
+      n.tether = farFromGroup(n) ? GROUP_TETHER : NO_TETHER;
+      held = null;
+      followers = [];
+      moving.add(n);
+      resolve([n], n);
+      settleTethers(n);
+      moving = new Set();
+      onEnd();
+    },
+    // Does the layout's work for up to `budget` ms. Returns true when it did any work.
+    step(budget = STEP_MS) {
+      if (job) {
+        const t0 = now();
+        for (;;) {
+          const r = job.next();
+          if (r.done) { finishJob(); return true; }
+          if (now() - t0 >= budget) return true;
+        }
+      }
+      if (pending && held) { applyMove(); return true; }
+      return false;
+    },
+    busy() {
+      return job !== null || pending;
+    },
+  };
 }
 
 // Centres a rect in the free part of the screen (inside INSETS) at zoom k.
@@ -427,8 +667,6 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
   }
   const spots = new Map();
   for (const [side, list] of Object.entries(sides)) {
-    const vertical = side === 'left' || side === 'right';
-    const span = vertical ? size.height : size.width;
     list.sort((a, b) => a.at - b.at);
     let prev = null;
     for (const h of list) {
@@ -440,6 +678,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
     let next = null;
     for (let i = list.length - 1; i >= 0; i--) {
       const h = list[i];
+      const span = side === 'top' || side === 'bottom' ? size.width : size.height;
       const ceil = side === 'top' ? span - avoid.right - inset - h.len / 2 : span - inset - h.len / 2;
       h.at = Math.min(h.at, ceil);
       if (next) h.at = Math.min(h.at, next.at - (next.len + h.len) / 2 - gap);
@@ -454,7 +693,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
   return spots;
 }
 
-// The place a stored view and card positions live: {view, nodes: {id: [x, y, pinned]}}, under one key.
+// The place a stored view and card positions live: {view, nodes: {id: [x, y, pinned, tether]}}, under one key.
 export function createPositionStore(storage, key = 'whatamidoing.canvas') {
   const empty = () => ({ view: null, nodes: {} });
   return {
