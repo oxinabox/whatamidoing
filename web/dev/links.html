@@ -9,12 +9,13 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/links.css">
 <style>
-  body { margin: 0; padding: 16px; background: #8fe0fa; color: #14213d; font-family: system-ui, sans-serif; }
+  body { margin: 0; padding: 16px; background: var(--page-bg); color: var(--page-ink); font-family: var(--font-text); }
   h1 { font-size: 20px; margin: 0 0 8px; }
   p { margin: 0 0 12px; }
   .stage { position: relative; width: 1440px; height: 1000px; margin: 0 0 24px; overflow: hidden; color-scheme: light; background: var(--page-bg); color: var(--page-ink); border: var(--border); border-radius: var(--radius); }
   .stage.dark { color-scheme: dark; }
-  .stage svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+  .world { position: absolute; left: 0; top: 0; width: 1440px; height: 1000px; transform-origin: 0 0; }
+  .world svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
   .stub { position: absolute; box-sizing: border-box; padding: 8px 10px; border: var(--border); border-radius: var(--radius); box-shadow: var(--panel-shadow); background: var(--card-ticket-bg); color: var(--card-ticket-ink); font: 700 14px/1.3 var(--font-text); }
   .stub.pr { background: var(--card-reviewer-bg); color: var(--card-reviewer-ink); }
   .stub.mine { background: var(--card-mine-bg); color: var(--card-mine-ink); }
@@ -25,9 +26,12 @@
 <body>
 <h1>Links and blobs (made-up data)</h1>
 <p>Tab moves through the links. Enter or a click follows one; here it only shows which. Hover a card to see its links come to the front.</p>
+<p>The two lower stages are at zoom 0.3: lines, labels, ticks and titles keep their size on screen. Clouds and titles take the press, and the arms do not.</p>
 <p id="log" role="status">No link followed yet.</p>
 <div class="stage" id="stage-light" data-scheme="light"></div>
 <div class="stage dark" id="stage-dark" data-scheme="dark"></div>
+<div class="stage" id="stage-light-far" data-scheme="light"></div>
+<div class="stage dark" id="stage-dark-far" data-scheme="dark"></div>
 
 <script type="module">
   import { applyTheme } from './theme.js';
@@ -43,15 +47,13 @@
     { id: 'ticket:ROCK-130', kind: 'ticket', x: 800, y: 110, width: 240, height: 110, text: 'ROCK-130', sub: 'unfinished blocker' },
     { id: 'branch:acme/rocket:feat/old-api', kind: 'branch', x: 800, y: 360, width: 240, height: 90, text: 'feat/old-api', sub: 'branch, no PR' },
     { id: 'ticket:ROCK-101', kind: 'mine', x: 800, y: 600, width: 240, height: 110, text: 'ROCK-101', sub: 'mine, blocked' },
-    { id: 'ticket:ROCK-131', kind: 'ticket', x: 1180, y: 360, width: 240, height: 110, text: 'ROCK-131', sub: 'far away, finished' },
-    { id: 'ticket:ROCK-110', kind: 'ticket', x: 1180, y: 860, width: 240, height: 110, text: 'ROCK-110', sub: 'blocked, done blocker' },
+    { id: 'ticket:ROCK-110', kind: 'ticket', x: 1180, y: 860, width: 240, height: 110, text: 'ROCK-110', sub: 'open todo' },
   ];
   const rects = new Map(cards.map((c) => [c.id, { x: c.x, y: c.y, width: c.width, height: c.height }]));
   const rect = (id) => rects.get(id);
 
   const links = [
     { id: 'blocked-by:ticket:ROCK-101->ticket:ROCK-130', source: 'ticket:ROCK-101', target: 'ticket:ROCK-130', kind: 'blocked-by', resolved: false },
-    { id: 'blocked-by:ticket:ROCK-110->ticket:ROCK-131', source: 'ticket:ROCK-110', target: 'ticket:ROCK-131', kind: 'blocked-by', resolved: true },
     { id: 'stack:pr:acme/rocket#120->pr:acme/rocket#121', source: 'pr:acme/rocket#120', target: 'pr:acme/rocket#121', kind: 'stack' },
     { id: 'stack:pr:acme/rocket#121->branch:acme/rocket:feat/old-api', source: 'pr:acme/rocket#121', target: 'branch:acme/rocket:feat/old-api', kind: 'stack' },
     { id: 'ticket-pr:ticket:ROCK-101->pr:acme/rocket#101', source: 'ticket:ROCK-101', target: 'pr:acme/rocket#101', kind: 'ticket-pr' },
@@ -61,7 +63,6 @@
     { id: 'group:my-prs', title: 'My CBH PRs', group: 'my-prs', parent: null, rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121'), rect('pr:acme/rocket#101')], tethers: [] },
     { id: 'sub:my-prs:acme-rocket', title: 'acme/rocket', group: 'my-prs', parent: 'group:my-prs', rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121')], tethers: [] },
     { id: 'group:in-review', title: 'In review', group: 'in-review', parent: null, rects: [rect('ticket:ROCK-130')], tethers: [] },
-    { id: 'group:linked', title: 'Linked', group: 'linked', parent: null, rects: [rect('branch:acme/rocket:feat/old-api')], tethers: [rect('ticket:ROCK-131')] },
     { id: 'group:my-tasks', title: 'My tasks', group: 'my-tasks', parent: null, rects: [rect('ticket:ROCK-101')], tethers: [] },
     { id: 'group:open-todos', title: 'Open todos', group: 'open-todos', parent: null, rects: [rect('ticket:ROCK-110')], tethers: [] },
   ];
@@ -69,12 +70,19 @@
   const svgNs = 'http://www.w3.org/2000/svg';
   const log = document.getElementById('log');
 
-  function mount(stage) {
-    // Stacking, bottom to top: blobs, links, cards, then the front layer for the active card's links.
+  function mount(stage, scale) {
+    stage.style.width = `${1440 * scale}px`;
+    stage.style.height = `${1000 * scale}px`;
+    const world = document.createElement('div');
+    world.className = 'world';
+    world.style.transform = `scale(${scale})`;
+    stage.append(world);
+    // Stacking, bottom to top: blobs, links, titles, cards, then the front layer for the active card's links.
     const blobLayer = document.createElementNS(svgNs, 'svg');
     const linkLayer = document.createElementNS(svgNs, 'svg');
+    const titleLayer = document.createElementNS(svgNs, 'svg');
     const frontLayer = document.createElementNS(svgNs, 'svg');
-    stage.append(blobLayer, linkLayer);
+    world.append(blobLayer, linkLayer, titleLayer);
     for (const c of cards) {
       const stub = document.createElement('div');
       stub.className = `stub ${c.kind}`;
@@ -84,11 +92,11 @@
       stub.style.width = `${c.width}px`;
       stub.style.height = `${c.height}px`;
       stub.innerHTML = `${c.text}<small>${c.sub}</small>`;
-      stage.append(stub);
+      world.append(stub);
     }
-    stage.append(frontLayer);
+    world.append(frontLayer);
 
-    const drawBlobs = createBlobs(blobLayer);
+    const drawBlobs = createBlobs(blobLayer, { titles: titleLayer });
     const drawLinks = createLinks(linkLayer, {
       front: frontLayer,
       onFollow: (link) => {
@@ -96,8 +104,8 @@
       },
     });
     let activeId = null;
-    const paint = () => drawLinks.update({ links, rects, activeId });
-    drawBlobs.update(blobs);
+    const paint = () => drawLinks.update({ links, rects, activeId, scale });
+    drawBlobs.update(blobs, scale);
     paint();
     stage.addEventListener('pointerover', (event) => {
       const card = event.target.closest?.('[data-id]');
@@ -109,8 +117,10 @@
     });
   }
 
-  mount(document.getElementById('stage-light'));
-  mount(document.getElementById('stage-dark'));
+  mount(document.getElementById('stage-light'), 1);
+  mount(document.getElementById('stage-dark'), 1);
+  mount(document.getElementById('stage-light-far'), 0.3);
+  mount(document.getElementById('stage-dark-far'), 0.3);
 </script>
 </body>
 </html>
