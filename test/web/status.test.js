@@ -59,7 +59,7 @@ function setup(answer, extra = {}) {
     set: (value) => { liveText = value; liveWrites.push(value); },
   });
   return {
-    api, calls, onBoard, box, sky, liveWrites,
+    api, calls, onBoard, box, sky, liveWrites, document,
     text: find(box, 'status-text'),
     pill: find(box, 'status-pill'),
     refresh: find(box, 'status-refresh'),
@@ -353,7 +353,8 @@ const shown = (t) => {
 const enter = (t) => t.box.dispatchEvent(new FakeEvent('pointerenter'));
 const leave = (t) => t.box.dispatchEvent(new FakeEvent('pointerleave'));
 const click = (t) => t.pill.dispatchEvent(new FakeEvent('click'));
-const escape = (t) => t.box.dispatchEvent(new FakeEvent('keydown', { key: 'Escape' }));
+// A key pressed anywhere reaches the document, whatever had the focus (the fake DOM does not bubble, so the test sends it there).
+const escape = (t) => t.document.dispatchEvent(new FakeEvent('keydown', { key: 'Escape' }));
 
 test('hover opens the details, and leaving the pill closes them', async () => {
   const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
@@ -397,6 +398,54 @@ test('Escape closes the details even while the pointer rests on the pill, and ho
   escape(t);
   assert.equal(shown(t), false);
   assert.equal(t.pill.getAttribute('aria-expanded'), 'false');
+});
+
+test('Escape closes details that only hover opened, with the focus on something else', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  enter(t); // the pointer moves over the pill; nothing on the pill has the focus
+  assert.equal(shown(t), true);
+  escape(t);
+  assert.equal(shown(t), false);
+});
+
+test('Escape still reaches the canvas, which may cancel a drag with it: the page neither stops nor prevents it', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  const canvas = mock.fn();
+  t.document.addEventListener('keydown', canvas);
+  for (const open of [false, true]) {
+    if (open) click(t);
+    const key = new FakeEvent('keydown', { key: 'Escape' });
+    key.stopPropagation = mock.fn();
+    t.document.dispatchEvent(key);
+    assert.equal(key.stopPropagation.mock.callCount(), 0, `not stopped (details ${open ? 'open' : 'closed'})`);
+    assert.equal(key.defaultPrevented, false, `not prevented (details ${open ? 'open' : 'closed'})`);
+  }
+  assert.equal(canvas.mock.callCount(), 2, 'the canvas hears both Escapes');
+});
+
+test('Escape does nothing while the details are closed', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  escape(t);
+  assert.equal(shown(t), false);
+  assert.equal(t.box.classList.contains('open'), false);
+});
+
+test('a newer board that arrives while a refresh runs does not hide that refresh failing', async () => {
+  const refresh = deferred();
+  let gets = 0;
+  const t = setup((url, init) => (init?.method === 'POST' ? refresh.promise : (++gets === 1 ? reply(LOAD_BOARD) : reply(REFRESH_BOARD))));
+  await t.api.load(); // LOAD_BOARD, built 60 min ago, is on screen
+  t.refresh.dispatchEvent(new FakeEvent('click'));
+  await t.api.load(); // a newer board (built now) arrives while the refresh is still running
+  assert.equal(t.text.textContent, 'Updated just now');
+  refresh.done(reply({ error: 'The board could not be built.' }, 500));
+  await settle();
+  assert.equal(t.box.dataset.tone, 'warn', 'the failure is shown');
+  assert.equal(t.text.textContent, 'Refresh failed. The board could not be built.');
+  assert.equal(t.refresh.getAttribute('aria-disabled'), 'false');
 });
 
 // Every order a load and a refresh can start and end in, against each answer they can give. The one that started
@@ -536,7 +585,7 @@ test('the pill opens its details with a click, and Escape closes them, with aria
   t.pill.dispatchEvent(new FakeEvent('click'));
   assert.equal(t.pill.getAttribute('aria-expanded'), 'true');
   assert.equal(t.box.classList.contains('open'), true);
-  t.box.dispatchEvent(new FakeEvent('keydown', { key: 'Escape' }));
+  escape(t);
   assert.equal(t.pill.getAttribute('aria-expanded'), 'false');
   assert.equal(t.box.classList.contains('open'), false);
 });

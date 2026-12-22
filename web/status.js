@@ -110,18 +110,16 @@ const checked = (board) => {
 // `pollMs` is how often the board is asked for again; 0 turns the poll off.
 export function createStatus({ doc = document, fetch: get = globalThis.fetch, onBoard, onResize = () => {}, pollMs = POLL_MS }) {
   // decidedSeq is the number of the latest request that set `down`. Requests are numbered as they are sent.
-  // errorAfter is the board a refresh was judged against: a failed refresh clears only for a board newer than that.
-  const state = { board: null, decidedSeq: 0, down: false, busy: false, refreshError: null, errorAfter: null };
+  const state = { board: null, decidedSeq: 0, down: false, busy: false, refreshError: null };
   let sent = 0;
   let retry = null;
   let announced = '';
   let size = null;
   let detailsKey = '';
-  // The details show while pinned (opened by click or key), or while the pointer rests on the pill and they were not
-  // closed by hand. Closing by hand holds until the pointer leaves.
+  // The details show while pinned (opened by a click or the keyboard) or while the pointer rests on the pill. Closing
+  // them by hand also clears `hovering`, so hover does not reopen them until the pointer has left and come back.
   let pinned = false;
   let hovering = false;
-  let dismissed = false;
 
   const make = (tag, className) => {
     const node = doc.createElement(tag);
@@ -158,29 +156,25 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
 
   // The look, the `open` class and aria-expanded all come from `showing()`, so they cannot disagree.
   // Enter and Space on the pill send a click, so one handler covers the keyboard and the mouse.
-  const showing = () => pinned || (hovering && !dismissed);
+  const showing = () => pinned || hovering;
   const sync = () => {
     const open = showing();
     box.classList.toggle('open', open);
     pill.setAttribute('aria-expanded', String(open));
   };
-  pill.addEventListener('click', () => {
-    pinned = !pinned;
-    dismissed = hovering && !pinned;
-    sync();
-  });
-  box.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
+  const closeByHand = () => {
     pinned = false;
-    dismissed = hovering;
-    sync();
-  });
-  box.addEventListener('pointerenter', () => { hovering = true; sync(); });
-  box.addEventListener('pointerleave', () => {
     hovering = false;
-    dismissed = false;
     sync();
+  };
+  pill.addEventListener('click', () => {
+    if (pinned) closeByHand();
+    else { pinned = true; sync(); }
   });
+  // Escape comes from anywhere on the page. It does not stop the event: the canvas uses Escape to cancel a drag.
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape' && showing()) closeByHand(); });
+  box.addEventListener('pointerenter', () => { hovering = true; sync(); });
+  box.addEventListener('pointerleave', () => { hovering = false; sync(); });
 
   const sky = make('div', 'status-sky');
   const skyText = make('p', '');
@@ -231,13 +225,10 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     }
   }
 
-  // Is this board built after `then` (a builtAt, or null for no board at all)?
-  const newerThan = (board, then) => !then || Date.parse(board.builtAt) > Date.parse(then);
-
-  // Both calls end here, so one rule judges every answer. Boards are judged by builtAt, so arrival order does not
-  // matter. The server's state is decided only by a request that started after the last one that decided it.
-  // `refresh` is null for a load, or { base } for a refresh, where base is the builtAt of the board it started on.
-  // Returns true when a board was taken.
+  // Both calls end here, so one rule judges every answer. A board older than the one on screen is not taken, so
+  // arrival order does not matter. A refresh's failure stays until a board strictly newer than the one on screen is
+  // taken, or a refresh works. The server's state is decided only by a request that started after the last one that
+  // decided it. Returns true when a board was taken.
   function land(r, refresh) {
     if (r.id > state.decidedSeq) {
       state.decidedSeq = r.id;
@@ -245,22 +236,21 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     }
     if (refresh && r.refused) {
       state.refreshError = r.refused;
-      state.errorAfter = refresh.base;
-      if (state.board && newerThan(state.board, refresh.base)) state.refreshError = state.errorAfter = null;
       return false;
     }
+    if (refresh && r.board) state.refreshError = null; // a refresh works
     if (!r.board) return false;
-    if (refresh) state.refreshError = state.errorAfter = null; // a refresh works
-    if (state.board && Date.parse(r.board.builtAt) < Date.parse(state.board.builtAt)) return false;
+    const at = Date.parse(r.board.builtAt);
+    if (state.board && at < Date.parse(state.board.builtAt)) return false;
+    if (!state.board || at > Date.parse(state.board.builtAt)) state.refreshError = null;
     state.board = r.board;
-    if (state.refreshError && newerThan(r.board, state.errorAfter)) state.refreshError = state.errorAfter = null;
     return true;
   }
 
   async function load() {
     clearTimeout(retry);
     const r = await call('/api/board');
-    const taken = land(r, null);
+    const taken = land(r, false);
     if (r.building) retry = setTimeout(load, RETRY_MS);
     render();
     if (taken) onBoard(r.board);
@@ -269,11 +259,10 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
   async function refresh() {
     if (state.busy) return;
     state.busy = true;
-    const base = state.board?.builtAt ?? null;
     render();
     const r = await call('/api/refresh', { method: 'POST' });
     state.busy = false;
-    const taken = land(r, { base });
+    const taken = land(r, true);
     render();
     if (taken) onBoard(r.board);
   }
