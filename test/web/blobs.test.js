@@ -561,3 +561,54 @@ test('at zoom 0.3 a group title is drawn at its shrunk size, and a subgroup titl
   assert.ok(Math.abs(scaleOf(titleOf('group:a')) - (11 / 15) / 0.3) < 1e-9, 'the group title is 11 px, not 10.5');
   assert.ok(Math.abs(scaleOf(titleOf('sub:a')) - 1 / 0.3) < 1e-9, 'the subgroup title is unchanged');
 });
+
+// The font a group's title is drawn at on screen: its font, over the title's own transform, times the zoom.
+function drawnFontOf(titles, id, zoom) {
+  const flatten = (n) => [n, ...n.children.flatMap(flatten)];
+  const title = flatten(titles).find((n) => n.classes.has('blob-title') && n.getAttribute('data-blob') === id);
+  const text = flatten(title).find((n) => n.classes.has('blob-text'));
+  const scale = Number(title.getAttribute('transform').match(/scale\(([^)]+)\)/)[1]);
+  return Number(text.getAttribute('font-size')) * scale * zoom;
+}
+
+test('a title drawn at zoom 1 and then updated to 0.3 shows 11 px text, not its zoom 1 size', () => {
+  const doc = fakeDocument();
+  const svg = doc.createElementNS('svg', 'svg');
+  const titles = doc.createElementNS('svg', 'svg');
+  const draw = createBlobs(svg, { titles });
+  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-prs', parent: null, rects: [rect(0, 0, 240, 110)], tethers: [] }];
+  draw.update(blobs, 1);
+  assert.ok(Math.abs(drawnFontOf(titles, 'group:a', 1) - 15) < 1e-9);
+  draw.update(blobs, 0.3);
+  assert.ok(Math.abs(drawnFontOf(titles, 'group:a', 0.3) - 11) < 1e-9, `font ${drawnFontOf(titles, 'group:a', 0.3)}`);
+});
+
+test('at zoom 0.5 a subgroup title is not crowded by its group title, with the shrunken group box', () => {
+  // The group title is 58.5 px wide at zoom 0.5 (65 * 0.9), the subgroup title 42 px. Their centres are 56 px apart,
+  // which clears the 54.25 px they need. With the unshrunk 65 px box they would need 57.5 px, and would hide.
+  const doc = fakeDocument();
+  const svg = doc.createElementNS('svg', 'svg');
+  const titles = doc.createElementNS('svg', 'svg');
+  const draw = createBlobs(svg, { titles });
+  const cards = [rect(0, 0, 240, 110), rect(224, 0, 240, 110)];
+  draw.update([
+    { id: 'group:a', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers: [] },
+    { id: 'sub:a', title: 'Sub', group: 'my-prs', parent: 'group:a', rects: [cards[0]], tethers: [] },
+  ], 0.5);
+  const flatten = (n) => [n, ...n.children.flatMap(flatten)];
+  const sub = flatten(titles).find((n) => n.classes.has('blob-title') && n.getAttribute('data-blob') === 'sub:a');
+  assert.equal(sub.classes.has('is-crowded'), false);
+});
+
+test('the drawn group title does not jump between zoom 0.5999 and 0.6', () => {
+  const doc = fakeDocument();
+  const svg = doc.createElementNS('svg', 'svg');
+  const titles = doc.createElementNS('svg', 'svg');
+  const draw = createBlobs(svg, { titles });
+  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-prs', parent: null, rects: [rect(0, 0, 240, 110)], tethers: [] }];
+  draw.update(blobs, 0.5999);
+  const before = drawnFontOf(titles, 'group:a', 0.5999);
+  draw.update(blobs, 0.6);
+  const after = drawnFontOf(titles, 'group:a', 0.6);
+  assert.ok(Math.abs(after - before) < 0.01, `${before} px at 0.5999, ${after} px at 0.6`);
+});
