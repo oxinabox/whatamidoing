@@ -143,6 +143,50 @@ test('a PR on two tickets has two ticket-pr links', () => {
   find(boardPrs, (n) => linksTo(n.id).filter((l) => l.kind === 'ticket-pr').length >= 2, 'PR on two tickets');
 });
 
+const prId = (p) => `pr:${p.repository.nameWithOwner}#${p.number}`;
+const headOf = (base, repo) => github.prs.find((p) => p.headRefName === base && p.repository.nameWithOwner === repo);
+const stackLinksFrom = (id) => board.links.filter((l) => l.kind === 'stack' && l.source === id);
+
+test('a stack known only from merge targets has no GitHub stack', () => {
+  const pr = find(
+    github.prs,
+    (p) => p.stack === null && headOf(p.baseRefName, p.repository.nameWithOwner),
+    'merge-target-only stack',
+  );
+  const target = headOf(pr.baseRefName, pr.repository.nameWithOwner);
+  assert.deepEqual(stackLinksFrom(prId(pr)).map((l) => l.target), [prId(target)]);
+});
+
+test("a stack known only from GitHub's stack has no merge target", () => {
+  const pr = find(
+    github.prs,
+    (p) => p.stack !== null && !headOf(p.baseRefName, p.repository.nameWithOwner)
+      && stackLinksFrom(prId(p)).length === 1,
+    "GitHub-only stack",
+  );
+  const entries = [...pr.stack.entries].sort((a, b) => a.position - b.position);
+  const index = entries.findIndex((e) => e.pullRequest.number === pr.number);
+  assert.ok(index > 0, 'the PR is not the bottom of its stack');
+  const below = entries[index - 1].pullRequest;
+  const repo = pr.repository.nameWithOwner;
+  assert.deepEqual(stackLinksFrom(prId(pr)).map((l) => l.target), [`pr:${repo}#${below.number}`]);
+});
+
+test('a stack known from both sources is linked once', () => {
+  const pr = find(
+    github.prs,
+    (p) => p.stack !== null && headOf(p.baseRefName, p.repository.nameWithOwner),
+    'stack from both',
+  );
+  const target = headOf(pr.baseRefName, pr.repository.nameWithOwner);
+  assert.deepEqual(stackLinksFrom(prId(pr)).map((l) => l.target), [prId(target)]);
+});
+
+test('no link appears twice', () => {
+  const keys = board.links.map((l) => `${l.kind}|${l.source}|${l.target}`);
+  assert.equal(new Set(keys).size, keys.length);
+});
+
 test('a ticket with a merged PR shows no link to it', () => {
   const issue = find(
     cycleIssues,

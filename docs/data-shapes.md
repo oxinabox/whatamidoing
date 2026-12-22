@@ -49,7 +49,7 @@ Names are GitHub's GraphQL names.
 | `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | Status of the head commit. GitHub's `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. `null` means there is no CI. |
 | `timelineItems` | `{ nodes: [...] }` | no | Only the four event types below. May be empty. |
 | `pushes` | array of string | no | Times of pushes to `headRefName`. May be empty. |
-| `stack` | see [Stacks](#stacks) | yes | |
+| `stack` | `{ number, size, baseRefName, entries: [{ position, pullRequest: { number } }] }` or null | yes | GitHub's own stack, from `PullRequest.stack`. `entries` is in `position` order. Entries whose `pullRequest` is null are left out. See [Stacks](#stacks). |
 
 Timeline nodes, by `__typename`:
 
@@ -239,11 +239,15 @@ A PR is linked to a ticket through the ticket's attachments. A blocker comes fro
 
 Stack links join a PR to the PR or branch that it merges into. They come from two sources, combined without duplicates:
 - a PR whose `baseRefName` is the `headRefName` of another open PR, or the name of a candidate branch.
-- GitHub's own stack, once confirmed (see below).
+- GitHub's own stack (see below).
 
 A stack is a connected set of PRs and branches joined by these links. Any shown PR pulls in its whole stack.
 
-Stacks: TO CONFIRM after GitHub introspection. The fields of `PullRequestStack` and `PullRequestStackEntry` are not yet checked.
+GitHub's own stack is `PullRequest.stack`, a `PullRequestStack` with `number`, `size`, `baseRefName` and `entries`. Each entry has a `position` and a `pullRequest`. The snapshot keeps `number`, `size`, `baseRefName`, and each entry's `position` and `pullRequest.number`.
+
+For each stack, the entry with the lowest `position` is the one nearest the base, and each higher entry merges into the entry directly below it. GitHub's schema does not say which end `position` starts from. This is an open point for the fetcher to check against a real stack. The fixtures assume the lowest position is nearest the base.
+
+The stack links for `#150`/`#151` and `#140`/`#141` are both in the fixture. `#140`/`#141` is in both sources, and the link appears once.
 
 ### Ordering
 
@@ -282,8 +286,8 @@ The test in `test/fixtures.test.js` finds each case by its values.
 | Author replying on own PR | `pr:acme/rocket#108` (the author's own COMMENTED review is left out) |
 | Push after changes, back to reviewer | `pr:acme/rocket#110` |
 | Stack from merge targets only | `pr:acme/rocket#120` into `#121` |
-| Stack from GitHub only | `pr:acme/rocket#150` and `#151`. Pending. |
-| Stack from both | `pr:acme/rocket#140` into `#141`. GitHub part pending. |
+| Stack from GitHub only | `pr:acme/rocket#151` into `#150`. Both PRs have base `main`. |
+| Stack from both | `pr:acme/rocket#140` into `#141`, from the merge target and GitHub's stack. Linked once. |
 | Somebody else's PR pulled in by a stack | `pr:acme/rocket#121` (`alex`) |
 | Base branch without a PR | `branch:acme/rocket:feat/old-api` |
 | Already-merged base branch | `branch:acme/rocket:feat/done-thing` |
