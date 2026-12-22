@@ -299,3 +299,124 @@ function churn(seed) {
 test('boards that change in every way at once keep every card clear and at home, the same every time', () => {
   for (const seed of [1, 2]) assert.deepEqual(churn(seed), churn(seed), `seed ${seed}`);
 });
+
+// Saving. Two cards the person pulled out, one of each source, and four cards nobody has touched.
+const MINE_AT = { 'pr:mine': [2400, 1500, true, GROUP_TETHER], 'ticket:MINE': [3000, 1500, true, GROUP_TETHER] };
+const OTHERS = [card('pr:n1', 'in-review'), card('pr:n2', 'in-review'), card('ticket:n3', 'open-todos'), card('ticket:n4', 'open-todos')];
+const CARDS = [card('pr:mine', 'in-review'), card('ticket:MINE', 'open-todos'), ...OTHERS];
+const sourced = (nodes, failed = null) => {
+  const line = (name) => ({ fetchedAt: '2026-12-22T10:00:00Z', error: failed === name ? 'did not answer' : null });
+  return { ...boardOf(nodes), sources: { github: line('github'), linear: line('linear') } };
+};
+const full = (storage) => Object.assign(storage, { setItem() { throw new Error('QuotaExceededError'); } });
+
+function drag(view, id, dx, dy) {
+  const target = view.slot(id).firstChild;
+  view.root.dispatchEvent(new FakeEvent('pointerdown', { button: 0, pointerId: 1, clientX: 400, clientY: 300, target, timeStamp: 0 }));
+  for (const type of ['pointermove', 'pointerup']) {
+    env.window.dispatchEvent(new FakeEvent(type, { pointerId: 1, clientX: 400 + dx, clientY: 300 + dy }));
+  }
+  env.runFrames();
+}
+
+// A card as the person left it: drawn there, and saved there with its pin and tether.
+function assertPlaced(view, id, record, { stored = record } = {}) {
+  assert.deepEqual(view.at()[id], record.slice(0, 2), `${id} is drawn where the person put it`);
+  assert.deepEqual(saved(view.storage).nodes[id]?.slice(0, 4), stored, `${id} is saved as the person left it`);
+}
+
+for (const failed of ['github', 'linear']) {
+  for (const during of [true, false]) {
+    for (const tabs of [1, 2]) {
+      for (const broken of [false, true]) {
+        const name = `${failed} fails and answers ${during ? 'during' : 'after'} the first placing, ${tabs} tab(s), storage ${broken ? 'throws' : 'works'}`;
+        test(`what the person placed stays: ${name}`, () => {
+          const storage = memoryStorage();
+          storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: MINE_AT, away: [] }));
+          if (broken) full(storage);
+          // Cards of both kinds can be missing: a pull request may be on the board only because a ticket names it.
+          const bad = sourced(OTHERS, failed);
+          const views = Array.from({ length: tabs }, () => open(bad, null, storage, { run: !during }));
+          for (const view of views) {
+            view.shown = sourced(CARDS);
+            view.canvas.show(view.shown);
+          }
+          env.runFrames();
+          const [a, b] = views;
+          for (const [id, record] of Object.entries(MINE_AT)) assertPlaced(a, id, record);
+          assert.ok(CARDS.every((c) => !a.slot(c.id).classList.contains('placing')), 'every card is shown');
+          if (!broken) assert.deepEqual(overlapping(a), []);
+
+          const [x, y] = MINE_AT['pr:mine'];
+          drag(a, 'pr:mine', 40, 30);
+          const dragged = [x + 40, y + 30, true, GROUP_TETHER];
+          const kept = broken ? MINE_AT['pr:mine'] : dragged;
+          b?.show(sourced(CARDS)); // the other tab's ordinary poll
+          b?.show(sourced(OTHERS, failed));
+          b?.show(sourced(CARDS));
+          a.show(sourced(OTHERS, failed));
+          a.show(sourced(CARDS));
+          assertPlaced(a, 'pr:mine', dragged, { stored: kept });
+          assertPlaced(a, 'ticket:MINE', MINE_AT['ticket:MINE']);
+          const reload = open(sourced(CARDS), null, storage);
+          assertPlaced(reload, 'pr:mine', kept);
+          assertPlaced(reload, 'ticket:MINE', MINE_AT['ticket:MINE']);
+        });
+      }
+    }
+  }
+}
+
+test('when a saved card arrives during the first placing, the others are placed over later frames', () => {
+  const view = open(sourced(OTHERS, 'linear'), MINE_AT, memoryStorage(), { run: false });
+  view.canvas.show(sourced(CARDS));
+  assert.equal(saved(view.storage).nodes['pr:n1'], undefined, 'not placed all at once, in the call that gave the board');
+  env.runFrames();
+  assert.equal(saved(view.storage).nodes['pr:n1'].length, 5);
+  assert.ok(!view.slot('pr:n1').classList.contains('placing'));
+});
+
+test('a board that changes nothing writes nothing', () => {
+  const view = open(sourced(CARDS), MINE_AT);
+  let writes = 0;
+  const { setItem } = view.storage;
+  view.storage.setItem = (k, v) => { writes++; setItem(k, v); };
+  view.show(sourced(CARDS));
+  view.show(sourced(CARDS, 'linear'));
+  view.show(sourced(CARDS));
+  assert.equal(writes, 0);
+});
+
+test('two tabs each keep what the other one dragged', () => {
+  const a = open(sourced(CARDS), MINE_AT);
+  const b = open(sourced(CARDS), null, a.storage);
+  drag(a, 'pr:mine', 40, 30);
+  drag(b, 'ticket:MINE', -40, 30);
+  b.show(sourced(CARDS));
+  a.show(sourced(CARDS));
+  assert.deepEqual(saved(a.storage).nodes['pr:mine'].slice(0, 2), [2440, 1530]);
+  assert.deepEqual(saved(a.storage).nodes['ticket:MINE'].slice(0, 2), [2960, 1530]);
+});
+
+test('a card that another tab has already placed goes to that place', () => {
+  const a = open(sourced(CARDS), MINE_AT);
+  const b = open(sourced(CARDS), null, a.storage);
+  const more = [...CARDS, card('pr:later', 'in-review')];
+  a.show(sourced(more));
+  drag(a, 'pr:later', 500, -700);
+  const record = saved(a.storage).nodes['pr:later'];
+  b.show(sourced(more));
+  assert.deepEqual(b.at()['pr:later'], record.slice(0, 2));
+  assert.deepEqual(saved(a.storage).nodes['pr:later'], record);
+});
+
+test("another tab's view and away cloud are not overwritten by a drag", () => {
+  const view = open(sourced(CARDS), MINE_AT);
+  const other = saved(view.storage);
+  other.view = { x: -300, y: 50, k: 0.5 };
+  other.away = ['my-tasks/Done'];
+  view.storage.setItem(KEY, JSON.stringify(other));
+  drag(view, 'pr:mine', 40, 30);
+  assert.deepEqual(saved(view.storage).view, other.view);
+  assert.deepEqual(saved(view.storage).away, ['my-tasks/Done']);
+});
