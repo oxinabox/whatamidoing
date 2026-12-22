@@ -253,7 +253,7 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     const taken = land(r, false);
     if (r.building) retry = setTimeout(load, RETRY_MS);
     render();
-    if (taken) onBoard(r.board);
+    if (taken) await onBoard(r.board); // a board that fails to show rejects load(), as before
   }
 
   async function refresh() {
@@ -263,8 +263,8 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     const r = await call('/api/refresh', { method: 'POST' });
     state.busy = false;
     const taken = land(r, true);
-    render();
-    if (taken) onBoard(r.board);
+    render(); // the button is free again here: a board still showing does not hold it
+    if (taken) await onBoard(r.board);
   }
 
   // The pill's place on screen, so the canvas keeps its hints clear of it.

@@ -496,6 +496,41 @@ for (const startFirst of ['load', 'refresh']) {
   }
 }
 
+// onBoard may return a promise (the page waits for its theme). These pin what load() and refresh() do with it.
+test('a board that fails to show makes load() reject, as it did before onBoard returned a promise', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })), { onBoard: mock.fn(() => Promise.reject(new Error('show failed'))) });
+  await assert.rejects(t.api.load(), /show failed/);
+});
+
+test('a board that fails to show makes refresh() reject, as it did before onBoard returned a promise', async () => {
+  const t = setup((url, init) => (init?.method === 'POST'
+    ? reply(boardOf({ github: fresh(0), linear: fresh(0) }))
+    : reply(boardOf({ github: fresh(2), linear: fresh(2) }, undefined, 60))), { onBoard: mock.fn((board) => (board.builtAt === minsAgo(0) ? Promise.reject(new Error('show failed')) : undefined)) });
+  await t.api.load(); // the older board shows fine
+  await assert.rejects(t.api.refresh(), /show failed/);
+});
+
+test('a board still being shown (the theme is slow) does not keep the refresh button busy, and the pill shows the new age at once', async () => {
+  let slow = false; // the first board shows at once; a later one never finishes showing
+  const t = setup((url, init) => (init?.method === 'POST'
+    ? reply(boardOf({ github: fresh(0), linear: fresh(0) }))
+    : reply(boardOf({ github: fresh(2), linear: fresh(2) }))), { onBoard: mock.fn(() => (slow ? new Promise(() => {}) : undefined)) });
+  await t.api.load();
+  slow = true;
+  t.api.refresh(); // its board never finishes showing, so this call never settles
+  await settle();
+  assert.equal(t.box.classList.contains('busy'), false);
+  assert.equal(t.refresh.getAttribute('aria-disabled'), 'false');
+  assert.equal(t.text.textContent, 'Updated just now');
+});
+
+test('a slow board does not hold the pill back from its new state', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(0), linear: fresh(0) })), { onBoard: mock.fn(() => new Promise(() => {})) });
+  t.api.load(); // never settles: the board never finishes showing
+  await settle();
+  assert.equal(t.text.textContent, 'Updated just now', 'the pill does not wait for the board to show');
+});
+
 test('a refresh the server could not build says why, in the pill', async () => {
   const t = setup((url, init) => (init?.method === 'POST'
     ? reply({ error: 'The board could not be built.' }, 500)
