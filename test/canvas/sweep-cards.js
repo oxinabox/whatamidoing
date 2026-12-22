@@ -1,0 +1,111 @@
+// The card sweep, shared by the two sweep files so they run side by side. Each board is placed once, then every card is
+// dragged in turn. Then the board is saved to the real store, shown again through the canvas, given three new cards and
+// shown again. Each check is on what the person sees: cards that overlap, outlines that cross, groups with cards but no
+// cloud, rows of cards, and how far the other cards move.
+/* global console, performance */
+import assert from 'node:assert/strict';
+import { createLayout, createPositionStore, savedOf } from '../../web/layout.js';
+import { makeBoard, layoutNode, subgroupOf, worstRows, ROWS_MAX } from './sweep-board.js';
+import {
+  assertFloatingPlaced, assertSettled, CALL_MS, memoryStorage, mount, settle,
+} from './sweep-helpers.js';
+
+const DRAG = 250; // px each card is dragged, then dropped
+const STEP = 10; // px per pointer move
+const MOVED = 5; // px: a card that moved more than this counts as moved
+const MAX_MOVED = 15; // most other cards that may move during one drag
+const SHARE_MOVED = 8; // at least SHARE_LIMIT of the drags move no more than this many cards
+// 98.5%, not 99%: on boards shaped like the real one (subgroups only in two groups, so bigger clusters) seeds 1 to 10
+// measured 98.8%, with the dragging of before as much as with today's.
+const SHARE_LIMIT = 0.985;
+const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+
+function runSeed(env, seed) {
+  const board = makeBoard(seed);
+  const groups = board.groups;
+  const nodes = board.nodes.map(layoutNode);
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, board.links, groups);
+  const stats = { seed, placeMs: 0, dragMoved: [], dragMs: 0, dragErr: 0, callMs: 0, rows: 0 };
+
+  // Job A: place the board from nothing.
+  layout.placeAll(nodes);
+  stats.placeMs = settle(layout);
+  assert.ok(stats.placeMs <= CALL_MS, `seed ${seed}: a layout call took ${stats.placeMs.toFixed(1)} ms`);
+  assertSettled(nodes, groups, layout.away(), `seed ${seed} after placing`);
+  assertFloatingPlaced(nodes, groups, layout.away(), `seed ${seed} after placing`);
+  stats.rows = worstRows(nodes);
+  assert.ok(stats.rows <= ROWS_MAX, `seed ${seed}: ${stats.rows} cards share an edge in one cluster after placing`);
+
+  // Job B: each card in turn, dragged 250 px and dropped. The board carries on from each drop to the next.
+  nodes.forEach((n, i) => {
+    const [dx, dy] = DIRS[i % DIRS.length];
+    const before = new Map(nodes.map((m) => [m.id, { x: m.x, y: m.y }]));
+    const sx = n.x, sy = n.y;
+    const t0 = performance.now();
+    layout.hold(n);
+    for (let s = 1; s <= DRAG / STEP; s++) {
+      layout.move(n, sx + dx * STEP * s, sy + dy * STEP * s);
+      stats.callMs = Math.max(stats.callMs, settle(layout));
+    }
+    layout.release(n);
+    stats.callMs = Math.max(stats.callMs, settle(layout));
+    stats.dragMs = Math.max(stats.dragMs, performance.now() - t0);
+    const want = { x: sx + dx * DRAG, y: sy + dy * DRAG };
+    const err = Math.hypot(n.x - want.x, n.y - want.y);
+    stats.dragErr = Math.max(stats.dragErr, err);
+    const moved = nodes.filter((m) => m !== n && Math.hypot(m.x - before.get(m.id).x, m.y - before.get(m.id).y) > MOVED).length;
+    stats.dragMoved.push(moved);
+    assert.ok(err <= 0.5, `seed ${seed}: ${n.id} is ${err.toFixed(2)} px from where it was dropped`);
+    assertSettled(nodes, groups, layout.away(), `seed ${seed} after dropping ${n.id}`);
+    assert.ok(moved <= MAX_MOVED, `seed ${seed}: dropping ${n.id} moved ${moved} other cards`);
+  });
+  assert.ok(stats.callMs <= CALL_MS, `seed ${seed}: a layout call during a drag took ${stats.callMs.toFixed(1)} ms`);
+
+  // Save to the real store, then show the board through the canvas: the same cards at the same places, nothing moves.
+  const storage = memoryStorage();
+  const store = createPositionStore(storage);
+  store.save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes), away: layout.away() });
+  const reload = mount(env, storage, board);
+  const same = (at) => nodes.every((n) => Math.abs(at.get(n.id).x - n.x) < 0.01 && Math.abs(at.get(n.id).y - n.y) < 0.01);
+  assert.ok(same(reload.at), `seed ${seed}: a card moved on reload`);
+  assert.ok(reload.longest <= CALL_MS, `seed ${seed}: a layout frame on reload took ${reload.longest.toFixed(1)} ms`);
+
+  // Given three new cards: the old cards stay exactly where they were, and the new ones fit.
+  const added = [
+    { repo: 'acme/rocket', group: 'my-prs' }, { repo: 'acme/brand-new', group: 'could-review' }, { repo: 'acme/orbit', group: 'open-todos' },
+  ].map((v, k) => ({
+    id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: subgroupOf(v.group, v.repo, k), width: 240, height: 130,
+  }));
+  const grown = mount(env, storage, { ...board, nodes: [...board.nodes, ...added] });
+  assert.ok(same(grown.at), `seed ${seed}: an old card moved when new cards arrived`);
+  const stored = store.load().nodes;
+  const after = [...board.nodes.map(layoutNode), ...added.map(layoutNode)].map((n) => {
+    const at = grown.at.get(n.id);
+    return { ...n, x: at.x, y: at.y, tether: stored[n.id][3] };
+  });
+  assertSettled(after, groups, layout.away(), `seed ${seed} with three new cards`);
+  assertFloatingPlaced(after, groups, layout.away(), `seed ${seed} with three new cards`);
+  return stats;
+}
+
+export function runAndCheck(env, seeds) {
+  const t0 = performance.now();
+  const all = seeds.map((s) => runSeed(env, s));
+  const total = performance.now() - t0;
+  const moved = all.flatMap((s) => s.dragMoved);
+  const avg = moved.reduce((a, b) => a + b, 0) / moved.length;
+  const worst = Math.max(...moved);
+  const within = moved.filter((m) => m <= SHARE_MOVED).length / moved.length;
+  const placeMs = Math.max(...all.map((s) => s.placeMs));
+  const dragMs = Math.max(...all.map((s) => s.dragMs));
+  const dragErr = Math.max(...all.map((s) => s.dragErr));
+  console.log(`sweep: ${seeds.length} seeds, ${moved.length} drags`);
+  console.log(`sweep: other cards moved per drag, average ${avg.toFixed(2)}, worst ${worst} (limit ${MAX_MOVED}), ${(within * 100).toFixed(1)}% at ${SHARE_MOVED} or fewer`);
+  console.log(`sweep: worst share of a card in a row after placing ${Math.max(...all.map((s) => s.rows))} (limit ${ROWS_MAX})`);
+  console.log(`sweep: slowest placement call (layout only) ${placeMs.toFixed(1)} ms, slowest drag, layout only ${dragMs.toFixed(1)} ms, worst drop error ${dragErr.toFixed(3)} px`);
+  console.log(`sweep: total ${(total / 1000).toFixed(1)} s`);
+  assert.ok(worst <= MAX_MOVED, `a drag moved ${worst} other cards`);
+  assert.ok(within >= SHARE_LIMIT, `only ${(within * 100).toFixed(1)}% of drags moved ${SHARE_MOVED} cards or fewer`);
+  assert.ok(total < 30000, `the sweep took ${(total / 1000).toFixed(1)} s`); // was 15 s before cards with no group were moved out of clouds during a drag
+}

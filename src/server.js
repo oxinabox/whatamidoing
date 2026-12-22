@@ -13,6 +13,9 @@ const types = {
   '.ico': 'image/x-icon',
 };
 
+// The page's one vendored library: d3, served from node_modules.
+const d3Path = new URL('../node_modules/d3/dist/d3.min.js', import.meta.url);
+
 // Private work data, so only this machine may ask: the Host and Origin checks
 // stop other sites, and the realpath check stops files outside webDir.
 export async function startServer({ port, store, webDir }) {
@@ -49,6 +52,10 @@ export async function startServer({ port, store, webDir }) {
         return send(res, 500, 'application/json; charset=utf-8', JSON.stringify({ error: 'The board could not be built.' }));
       }
       return json(res, store.getBoard());
+    }
+    if (pathname === '/vendor/d3.min.js') {
+      if (req.method !== 'GET') return send(res, 405, 'text/plain; charset=utf-8', 'Method not allowed');
+      return send(res, 200, types['.js'], await readFile(d3Path));
     }
     if (req.method !== 'GET') return send(res, 405, 'text/plain; charset=utf-8', 'Method not allowed');
     return file(res, pathname);

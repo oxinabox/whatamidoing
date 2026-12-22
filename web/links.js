@@ -187,7 +187,7 @@ export function createLinks(svg, { onFollow, front: above }) {
     const pill = el(doc, 'rect', { class: 'pill', y: -13, height: 26 });
     const label = el(doc, 'g', { class: 'label' }, [pill, text]);
     const mark = el(doc, 'g', { class: 'mark' }, [tick, label]);
-    const g = el(doc, 'g', { class: 'link', tabindex: '0', role: 'button' }, [halo, ring, line, hit, mark]);
+    const g = el(doc, 'g', { class: 'link', tabindex: '-1', role: 'button' }, [halo, ring, line, hit, mark]);
     const entry = { link, g, line, hit, halo, ring, mark, label, clone: null, sig: '', pointed: false, focused: false };
     g.addEventListener('click', () => onFollow(entry.link));
     g.addEventListener('keydown', (event) => {

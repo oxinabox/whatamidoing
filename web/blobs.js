@@ -7,8 +7,8 @@
 
 const NS = 'http://www.w3.org/2000/svg';
 // Room between a group's outline and its cards, and the same for a subgroup.
-const GROUP_PAD = 44;
-const SUB_PAD = 8;
+export const GROUP_PAD = 44;
+export const SUB_PAD = 8;
 const SCALLOP = 110; // world length of one scallop along an edge
 const BULGE = 0.25; // a scallop bulges out by this share of its own chord
 // The deepest a scallop sticks out. A subgroup's padding is 36 less than its group's (44 against 8), and the
