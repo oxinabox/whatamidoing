@@ -690,6 +690,8 @@ function heldBy(nodes, away, id) {
 // Where every card goes when the cloud `id` is dragged by `delta` from the places `starts`, and which subgroups are
 // away then. It depends on nothing else: no time, no earlier frames. Holding a subgroup that is near its group, first
 // only that group's insides make room (its other subgroups and loose cards), then the board does.
+// Overlaps that were there before the drag stay, unless one of the two is held or moved.
+// A held subgroup is away or joined right at TETHER, with no hysteresis: the same drag always ends the same.
 export function placeAround(nodes, groups, away, starts, id, delta) {
   const { group, sub } = blobIdOf(id);
   const at = new Map(nodes.map((n) => [n, starts.get(n)]));
@@ -1164,7 +1166,8 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
       const x = side === 'left' ? inset : side === 'right' ? size.width - inset - h.w : h.at - h.w / 2;
       const y = side === 'top' ? inset : side === 'bottom' ? size.height - inset - height : h.at - height / 2;
       // A hint covering a card is better than one covering a hint, so the cards are cleared first, then only the hints.
-      const p = findSpot(side, h.w, x, y, [...blocked, ...fixed, ...placed]) ?? findSpot(side, h.w, x, y, [...fixed, ...placed]) ?? { x, y };
+      const p = findSpot(side, h.w, x, y, [...blocked, ...fixed, ...placed]) ?? findSpot(side, h.w, x, y, [...fixed, ...placed]);
+      if (!p) continue; // no free place: the hint is left out
       placed.push({ x: p.x - gap, y: p.y - gap, width: h.w + 2 * gap, height: height + 2 * gap });
       spots.set(h.id, p);
     }

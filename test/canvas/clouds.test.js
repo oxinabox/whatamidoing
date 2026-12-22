@@ -211,8 +211,8 @@ test('a subgroup dropped right on a sibling: both stay whole, and no cards overl
   }
 });
 
-test('the same drag gives exactly the same places, however many pointer moves and however fast the frames', () => {
-  const run = (moves, stepEvery, dt) => {
+test('the same drag gives exactly the same places, however many pointer moves, however fast the frames and however little time they give', () => {
+  const run = (moves, stepEvery, dt, budget = 4) => {
     const nodes = [
       inSub('a1', 'A', 'r1', 0, 0), inSub('a2', 'A', 'r1', 260, 0), inSub('a3', 'A', 'r2', 620, 0), card('a4', 'A', 0, 320),
       card('b1', 'B', 1150, 0), card('b2', 'B', 1150, 300), card('c1', 'C', 300, 900),
@@ -222,15 +222,15 @@ test('the same drag gives exactly the same places, however many pointer moves an
     layout.holdBlob('A/r1');
     for (let s = 1; s <= moves; s++) {
       layout.moveBlob((420 * s) / moves, (60 * s) / moves);
-      if (s % stepEvery === 0) layout.step(4, dt);
+      if (s % stepEvery === 0) layout.step(budget, dt);
     }
     layout.releaseBlob();
     settle(layout);
     return where(nodes);
   };
   const want = run(1, 1, 16);
-  for (const [moves, stepEvery, dt] of [[5, 1, 4], [5, 5, 50], [60, 1, 16], [60, 7, 50]]) {
-    assert.deepEqual(run(moves, stepEvery, dt), want, `${moves} moves, a frame every ${stepEvery}, ${dt} ms`);
+  for (const [moves, stepEvery, dt, budget] of [[5, 1, 4], [5, 5, 50], [60, 1, 16], [60, 7, 50], [60, 1, 16, 0.01], [5, 1, 16, 50]]) {
+    assert.deepEqual(run(moves, stepEvery, dt, budget), want, `${moves} moves, a frame every ${stepEvery}, ${dt} ms, budget ${budget}`);
   }
 });
 

@@ -75,9 +75,9 @@ function outlinesClash(a, b, nested) {
 }
 
 // The pairs of blobs whose real outlines cross. A group and its own subgroup may nest; nothing else may touch. A cloud
-// of one card may cross any other: it goes with its card, so it is not checked.
-export function crossingPairs(nodes, groups, away = new Set()) {
-  const list = realOutlines(nodes, groups, away).filter((b) => b.cards > 1);
+// of one card may cross any other: it goes with its card, so it is not checked, unless `min` is 1.
+export function crossingPairs(nodes, groups, away = new Set(), min = 2) {
+  const list = realOutlines(nodes, groups, away).filter((b) => b.cards >= min);
   const out = [];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i], b = list[j];

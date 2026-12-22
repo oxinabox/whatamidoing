@@ -454,6 +454,14 @@ test('edge hints aimed at the same stretch never land on each other', () => {
   assert.equal(hits(b, card), false, 'the second hint is clear of the card');
 });
 
+test('a hint with no free place is left out, not put over what may not be covered', () => {
+  const size = { width: 480, height: 800 };
+  const pill = { x: 0, y: 0, width: 480, height: 40 }; // takes the whole top edge
+  const targets = [{ id: 'up', x: 240, y: -500, w: 120 }, { id: 'down', x: 240, y: 2000, w: 120 }];
+  const spots = hintSpots(targets, size, { inset: 0, height: 24, keep: [pill] });
+  assert.deepEqual([...spots.keys()], ['down']);
+});
+
 // A hint pushed along the right edge by a card below it stays out of the top-right corner the controls take.
 test('an edge hint slid along the right edge stays clear of the corner controls', () => {
   const size = { width: 1440, height: 900 };

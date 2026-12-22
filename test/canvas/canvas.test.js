@@ -639,6 +639,23 @@ test('an edge hint stays clear of the reserved rectangle in the top left, read w
   assert.ok(y >= pill.y + pill.height || y + HINT_HEIGHT <= pill.y, `hint at y ${y} clears the rectangle`);
 });
 
+test('a hint with no free place is not shown, and comes back when there is room', () => {
+  const storage = storageOf({
+    view: { x: 0, y: 0, k: 1 },
+    nodes: { a: [-300, -102, true, 2], b: [0, 0, false, 0] },
+  });
+  let pill = { x: 0, y: 0, width: 5000, height: 5000 };
+  const { canvas, root } = makeCanvas(storage, { reserved: () => pill });
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  const hint = () => root.children.find((c) => c.dataset?.key === 'card:a');
+  assert.equal(hint(), undefined);
+  pill = null;
+  canvas.redraw();
+  env.runFrames();
+  assert.ok(hint(), 'with room again, the hint is back');
+});
+
 test('redraw re-reads the reserved rectangle, so a pill that changed size moves the hints without a pan', () => {
   const storage = storageOf({
     view: { x: 0, y: 0, k: 1 },

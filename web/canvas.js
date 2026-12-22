@@ -193,8 +193,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       s,
       { avoid: CONTROLS, inset: HINT.inset, height: HINT.height, blocked: [...items.values()].map(({ node }) => screenOf(rectOf(node))), keep: [reserved()].filter(Boolean) },
     );
-    runs = new Map(targets.map((t) => [t.id, t.run]));
-    for (const t of targets) {
+    const shown = targets.filter((t) => spots.has(t.id)); // one with no free place has no hint
+    runs = new Map(shown.map((t) => [t.id, t.run]));
+    for (const t of shown) {
       let hint = hints.get(t.id);
       if (!hint) {
         hint = document.createElement('button');

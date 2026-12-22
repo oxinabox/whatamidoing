@@ -1,7 +1,8 @@
 // The cloud sweep: 20 made-up boards. Every outline drawn on a board (a group's body, a subgroup's cloud) is dragged 400 px
 // by its cloud, one after another, with the pointer running ahead of the layout. The drag's targets come from what is
 // drawn, and every check reads what is drawn too. After each move the held cloud is at the pointer. After each drop it
-// is where the drag started plus how far it went, nothing touches, and what is drawn is checked again.
+// is where the drag started plus how far it went, and what is drawn is checked again. Nothing touches that did not before
+// the drag, one-card clouds included, and what moved touches nothing.
 /* global console, performance */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,7 +31,7 @@ const rectList = (rects) => rects.map((r) => [r.x, r.y, r.width, r.height]);
 const pictureOf = (blobs) => blobs.map((b) => ({ id: b.id, parent: b.parent, rects: rectList(b.rects), arms: rectList(b.tethers) }));
 
 test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and what is drawn checked after each drop', () => {
-  let drops = 0, failed = 0, touching = 0, missed = 0, pieces = 0, longestMount = 0;
+  let drops = 0, failed = 0, touching = 0, stale = 0, missed = 0, pieces = 0, longestMount = 0;
   const calls = [], failures = [], shifts = [];
   const timed = (call) => {
     const t0 = performance.now();
@@ -47,6 +48,16 @@ test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
     settle(layout);
     assertDrawn(nodes, groups, layout.away(), `seed ${seed} placed`);
 
+    // Every pair that touches now, two drawn outlines or two cards, and the cards of both.
+    const touchingPairs = () => {
+      const away = new Set(layout.away());
+      const blobs = new Map(blobsFor(nodes, groups, away).map((b) => [b.id, cardsOf(nodes, b)]));
+      return new Map([
+        ...crossingPairs(nodes, groups, away, 1).map((p) => [p.split('|').sort().join('|'), p.split('|').flatMap((id) => blobs.get(id))]),
+        ...overlappingPairs(nodes).map((p) => [p, nodes.filter((n) => p.split('+').includes(n.id))]),
+      ]);
+    };
+
     const targets = blobsFor(nodes, groups, new Set(layout.away())).filter((b) => b.rects.length).map((b) => b.id);
     targets.forEach((id, k) => {
       const shown = blobsFor(nodes, groups, new Set(layout.away())).find((b) => b.id === id);
@@ -57,6 +68,7 @@ test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
       pieces = Math.max(pieces, others.length + 1);
       const [dx, dy] = DIRS[k % DIRS.length];
       const want = members.map((n) => ({ n, x: start.get(n).x + dx * DRAG_CLOUD, y: start.get(n).y + dy * DRAG_CLOUD }));
+      const touched = touchingPairs();
       timed(() => layout.holdBlob(id));
       for (let s = 1; s <= DRAG_CLOUD / STEP; s++) {
         layout.moveBlob(dx * STEP * s, dy * STEP * s);
@@ -77,7 +89,15 @@ test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
       }
       const away = layout.away();
       const label = `seed ${seed} after dragging ${id}`;
-      if (crossingPairs(nodes, groups, new Set(away)).length || overlappingPairs(nodes).length) touching += 1;
+      // A pair may still touch only if it touched before the drag and neither of the two has moved.
+      const moved = (n) => Math.hypot(n.x - start.get(n).x, n.y - start.get(n).y) > 1e-6;
+      const now = [...touchingPairs()];
+      const faults = now.filter(([pair, cards]) => !touched.has(pair) || cards.some(moved)).map(([pair]) => pair);
+      stale += now.length - faults.length;
+      if (faults.length) {
+        touching += 1;
+        failures.push(`${label}: ${faults.join(', ')} touch`);
+      }
       try {
         assertSettled(nodes, groups, away, label);
         assertDrawn(nodes, groups, away, label);
@@ -104,6 +124,7 @@ test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
   const p95 = calls[Math.floor(calls.length * 0.95)], longest = Math.max(calls.at(-1), longestMount);
   const mean = shifts.reduce((a, b) => a + b, 0) / shifts.length, worst = Math.max(...shifts);
   console.log(`cloud sweep: ${drops} drops, ${touching} touching, ${missed} not where dropped, ${failed} failing a check of what is drawn`);
+  console.log(`cloud sweep: ${stale} old touching pairs left as they were (counted after each drop)`);
   console.log(`cloud sweep: up to ${pieces} pieces; ${shifts.length} other pieces moved, average ${mean.toFixed(0)} px, worst ${worst.toFixed(0)} px, ${(shifts.length / drops).toFixed(1)} a drop`);
   console.log(`cloud sweep: ${calls.length} layout calls, 95% under ${p95.toFixed(1)} ms, slowest ${longest.toFixed(1)} ms`);
   assert.ok(drops >= 100, `only ${drops} cloud drops ran`);
