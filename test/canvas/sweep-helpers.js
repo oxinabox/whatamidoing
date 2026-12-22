@@ -2,8 +2,9 @@
 // is drawn (read back from the canvas's own blob list), and a store in memory.
 /* global performance */
 import assert from 'node:assert/strict';
-import { blobsFor, crossingPairs, realOutlines } from '../../web/layout.js';
+import { blobsFor } from '../../web/layout.js';
 import { createCanvas } from '../../web/canvas.js';
+import { crossingPairs, realOutlines } from './outlines.js';
 import { cloudlessGroups, floatingInClouds, overlappingPairs } from './sweep-board.js';
 
 export const LAYOUT_MS = 4; // the canvas gives the layout this much of each frame
@@ -31,6 +32,26 @@ export function assertSettled(nodes, groups, awayIds, label) {
   assert.deepEqual(nodes.filter((n) => n.group == null && n.tether !== 0).map((n) => n.id), [], `${label}: a card with no group is tethered`);
 }
 
+// The cards a drawn outline holds: the ones whose centres are on its rects.
+export const cardsOf = (nodes, blob) => nodes.filter((n) => blob.rects.some((r) => Math.abs(r.x + r.width / 2 - n.x) < 0.5
+  && Math.abs(r.y + r.height / 2 - n.y) < 0.5));
+
+// Every pair that touches, two drawn outlines (one-card ones too) or two cards, each with the cards of both.
+export function touchingPairs(nodes, groups, awayIds) {
+  const away = new Set(awayIds);
+  const blobs = new Map(blobsFor(nodes, groups, away).map((b) => [b.id, cardsOf(nodes, b)]));
+  return new Map([
+    ...crossingPairs(nodes, groups, away, 1).map((p) => [p.split('|').sort().join('|'), p.split('|').flatMap((id) => blobs.get(id))]),
+    ...overlappingPairs(nodes).map((p) => [p, nodes.filter((n) => p.split('+').includes(n.id))]),
+  ]);
+}
+// Of the pairs touching now, the ones a drag may not leave: they did not touch before it, or a card of theirs has moved
+// from where `start` had it.
+export function faultsOf(before, now, start) {
+  const moved = (n) => Math.hypot(n.x - start.get(n).x, n.y - start.get(n).y) > 1e-6;
+  return [...now].filter(([pair, cards]) => !before.has(pair) || cards.some(moved)).map(([pair]) => pair);
+}
+
 // Cards with no group are outside every cloud.
 export function assertFloatingPlaced(nodes, groups, awayIds, label) {
   const away = new Set(awayIds);
@@ -42,6 +63,11 @@ export function assertFloatingPlaced(nodes, groups, awayIds, label) {
 // and in no other subgroup's outline of its group. An away subgroup (one whose cards lie outside its group's outline)
 // has its arm to its group's outline.
 export function assertDrawn(nodes, groups, awayIds, label) {
+  assert.deepEqual([...drawnFaults(nodes, groups, awayIds).keys()], [], `${label}: drawn wrongly`);
+}
+// What is drawn wrongly, each fault with the cards it is about, so faultsOf() can compare before and after a drag.
+export function drawnFaults(nodes, groups, awayIds) {
+  const faults = new Map();
   const away = new Set(awayIds);
   const blobs = blobsFor(nodes, groups, away);
   const outlines = realOutlines(nodes, groups, away);
@@ -63,9 +89,9 @@ export function assertDrawn(nodes, groups, awayIds, label) {
     const ids = blobs.map((b) => b.id).filter((id) => inside({ x: n.x, y: n.y }, id));
     const own = `${n.group}/${n.subgroup}`;
     const foreign = blobs.filter((b) => ids.includes(b.id) && (b.group !== n.group || (b.parent !== null && b.id !== own)));
-    assert.deepEqual(foreign.map((b) => b.id), [], `${label}: ${n.id} is drawn inside ${foreign.map((b) => b.id).join(', ')}`);
+    for (const b of foreign) faults.set(`${n.id} is drawn inside ${b.id}`, [n, ...cardsOf(nodes, b)]);
     const drawnHome = ids.includes(n.group) || (n.subgroup != null && ids.includes(own));
-    assert.ok(drawnHome || onArm(n), `${label}: ${n.id} is neither inside its cloud nor on an arm`);
+    if (!drawnHome && !onArm(n)) faults.set(`${n.id} is neither inside its cloud nor on an arm`, [n]);
   }
   for (const b of blobs) {
     if (b.parent === null || !b.rects.length) continue;
@@ -75,8 +101,9 @@ export function assertDrawn(nodes, groups, awayIds, label) {
     const box = b.rects.reduce((u, r) => ({ x0: Math.min(u.x0, r.x), y0: Math.min(u.y0, r.y), x1: Math.max(u.x1, r.x + r.width), y1: Math.max(u.y1, r.y + r.height) }),
       { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
     const arm = body?.tethers.some((r) => Math.abs(r.x + r.width / 2 - (box.x0 + box.x1) / 2) < 0.5 && Math.abs(r.y + r.height / 2 - (box.y0 + box.y1) / 2) < 0.5);
-    assert.ok(arm, `${label}: away subgroup ${b.id} has no arm to ${b.parent}`);
+    if (!arm) faults.set(`away subgroup ${b.id} has no arm to ${b.parent}`, cardsOf(nodes, b));
   }
+  return faults;
 }
 
 // A store in memory with the browser's getItem and setItem.
