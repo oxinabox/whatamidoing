@@ -1,0 +1,156 @@
+/* The canvas paints only with theme tokens (css/tokens.md). It holds no colour, shadow, radius or font. */
+.canvas-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--page-bg);
+  color: var(--page-ink);
+  font-family: var(--font-text);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.canvas-root.panning, .canvas-root.dragging { cursor: grabbing; }
+
+.canvas-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+.canvas-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.canvas-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.canvas-cards {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.canvas-slot.dragging { z-index: 2; }
+/* A board being placed is hidden, then its cards fade in. Under reduced motion they just appear. */
+.canvas-slot.placing { opacity: 0; pointer-events: none; }
+.canvas-slot.arriving { animation: canvas-arrive 320ms ease-out; }
+@keyframes canvas-arrive { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-slot.arriving { animation: none; }
+}
+
+/* Cards bob very slightly at rest. Off under reduced motion. */
+.canvas-slot > .card { animation: canvas-bob 7s ease-in-out infinite; }
+@keyframes canvas-bob { 50% { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-slot > .card { animation: none; }
+}
+
+/* A card's links, in the tab order after it. Hidden until one has focus. */
+.link-stops {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.link-stop {
+  font: inherit;
+  font-size: 12px;
+  color: var(--button-ink);
+  background: var(--button-bg);
+  border: var(--button-border);
+  border-radius: var(--radius);
+  padding: 2px 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.link-stop:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.canvas-slot :focus-visible,
+.canvas-controls button:focus-visible,
+.canvas-hint:focus-visible,
+.canvas-minimap-svg:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--focus-halo);
+}
+
+.canvas-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.canvas-bar { display: flex; gap: 6px; }
+.canvas-controls button,
+.canvas-hint {
+  font: inherit;
+  color: var(--button-ink);
+  background: var(--button-bg);
+  border: var(--button-border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  padding: 4px 10px;
+  min-width: 34px;
+  cursor: pointer;
+}
+.canvas-hint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  font-size: 12px;
+  line-height: 16px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.canvas-minimap-svg {
+  display: block;
+  width: 180px;
+  height: 120px;
+  background: var(--panel-bg);
+  border: var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  cursor: pointer;
+}
+.canvas-minimap-svg .card-dot { stroke: none; }
+.canvas-minimap-svg .card-dot[data-group="my-prs"] { fill: var(--group-my-prs-bg); }
+.canvas-minimap-svg .card-dot[data-group="could-review"] { fill: var(--group-could-review-bg); }
+.canvas-minimap-svg .card-dot[data-group="my-tasks"] { fill: var(--group-my-tasks-bg); }
+.canvas-minimap-svg .card-dot[data-group="open-todos"] { fill: var(--group-open-todos-bg); }
+.canvas-minimap-svg .card-dot[data-group="in-review"] { fill: var(--group-in-review-bg); }
+.canvas-minimap-svg .card-dot[data-group="none"] { fill: var(--ink-soft); }
+.canvas-minimap-svg .frame {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
