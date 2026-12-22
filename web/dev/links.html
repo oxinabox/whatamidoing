@@ -26,7 +26,7 @@
 <body>
 <h1>Links and blobs (made-up data)</h1>
 <p>Tab moves through the links. Enter or a click follows one; here it only shows which. Hover a card to see its links come to the front.</p>
-<p>The two lower stages are at zoom 0.4: lines, labels, ticks and titles keep their size on screen.</p>
+<p>The two lower stages are at zoom 0.3: lines, labels, ticks and titles keep their size on screen. Clouds and titles take the press, and the arms do not.</p>
 <p id="log" role="status">No link followed yet.</p>
 <div class="stage" id="stage-light" data-scheme="light"></div>
 <div class="stage dark" id="stage-dark" data-scheme="dark"></div>
@@ -65,7 +65,7 @@
     { id: 'group:my-prs', title: 'My CBH PRs', group: 'my-prs', parent: null, rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121'), rect('pr:acme/rocket#101')], tethers: [] },
     { id: 'sub:my-prs:acme-rocket', title: 'acme/rocket', group: 'my-prs', parent: 'group:my-prs', rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121')], tethers: [] },
     { id: 'group:in-review', title: 'In review', group: 'in-review', parent: null, rects: [rect('ticket:ROCK-130')], tethers: [] },
-    { id: 'group:linked', title: 'Linked', group: 'linked', parent: null, rects: [rect('branch:acme/rocket:feat/old-api')], tethers: [rect('ticket:ROCK-131')] },
+    { id: 'group:branches', title: 'Branches', group: 'could-review', parent: null, rects: [rect('branch:acme/rocket:feat/old-api')], tethers: [rect('ticket:ROCK-131')] },
     { id: 'group:my-tasks', title: 'My tasks', group: 'my-tasks', parent: null, rects: [rect('ticket:ROCK-101')], tethers: [] },
     { id: 'group:open-todos', title: 'Open todos', group: 'open-todos', parent: null, rects: [rect('ticket:ROCK-110')], tethers: [] },
   ];
@@ -122,8 +122,8 @@
 
   mount(document.getElementById('stage-light'), 1);
   mount(document.getElementById('stage-dark'), 1);
-  mount(document.getElementById('stage-light-far'), 0.4);
-  mount(document.getElementById('stage-dark-far'), 0.4);
+  mount(document.getElementById('stage-light-far'), 0.3);
+  mount(document.getElementById('stage-dark-far'), 0.3);
 </script>
 </body>
 </html>
