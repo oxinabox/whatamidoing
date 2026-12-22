@@ -44,15 +44,16 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 | `--card-ticket-ink` | colour | text on a ticket card |
 | `--card-mine-bg` | colour | background of a ticket card assigned to the viewer |
 | `--card-mine-ink` | colour | text on a ticket card assigned to the viewer |
-| `--ci-pass-bg` | colour | background of the CI badge for passing checks |
-| `--ci-pass-ink` | colour | text of the CI badge for passing checks |
+| `--ci-pass-bg` | colour | background of the CI badge for passing checks: a green badge with a tick |
+| `--ci-pass-ink` | colour | the tick on the CI badge for passing checks |
 | `--ci-fail-bg` | colour | background of the CI badge for failing checks |
 | `--ci-fail-ink` | colour | text of the CI badge for failing checks |
 | `--ci-run-bg` | colour | background of the CI badge for running checks |
 | `--ci-run-ink` | colour | text of the CI badge for running checks |
 | `--ci-none-bg` | colour | background of the CI badge for a PR with no CI |
 | `--ci-none-ink` | colour | text of the CI badge for a PR with no CI |
-| `--mark-approved` | colour | the review mark for an approval |
+| `--mark-approved-bg` | colour | background of the review mark for an approval: a green badge with a tick |
+| `--mark-approved-ink` | colour | the tick on the review mark for an approval |
 | `--mark-changes` | colour | the review mark for requested changes |
 | `--mark-commented` | colour | the review mark for a comment |
 | `--link-ticket-pr` | colour | a ticket-to-PR link line |
@@ -69,6 +70,6 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 ## Hue rules
 
 - `reviewer` and `author` are far apart in hue: blue and orange.
-- Green is for `ready` only. The CI badge for passing checks is neutral, not green.
+- Green cards are for `ready` only. Small badges may be green: the passing-CI badge and the approved-review mark each show a green badge with a tick.
 - Branches and drafts are grey.
 - Every text colour must reach a contrast ratio of 4.5:1 against the background it sits on, in both schemes.
