@@ -174,7 +174,7 @@ test('a card dropped onto another stays where it was dropped and pushes the othe
   }
   env.window.dispatchEvent(new FakeEvent('pointerup', { pointerId: 1, clientX: 400, clientY: 450, timeStamp: 40 }));
   env.runFrames();
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [400, 450, true, 0]);
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [400, 450, true, 0]);
   const b = centreOf(slotOf(cards, 'b'));
   assert.ok(Math.abs(400 - b.x) >= CARD.width || Math.abs(450 - b.y) >= CARD.height, 'the card it landed on was pushed aside');
 });
@@ -190,7 +190,7 @@ test('a pointer cancel ends the drag, and nothing keeps running', () => {
   env.window.dispatchEvent(new FakeEvent('pointercancel', { pointerId: 1, timeStamp: 20 }));
   env.runFrames();
   assert.equal(env.pending(), 0);
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0], 'the card goes back to where the drag began, not dropped');
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [0, 450, false, 0], 'the card goes back to where the drag began, not dropped');
   assert.deepEqual(topLeft(slotOf(cards, 'a')), { x: -CARD.width / 2, y: 450 - CARD.height / 2 });
 });
 
@@ -390,7 +390,7 @@ test('a card dropped far from its group is saved with a tether', () => {
   env.runFrames();
   up(1300, 450);
   env.runFrames();
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [1300, 450, true, 2], 'the far card is saved pinned, with a group tether');
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [1300, 450, true, 2], 'the far card is saved pinned, with a group tether');
 });
 
 test('a board given during a drag waits for the drop, then shows', () => {
@@ -547,7 +547,7 @@ test('a cloud drag ended by a pointer cancel puts every card back and saves the 
   env.runFrames();
   assert.equal(env.pending(), 0);
   assert.deepEqual(topLeft(slotOf(cards, 'a')), { x: -CARD.width / 2, y: 450 - CARD.height / 2 }, 'the cloud is back where it began');
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0], 'and nothing was dropped');
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [0, 450, false, 0], 'and nothing was dropped');
 });
 
 test('a board given during a cloud drag waits for the drop, then shows with the cloud where it was dropped', () => {
