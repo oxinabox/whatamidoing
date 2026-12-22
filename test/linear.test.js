@@ -63,10 +63,33 @@ test('a wrong type deep in an issue throws and says where', async () => {
     && err.message.includes(path) && err.message.includes('data.issues.nodes[0].state.type'));
 });
 
-test('an unknown status type throws', async () => {
+test('a blocker in the backlog state is read', async () => {
+  const withBacklog = JSON.parse(JSON.stringify(fixture));
+  withBacklog.data.issues.nodes[0].inverseRelations.nodes[0].issue.state = { name: 'Backlog', type: 'backlog' };
+  const path = await writeTemp('backlog.json', JSON.stringify(withBacklog));
+  const snapshot = await readLinear({ path });
+  assert.equal(snapshot.data.issues.nodes[0].inverseRelations.nodes[0].issue.state.type, 'backlog');
+});
+
+test('a status type the reader does not know is read', async () => {
+  const future = JSON.parse(JSON.stringify(fixture));
+  future.data.issues.nodes[1].state.type = 'someday';
+  const path = await writeTemp('future-status.json', JSON.stringify(future));
+  const snapshot = await readLinear({ path });
+  assert.equal(snapshot.data.issues.nodes[1].state.type, 'someday');
+});
+
+test('an empty status type throws and says which field', async () => {
   const broken = JSON.parse(JSON.stringify(fixture));
-  broken.data.issues.nodes[1].state.type = 'paused';
-  const path = await writeTemp('bad-status.json', JSON.stringify(broken));
+  broken.data.issues.nodes[1].state.type = '';
+  const path = await writeTemp('empty-status.json', JSON.stringify(broken));
+  await assert.rejects(readLinear({ path }), /data\.issues\.nodes\[1\]\.state\.type/);
+});
+
+test('a missing status type throws and says which field', async () => {
+  const broken = JSON.parse(JSON.stringify(fixture));
+  delete broken.data.issues.nodes[1].state.type;
+  const path = await writeTemp('missing-status.json', JSON.stringify(broken));
   await assert.rejects(readLinear({ path }), /data\.issues\.nodes\[1\]\.state\.type/);
 });
 
