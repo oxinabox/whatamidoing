@@ -142,6 +142,25 @@ test('ticket and branch names and descriptions', () => {
     'Branch rocket feat/done-thing. Already merged. CI passing.');
 });
 
+test('a ticket with no assignee field is unknown, not unassigned; null still means nobody', () => {
+  const outside = {
+    id: 'ticket:ROCK-900', kind: 'ticket', title: 'Outside the cycle', url: 'https://linear.app/acme/issue/ROCK-900',
+    group: null, extra: true, avatarUrl: null, identifier: 'ROCK-900', status: 'Backlog', statusType: 'backlog',
+    mine: false, priority: null, labels: [], description: null,
+  };
+  const card = renderCard(outside);
+  assert.equal(withClass(card, 'login').length, 0, 'no name line');
+  assert.equal(withClass(card, 'avatar').length, 0, 'no avatar ring in its place');
+  assert.equal(withClass(card, 'card-meta').length, 0, 'no empty row either');
+  assert.doesNotMatch(card.textContent + describedText(card), /assignee|unassigned/i);
+  assert.equal(withClass(render('ticket:ROCK-110'), 'login')[0].textContent, 'Unassigned');
+});
+
+test('the dev cards use no group the board no longer builds', async () => {
+  const devCases = await readFile(new URL('../web/dev/cards-cases.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(devCases, /group: 'linked'/);
+});
+
 test('every reviewer is shown, with no count, however many there are', () => {
   const reviews = Array.from({ length: 7 }, (_, i) => ({ login: `dev${i}`, avatarUrl: null, verdict: 'commented', isBot: false }));
   const card = renderCard({ ...byId('pr:acme/rocket#101'), reviews });
