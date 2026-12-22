@@ -76,6 +76,10 @@ test('every timestamp starts like an ISO date and parses', () => {
   }
 });
 
+test('every GitHub PR has a boolean isCrossRepository', () => {
+  for (const p of prs) assert.equal(typeof p.isCrossRepository, 'boolean', `PR ${p.number}`);
+});
+
 test('every GitHub PR and branch CI value is allowed', () => {
   for (const p of prs) assert.ok(CI_VALUES.includes(p.ci), `PR ${p.number} has ci ${p.ci}`);
   for (const b of branches) assert.ok(CI_VALUES.includes(b.ci), `branch ${b.name} has ci ${b.ci}`);
@@ -262,12 +266,13 @@ test('a stack known only from merge targets: #120 with no GitHub stack merges in
   assert.deepEqual(linkTargets('pr:acme/rocket#120', 'stack'), ['pr:acme/rocket#121']);
 });
 
-test("a stack from GitHub's entries: #151 sits above #150 in stack 12 and merges into it", () => {
+test("a stack known only from GitHub's entries: #151 sits above #150 in stack 12, and its base is not #150's head", () => {
   const p = pr(151);
   const below = pr(150);
   assert.deepEqual(p.stack.entries.map((e) => [e.position, e.pullRequest.number]), [[1, 150], [2, 151]]);
   assert.equal(below.headRefName, 'flag-part-1');
-  assert.equal(p.baseRefName, below.headRefName);
+  assert.equal(p.baseRefName, 'main');
+  assert.notEqual(p.baseRefName, below.headRefName);
   assert.deepEqual(linkTargets('pr:acme/rocket#151', 'stack'), ['pr:acme/rocket#150']);
 });
 
@@ -322,6 +327,18 @@ test('a base branch with no shown PR is left out: #302 merges into feat/stale, w
   assert.equal(branch('acme/rocket', 'feat/stale').name, 'feat/stale');
   assert.equal(hasNode(board, 'pr:acme/rocket#302'), false);
   assert.equal(hasNode(board, 'branch:acme/rocket:feat/stale'), false);
+});
+
+test('a fork PR from main into main is cross-repository, has no pushes, and is never a merge target: #160', () => {
+  const p = pr(160);
+  assert.equal(p.isCrossRepository, true);
+  assert.equal(p.author.login, 'sam');
+  assert.equal(p.headRefName, 'main');
+  assert.equal(p.baseRefName, 'main');
+  assert.deepEqual(p.pushes, []);
+  assert.equal(hasNode(board, 'pr:acme/rocket#160'), false);
+  assert.equal(hasNode(board, 'branch:acme/rocket:main'), false);
+  assert.equal(board.links.filter((l) => l.source === 'pr:acme/rocket#160' || l.target === 'pr:acme/rocket#160').length, 0);
 });
 
 test('a ticket with two PRs: ROCK-102 links to #102 and #103', () => {

@@ -36,6 +36,7 @@ Names are GitHub's GraphQL names.
 | `url` | string | no | |
 | `bodyText` | string | no | Body, cut to 240 characters. |
 | `isDraft` | bool | no | |
+| `isCrossRepository` | bool | no | True when the PR comes from a fork. A fork PR's `pushes` is always `[]`, and its `headRefName` is never a merge target for stacks. |
 | `createdAt` | string | no | |
 | `updatedAt` | string | no | |
 | `additions` | int | no | |
@@ -243,7 +244,7 @@ A PR is linked to a ticket through the ticket's attachments. A blocker comes fro
 ### Stacks
 
 Stack links join a PR to the PR or branch that it merges into. They come from two sources, combined without duplicates:
-- a PR whose `baseRefName` is the `headRefName` of another open PR, or the name of a candidate branch.
+- a PR whose `baseRefName` is the `headRefName` of another open PR that is not from a fork (`isCrossRepository` false), or the name of a candidate branch.
 - GitHub's own stack (see below).
 
 A stack is a connected set of PRs and branches joined by these links. Any shown PR pulls in its whole stack.
@@ -255,6 +256,8 @@ GitHub's own stack is `PullRequest.stack`, a `PullRequestStack` with `number`, `
 For each stack, position 1 is the entry nearest the base, and each higher position merges into the entry directly below it.
 
 The stack links for `#150`/`#151` and `#140`/`#141` are both in the fixture. `#140`/`#141` is in both sources, and the link appears once.
+
+The mismatch in stack 12 is deliberate. `#151` sits above `#150` in GitHub's stack, but its `baseRefName` is `main`, not `#150`'s head `flag-part-1`. So `#150`/`#151` is a stack known only from GitHub's entries. If `#151`'s base matched `#150`'s head, it would become a second "known from both" case and the GitHub-only case would be lost.
 
 ### Ordering
 
@@ -293,7 +296,7 @@ The test in `test/fixtures.test.js` finds each case by its input record (PR numb
 | Author replying on own PR | `pr:acme/rocket#108` (the author's own COMMENTED review is left out) |
 | Push after changes, back to reviewer | `pr:acme/rocket#110` |
 | Stack from merge targets only | `pr:acme/rocket#120` into `#121` |
-| Stack from GitHub only | `pr:acme/rocket#151` into `#150`. Both PRs have base `main`. |
+| Stack from GitHub only | `pr:acme/rocket#151` into `#150` by GitHub's entries. `#151`'s base is `main`, not `#150`'s head, on purpose (see Stacks). |
 | Stack from both | `pr:acme/rocket#140` into `#141`, from the merge target and GitHub's stack. Linked once. |
 | Somebody else's PR pulled in by a stack | `pr:acme/rocket#121` (`alex`) |
 | Base branch without a PR | `branch:acme/rocket:feat/old-api` |
@@ -306,6 +309,7 @@ The test in `test/fixtures.test.js` finds each case by its input record (PR numb
 | Stale Linear snapshot | `board-stale-linear.json`: the same nodes as `board.json`, `sources.linear` keeps its `fetchedAt` and has an error |
 | Timestamps with and without milliseconds | Linear's `fetchedAt` has milliseconds, GitHub's does not |
 | In Review ticket without a PR | `ticket:ROCK-121` |
+| Fork PR from `main` into `main` | `pr:acme/rocket#160` (`sam`, `isCrossRepository` true, no pushes). Not on the board, and its head `main` is not a merge target. |
 | Unfinished blocker | `ticket:ROCK-130` blocks `ticket:ROCK-101` |
 | Finished blocker | `ticket:ROCK-131` blocks `ticket:ROCK-110` |
 | Blocker of a finished ticket, not shown | `ticket:ROCK-132` blocks `ticket:ROCK-133` |
