@@ -75,6 +75,13 @@ function bump(p, q, nrm) {
   return arcPiece(c, R, p, q, 2 * x);
 }
 
+// Adds the scallop from p to q, unless it is under a pixel: a stub that short is invisible, and its rounding can
+// give NaN. Every scallop, on a cloud or an arm, is drawn here.
+function pushScallop(pieces, p, q, nrm) {
+  if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1) return;
+  pieces.push(bump(p, q, nrm));
+}
+
 // The outward unit normal of each hull edge, which leaves from that hull point.
 function outwardNormals(pts) {
   const n = pts.length;
@@ -118,7 +125,7 @@ function outline(pts, r, idOf, prev) {
     const key = idOf.get(pts[i]);
     const count = scallopCount(Math.hypot(to[0] - from[0], to[1] - from[1]) / SCALLOP, prev?.get(key));
     counts.set(key, count);
-    for (let j = 0; j < count; j++) pieces.push(bump(lerp(from, to, j / count), lerp(from, to, (j + 1) / count), normals[i]));
+    for (let j = 0; j < count; j++) pushScallop(pieces, lerp(from, to, j / count), lerp(from, to, (j + 1) / count), normals[i]);
     pieces.push(arcPiece(pts[next], r, to, add(pts[next], normals[next], r), cornerTurn(normals[i], normals[next])));
   }
   return { start, pieces, counts };
@@ -278,9 +285,9 @@ function capsulePath(a, b) {
   const at = (d, side) => [a[0] + u[0] * d + n[0] * side * ARM_PAD, a[1] + u[1] * d + n[1] * side * ARM_PAD];
   const cut = (j) => Math.min(j * SCALLOP, len);
   const pieces = [];
-  for (let j = 0; j < count; j++) pieces.push(bump(at(cut(j), 1), at(cut(j + 1), 1), n));
+  for (let j = 0; j < count; j++) pushScallop(pieces, at(cut(j), 1), at(cut(j + 1), 1), n);
   pieces.push(arcPiece(b, ARM_PAD, at(len, 1), at(len, -1), Math.PI));
-  for (let j = count - 1; j >= 0; j--) pieces.push(bump(at(cut(j + 1), -1), at(cut(j), -1), [-n[0], -n[1]]));
+  for (let j = count - 1; j >= 0; j--) pushScallop(pieces, at(cut(j + 1), -1), at(cut(j), -1), [-n[0], -n[1]]);
   pieces.push(arcPiece(a, ARM_PAD, at(0, -1), at(0, 1), Math.PI));
   return toPath(at(0, 1), pieces);
 }

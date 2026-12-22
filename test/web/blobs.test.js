@@ -313,13 +313,107 @@ test('the arm and its far cloud turn the same way, so the fill is their union', 
   assert.equal(Math.sign(area(capsule)), Math.sign(area(cloud)));
 });
 
-test('a longer arm adds scallops only at its far end, so its start is drawn the same', () => {
+// The numbers of a path's d, in order. Comparing these compares coordinates, not characters.
+const numbers = (d) => (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+
+test('a longer arm adds scallops only at its far end, so its start has the same coordinates', () => {
   // Both far cards lie on the ray from (0, 0), so the arm keeps its direction and only its length grows.
   const short = armPath([0, 0], rect(900, 400, 200, 100)); // centre (1000, 450)
   const long = armPath([0, 0], rect(1000, 445, 200, 100)); // centre (1100, 495): the same ray, 10% longer
+  assert.notEqual(short, long, 'a longer arm draws a different path');
+  const a = numbers(short);
+  const b = numbers(long);
+  const n = Math.min(a.length, b.length);
   let same = 0;
-  while (short[same] === long[same]) same += 1;
-  assert.ok(same > 300, `the drawn outlines agree for ${same} characters`);
+  while (same < n && Math.abs(a[same] - b[same]) < 0.2) same += 1;
+  // The start and the first nine scallops, which are whole and so identical, are 2 + 9 * 6 coordinates.
+  assert.ok(same >= 56, `only ${same} coordinates agree`);
+});
+
+// Seeded, so every run draws the same arms.
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("Codex's case: a last scallop of almost no length is skipped, so the arm has no NaN", () => {
+  // The length is 220.00000000000003, so a third scallop would start and end on one point after rounding.
+  const d = armPath([0, 0], rect(-282.38826596210924, -173.02243876356425, 200, 100));
+  assert.doesNotMatch(d, /NaN|Infinity/);
+});
+
+test('10,000 seeded arms, half with lengths of exact multiples of the scallop, have no NaN', () => {
+  const rand = seeded(7);
+  for (let i = 0; i < 10000; i++) {
+    const start = [rand() * 1000 - 500, rand() * 1000 - 500];
+    const theta = rand() * 2 * Math.PI;
+    let len = rand() * 5000;
+    if (i % 2 === 0) len = (1 + Math.floor(rand() * 40)) * 110;
+    else if (i % 5 === 1) len = rand() * 1e-3;
+    const centre = [start[0] + Math.cos(theta) * len, start[1] + Math.sin(theta) * len];
+    const d = armPath(start, rect(centre[0] - 100, centre[1] - 50, 200, 100));
+    if (/NaN|Infinity/.test(d)) assert.fail(`arm ${i} gives NaN: ${d.slice(0, 120)}`);
+  }
+});
+
+test('a cloud body and its title carry exactly their blob id, and an arm carries none', () => {
+  const doc = fakeDocument();
+  const svg = doc.createElementNS('svg', 'svg');
+  const titles = doc.createElementNS('svg', 'svg');
+  const draw = createBlobs(svg, { titles });
+  const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
+  draw.update([
+    { id: 'group:my-prs', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers: [rect(900, 400, 200, 100)] },
+    { id: 'sub:my-prs:acme', title: 'Sub', group: 'my-prs', parent: 'group:my-prs', rects: [cards[0]], tethers: [rect(-600, 0, 200, 100)] },
+  ], 1);
+  const all = (n) => [n, ...n.children.flatMap(all)];
+  const ids = (nodes) => nodes.map((n) => n.getAttribute('data-blob'));
+  assert.deepEqual(ids(all(svg).filter((n) => n.classes.has('blob-body'))), ['group:my-prs', 'sub:my-prs:acme']);
+  assert.deepEqual(ids(all(titles).filter((n) => n.classes.has('blob-title'))), ['group:my-prs', 'sub:my-prs:acme']);
+  const arms = all(svg).filter((n) => n.classes.has('arm-rim') || (n.classes.has('paint') && !n.classes.has('blob-body')));
+  assert.equal(arms.length, 4, 'two arms, each a rim and a paint');
+  assert.deepEqual(ids(arms), [null, null, null, null]);
+});
+
+test('removing one tether keeps its blob: body and title stay, and both paths of that arm go', () => {
+  const doc = fakeDocument();
+  const svg = doc.createElementNS('svg', 'svg');
+  const titles = doc.createElementNS('svg', 'svg');
+  const draw = createBlobs(svg, { titles });
+  const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
+  const far1 = rect(900, 400, 200, 100);
+  const far2 = rect(-600, 300, 200, 100);
+  const blob = (tethers) => ({ id: 'group:my-prs', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers });
+  const all = (n) => [n, ...n.children.flatMap(all)];
+  draw.update([blob([far1, far2])], 1);
+  assert.equal(all(svg).filter((n) => n.classes.has('arm-rim')).length, 2);
+  draw.update([blob([far1])], 1);
+  const rims = all(svg).filter((n) => n.classes.has('arm-rim'));
+  const paints = all(svg).filter((n) => n.classes.has('paint') && !n.classes.has('blob-body'));
+  assert.equal(rims.length, 1, 'one arm rim is left');
+  assert.equal(paints.length, 1, 'one arm paint is left');
+  assert.equal(rims[0].getAttribute('d'), armPath(nearestOnHull(hull(cards.map(centreOf)), centreOf(far1)), far1));
+  assert.equal(all(svg).filter((n) => n.classes.has('blob-body')).length, 1);
+  assert.equal(all(titles).filter((n) => n.classes.has('blob-title')).length, 1);
+});
+
+test('a drawn arm starts at the nearest point of the cards hull to its far card', () => {
+  const doc = fakeDocument();
+  const svg = doc.createElementNS('svg', 'svg');
+  const titles = doc.createElementNS('svg', 'svg');
+  const draw = createBlobs(svg, { titles });
+  // The hull of the two card centres is the segment from (120, 55) to (420, 55). The far centre (1000, 450) is
+  // nearest its end at (420, 55), and the arm's outline starts ARM_PAD = 30 px out from that point.
+  draw.update([{ id: 'g', title: 'Mine', group: 'my-prs', parent: null, rects: [rect(0, 0, 240, 110), rect(300, 0, 240, 110)], tethers: [rect(900, 400, 200, 100)] }], 1);
+  const rim = svg.children.flatMap((g) => g.children).find((n) => n.classes.has('arm-rim'));
+  const [x, y] = numbers(rim.getAttribute('d'));
+  assert.ok(Math.abs(Math.hypot(x - 420, y - 55) - 30) < 0.2, `the outline starts at ${x}, ${y}`);
 });
 
 test('an arm does not jump as its far card goes all the way round the group and in and out, 1 px a step', () => {
@@ -367,7 +461,7 @@ function fakeDocument() {
     }
 
     getAttribute(key) {
-      return this.attrs.get(key);
+      return this.attrs.has(key) ? this.attrs.get(key) : null;
     }
 
     append(...nodes) {
