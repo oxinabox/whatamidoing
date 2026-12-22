@@ -286,12 +286,15 @@ test('following a link from one end lands on the OTHER end', () => {
   const { canvas, world, cards } = makeCanvas(storage);
   canvas.show(boardOf([node('a', 'g'), node('b', 'g')], [link('a', 'b')]));
   env.runFrames();
-  const stop = slotOf(cards, 'b').lastChild.children[0];
+  const before = worldOf(world);
+  // a is on screen; its link stop leads to b, which starts off screen.
+  const stop = slotOf(cards, 'a').lastChild.children[0];
   stop.dispatchEvent(new FakeEvent('click'));
   env.runFrames();
   const v = worldOf(world);
-  const a = centreOf(slotOf(cards, 'a'));
-  const sx = a.x * v.k + v.x, sy = a.y * v.k + v.y;
+  assert.notDeepEqual([v.x, v.y], [before.x, before.y], 'the view moved');
+  const b = centreOf(slotOf(cards, 'b'));
+  const sx = b.x * v.k + v.x, sy = b.y * v.k + v.y;
   assert.ok(v.k >= 0.9, `zoom ${v.k} keeps titles readable`);
   assert.ok(sx >= 0 && sx <= 1440 && sy >= 0 && sy <= 900, 'the other card is on screen');
 });
@@ -437,6 +440,25 @@ test('two new cards given together each find a place of their own, not the origi
   for (const id of ['a', 'b', 'c']) assert.ok(apart(n1, centreOf(slotOf(first.cards, id))), `n1 does not overlap ${id}`);
   for (const id of ['a', 'b', 'c']) assert.ok(apart(n2, centreOf(slotOf(first.cards, id))), `n2 does not overlap ${id}`);
   assert.ok(topLeft(slotOf(first.cards, 'n1')).x !== 0 || topLeft(slotOf(first.cards, 'n1')).y !== 0, 'n1 is not at the origin');
+});
+
+// The group's cards are far from the origin. A waiting card still at the origin must not count as one of its mates and
+// pull the new cards back towards it.
+test('new cards join their group where the group is, far from the origin', () => {
+  const storage = storageOf({
+    view: { x: 0, y: 0, k: 1 },
+    nodes: { a: [2000, 1500, true, 0], b: [2250, 1500, true, 0] },
+  });
+  const { canvas, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g'), node('n1', 'g'), node('n2', 'g')]));
+  env.runFrames();
+  for (const id of ['n1', 'n2']) {
+    const c = centreOf(slotOf(cards, id));
+    const near = Math.min(...['a', 'b'].map((o) => { const m = centreOf(slotOf(cards, o)); return Math.hypot(c.x - m.x, c.y - m.y); }));
+    assert.ok(near < 400, `${id} is ${Math.round(near)} px from the nearest card of its group`);
+  }
 });
 
 // A cloud's element, as blobs.js will mark it: a path or title carrying its blob id.

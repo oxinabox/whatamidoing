@@ -26,9 +26,9 @@ const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const DRAG_CLOUD = 400; // px each group or subgroup is dragged by its cloud, then dropped
 const reverts = { count: 0, drops: 0 }; // cloud drops that went back to where the drag began, out of all drops
 const LAYOUT_MS = 4; // the canvas gives the layout this much of each frame
-const CALL_MS = 8; // a whole frame may not take longer than this for the layout's work
+const CALL_MS = 8; // one layout call may not take longer than this. Timing here is the layout only: the whole frame is timed in a browser, by hand (see PR.md)
 
-// Runs the layout's work until it is at rest, one call at a time, as the frames do. Returns the longest call.
+// Runs the layout's work until it is at rest, one call at a time, as the frames do. Returns the longest call in ms.
 function settle(layout) {
   let longest = 0;
   for (let guard = 0; ; guard++) {
@@ -62,7 +62,7 @@ function memoryStorage() {
 }
 
 // The canvas, on a real store: shows the board, runs its frames, and reports each card's centre as the page draws it.
-// Returns the longest single frame in ms, so the whole frame can be held to the budget.
+// Returns the longest single frame's layout work in ms. Blobs and links are empty here, so nothing is drawn: this times the layout.
 function mount(storage, board) {
   const root = env.newRoot();
   const canvas = createCanvas({
@@ -146,7 +146,7 @@ function runSeed(seed) {
   const reload = mount(storage, board);
   const same = (at) => nodes.every((n) => Math.abs(at.get(n.id).x - n.x) < 0.01 && Math.abs(at.get(n.id).y - n.y) < 0.01);
   assert.ok(same(reload.at), `seed ${seed}: a card moved on reload`);
-  assert.ok(reload.longest <= CALL_MS, `seed ${seed}: a frame on reload took ${reload.longest.toFixed(1)} ms`);
+  assert.ok(reload.longest <= CALL_MS, `seed ${seed}: a layout frame on reload took ${reload.longest.toFixed(1)} ms`);
 
   // Given three new cards: the old cards stay exactly where they were, and the new ones fit.
   const added = [
@@ -180,7 +180,7 @@ test('20 seeded boards: placed, dragged card by card, saved, shown again, and gi
   console.log(`sweep: ${SEEDS.length} seeds, ${moved.length} drags`);
   console.log(`sweep: other cards moved per drag, average ${avg.toFixed(2)}, worst ${worst} (limit ${MAX_MOVED}), ${(within * 100).toFixed(1)}% at ${SHARE_MOVED} or fewer`);
   console.log(`sweep: worst share of a card in a row after placing ${Math.max(...all.map((s) => s.rows))} (limit ${ROWS_MAX})`);
-  console.log(`sweep: slowest placement call ${placeMs.toFixed(1)} ms, slowest whole drag ${dragMs.toFixed(1)} ms, worst drop error ${dragErr.toFixed(3)} px`);
+  console.log(`sweep: slowest placement call (layout only) ${placeMs.toFixed(1)} ms, slowest drag, layout only ${dragMs.toFixed(1)} ms, worst drop error ${dragErr.toFixed(3)} px`);
   console.log(`sweep: total ${(total / 1000).toFixed(1)} s`);
   assert.ok(worst <= MAX_MOVED, `a drag moved ${worst} other cards`);
   assert.ok(within >= SHARE_LIMIT, `only ${(within * 100).toFixed(1)}% of drags moved ${SHARE_MOVED} cards or fewer`);
@@ -282,7 +282,7 @@ test('20 seeded boards: every group and every subgroup dragged 400 px by its clo
       assert.ok(Math.abs(at.x - n.x) < 0.01 && Math.abs(at.y - n.y) < 0.01, `seed ${seed}: ${n.id} moved on reload`);
       assert.equal(createPositionStore(storage).load().nodes[n.id][3], n.tether, `seed ${seed}: ${n.id} kept its tether`);
     }
-    assert.ok(shown.longest <= CALL_MS, `seed ${seed}: a frame on reload took ${shown.longest.toFixed(1)} ms`);
+    assert.ok(shown.longest <= CALL_MS, `seed ${seed}: a layout frame on reload took ${shown.longest.toFixed(1)} ms`);
   }
   console.log(`sweep clouds: ${SEEDS.length} boards, ${reverts.drops} cloud drops, ${reverts.count} went back to where the drag began`);
 });

@@ -418,3 +418,40 @@ test('a cancelled cloud drag puts every card back where it began, tethers includ
   assert.deepEqual([sa.x, sa.y, sa.tether, sb.x, sb.y, sb.tether, loose.x, loose.y], [0, 0, NO_TETHER, 220, 0, NO_TETHER, 0, 300]);
   assert.equal(layout.busy(), false);
 });
+
+// A group with cards always has one card on its cloud: a board that loads, or refreshes, with every card tethered
+// gets the card nearest the middle of the group back on it.
+test('a group whose cards are all tethered gets one card back on its cloud, the one nearest its middle', () => {
+  const nodes = [
+    card('a', 'g', 0, 0, { tether: GROUP_TETHER }),
+    card('b', 'g', 400, 0, { tether: GROUP_TETHER }),
+    card('c', 'g', 200, 0, { tether: GROUP_TETHER }),
+  ];
+  createLayout().setGraph(nodes, [], groups('g'));
+  assert.deepEqual(nodes.map((n) => n.tether), [GROUP_TETHER, GROUP_TETHER, NO_TETHER]);
+  assert.equal(blobsFor(nodes, groups('g')).find((b) => b.id === 'g').rects.length, 1, 'the group has its cloud');
+});
+
+// Two hints aimed at the same stretch of one edge, with a card on it: each takes its own clear place, and no two cover
+// each other, or the card.
+test('edge hints aimed at the same stretch never land on each other', () => {
+  const size = { width: 1440, height: 900 };
+  const card = { x: 0, y: 420, width: 200, height: 170 };
+  const below = { x: 0, y: 590, width: 200, height: 170 }; // only the stretch above the first card is free
+  const targets = [{ id: 'a', x: -300, y: 440, w: 120 }, { id: 'b', x: -300, y: 440, w: 120 }];
+  const spots = hintSpots(targets, size, { inset: 0, height: 30, blocked: [card, below] });
+  const a = spots.get('a'), b = spots.get('b');
+  const hits = (p, q) => p.x < q.x + 120 && q.x < p.x + 120 && p.y < q.y + 30 && q.y < p.y + 30;
+  assert.equal(hits(a, b), false, 'the two hints do not cover each other');
+  assert.equal(hits(a, card), false, 'the first hint is clear of the card');
+  assert.equal(hits(b, card), false, 'the second hint is clear of the card');
+});
+
+// A hint pushed along the right edge by a card below it stays out of the top-right corner the controls take.
+test('an edge hint slid along the right edge stays clear of the corner controls', () => {
+  const size = { width: 1440, height: 900 };
+  const card = { x: 1240, y: 190, width: 200, height: 710 }; // blocks everything under the controls; only above is free
+  const spot = hintSpots([{ id: 'a', x: 2000, y: 170, w: 120 }], size, { inset: 0, height: 24, avoid: { right: 210, top: 190 }, blocked: [card] }).get('a');
+  const inCorner = spot.x + 120 > size.width - 210 && spot.y < 190;
+  assert.equal(inCorner, false, `not under the zoom buttons and minimap (at ${spot.x}, ${spot.y})`);
+});

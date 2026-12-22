@@ -557,6 +557,19 @@ export function placeNew(node, nodes, groups, links = []) {
 }
 
 // The solids of every group and subgroup on the board, for testing a new card against them.
+// The one rule for tethers, run after every change (load, refresh, drop): a group with cards keeps a cloud. When none of
+// its cards is on the cloud, the card nearest the middle of the group's cards is put back on it.
+function anchorClouds(nodes, groups) {
+  for (const g of groups) {
+    const members = nodes.filter((n) => n.group === g.id && n.tether !== DETACHED);
+    if (!members.length || members.some((m) => m.tether < GROUP_TETHER)) continue;
+    const mx = members.reduce((s, m) => s + m.x + m.width / 2, 0) / members.length;
+    const my = members.reduce((s, m) => s + m.y + m.height / 2, 0) / members.length;
+    const d = (m) => Math.hypot(m.x + m.width / 2 - mx, m.y + m.height / 2 - my);
+    members.reduce((best, m) => (d(m) < d(best) ? m : best)).tether = NO_TETHER;
+  }
+}
+
 function outlinesOf(nodes, groups) {
   const groupSolids = new Map(), subSolids = [];
   for (const g of groups) {
@@ -830,6 +843,7 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       place();
       const { groupSolids, subSolids } = outlinesOf(nodes, groups);
       const clouds = [...groupSolids.values(), ...subSolids.map((s) => s.solid)];
+      yield;
       let again = false;
       for (const i of loose) {
         yield;
@@ -857,6 +871,7 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       nodes = nextNodes;
       links = nextLinks;
       groups = nextGroups;
+      anchorClouds(nodes, groups);
       byId = new Map(nodes.map((n) => [n.id, n]));
       adj = new Map();
       for (const l of links) {
@@ -899,6 +914,7 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       moving.add(n);
       for (const p of resolve([n], n, nodes)) moving.add(p);
       settleTethers(n);
+      anchorClouds(nodes, groups);
       floatsOut(n);
       moving = new Set();
       onEnd();
@@ -959,6 +975,7 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
         return;
       }
       // Attaching a subgroup grows its group's cloud, which may now cover a card with no group: that card moves out.
+      anchorClouds(nodes, groups);
       floatsOut(null);
       for (const m of c.moved) m.pinned = true;
       onEnd();
@@ -1038,11 +1055,11 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
     sides[side].push({ id: t.id, w: t.w, len: vertical ? height : t.w, at: vertical ? cy + dy * s : cx + dx * s });
   }
   // A hint over a card hides the card's title, so it slides along its edge to the nearest stretch with no card under it.
-  // shortcut: a slid hint is not checked against the other hints on its edge, upgrade if two ever meet.
+  // Hints are placed one after another, each clear of the hints placed before it (on any edge), with `gap` between.
   const SLIDE = 8; // px per slide
-  const clearSpot = (side, w, x, y) => {
+  const findSpot = (side, w, x, y, obstacles) => {
     const vertical = side === 'left' || side === 'right';
-    const hit = (p) => blocked.some((b) => p.x < b.x + b.width && b.x < p.x + w && p.y < b.y + b.height && b.y < p.y + height);
+    const hit = (p) => obstacles.some((b) => p.x < b.x + b.width && b.x < p.x + w && p.y < b.y + b.height && b.y < p.y + height);
     const end = vertical ? size.height - inset - height : size.width - inset - w;
     const at = vertical ? y : x;
     for (let d = 0; d <= end; d += SLIDE) {
@@ -1052,9 +1069,11 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
         if (!hit(p)) return p;
       }
     }
-    return { x, y };
+    return null;
   };
   const spots = new Map();
+  const placed = [];
+  const corner = { x: size.width - avoid.right, y: 0, width: avoid.right, height: avoid.top }; // the zoom buttons and minimap
   for (const [side, list] of Object.entries(sides)) {
     list.sort((a, b) => a.at - b.at);
     let prev = null;
@@ -1076,7 +1095,10 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
     for (const h of list) {
       const x = side === 'left' ? inset : side === 'right' ? size.width - inset - h.w : h.at - h.w / 2;
       const y = side === 'top' ? inset : side === 'bottom' ? size.height - inset - height : h.at - height / 2;
-      spots.set(h.id, clearSpot(side, h.w, x, y));
+      // A hint covering a card is better than one covering a hint, so the cards are cleared first, then only the hints.
+      const p = findSpot(side, h.w, x, y, [...blocked, corner, ...placed]) ?? findSpot(side, h.w, x, y, [corner, ...placed]) ?? { x, y };
+      placed.push({ x: p.x - gap, y: p.y - gap, width: h.w + 2 * gap, height: height + 2 * gap });
+      spots.set(h.id, p);
     }
   }
   return spots;
