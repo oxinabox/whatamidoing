@@ -26,6 +26,8 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 | `--button-bg` | any | `background` of the buttons |
 | `--button-ink` | colour | text of the buttons |
 | `--button-border` | any | `border` of the buttons |
+| `--warn-bg` | colour | background of the status pill while a source or the server is failing |
+| `--warn-ink` | colour | text of the status pill while a source or the server is failing |
 | `--card-ready-bg` | colour | background of a PR card whose turn is `ready` |
 | `--card-ready-ink` | colour | text on a PR card whose turn is `ready` |
 | `--card-ci-pending-bg` | colour | background of a PR card whose turn is `ci-pending` |

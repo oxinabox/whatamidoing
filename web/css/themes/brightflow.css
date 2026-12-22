@@ -35,6 +35,8 @@
   --button-bg: #ffd23f;
   --button-ink: light-dark(#14213d, #14213d);
   --button-border: 2px solid light-dark(#14213d, #040b17);
+  --warn-bg: light-dark(#ff8a3d, #ffa857);
+  --warn-ink: light-dark(#14213d, #2a1300);
 
   --card-ready-bg: light-dark(#aef0a0, #1d5a31);
   --card-ready-ink: light-dark(#08401c, #cff7d8);
