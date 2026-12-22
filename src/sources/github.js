@@ -24,7 +24,7 @@ const SEARCH = `query($q: String!, $cursor: String) {
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
       id number title url bodyText isDraft createdAt updatedAt additions deletions
-      baseRefName headRefName
+      baseRefName headRefName isCrossRepository
       author { __typename login avatarUrl }
       comments { totalCount }
       labels(first: 100) { nodes { name color } }
@@ -93,7 +93,7 @@ async function prOf(graphql, node, pushes) {
     number: node.number,
     title: node.title,
     url: node.url,
-    bodyText: node.bodyText.slice(0, 240),
+    bodyText: [...node.bodyText].slice(0, 240).join(''), // whole characters, so an emoji is never split
     isDraft: node.isDraft,
     createdAt: node.createdAt,
     updatedAt: node.updatedAt,
@@ -101,13 +101,15 @@ async function prOf(graphql, node, pushes) {
     deletions: node.deletions,
     baseRefName: node.baseRefName,
     headRefName: node.headRefName,
+    isCrossRepository: node.isCrossRepository,
     author: node.author,
     comments: node.comments,
     labels: node.labels,
     repository: node.repository,
     ci: ciOf(node.commits.nodes[0]?.commit.statusCheckRollup),
     timelineItems: { nodes: timelineNodes },
-    pushes: [...(pushes.get(key(node.repository.nameWithOwner, node.headRefName)) ?? [])]
+    // A fork's head branch lives in the fork, so the base repo's pushes to that name are not its pushes.
+    pushes: node.isCrossRepository ? [] : [...(pushes.get(key(node.repository.nameWithOwner, node.headRefName)) ?? [])]
       .sort((a, b) => Date.parse(a) - Date.parse(b)),
     stack: node.stack && await stackOf(graphql, node),
   };
@@ -117,6 +119,7 @@ async function prOf(graphql, node, pushes) {
 async function pushesByBranch(rest, prs) {
   const since = new Map();
   for (const pr of prs) {
+    if (pr.isCrossRepository) continue;
     const repo = pr.repository.nameWithOwner;
     since.set(repo, Math.min(since.get(repo) ?? Infinity, Date.parse(pr.createdAt)));
   }
@@ -140,7 +143,9 @@ async function pushesByBranch(rest, prs) {
 
 // A base branch is a candidate when an open PR merges into it, no open PR has it as head, and it is not the default branch.
 async function baseBranches(graphql, prs) {
-  const openHeads = new Set(prs.map((pr) => key(pr.repository.nameWithOwner, pr.headRefName)));
+  const openHeads = new Set(prs
+    .filter((pr) => !pr.isCrossRepository)
+    .map((pr) => key(pr.repository.nameWithOwner, pr.headRefName)));
   const seen = new Set();
   const branches = [];
   for (const pr of prs) {
