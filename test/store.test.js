@@ -177,6 +177,44 @@ test('a source that fails before any good snapshot gives null and its error', as
   store.stop();
 });
 
+test('a notice is passed on with no error, goes away when a cycle starts, and a failure after it shows the error with no notice', async () => {
+  const noCycle = { fetchedAt: '2026-12-22T09:10:00.000Z', source: 'made-up', notice: 'Linear has no active cycle right now.' };
+  // A snapshot to return, or an Error to throw.
+  let answer = linear;
+  let input;
+  const store = createStore({
+    loadGithub: async () => github,
+    loadLinear: async () => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+    build: (built) => {
+      input = built;
+      return {};
+    },
+  });
+  await store.refresh();
+  assert.equal(input.linear, linear);
+
+  answer = noCycle;
+  await store.refresh();
+  assert.equal(input.linear, noCycle);
+  assert.equal(input.errors.linear, null);
+  assert.equal(input.github, github);
+
+  answer = new Error('Linear could not be reached: socket hang up');
+  await store.refresh();
+  assert.equal(input.linear, null);
+  assert.equal(input.errors.linear, 'Linear could not be reached: socket hang up');
+  assert.equal(noCycle.notice, 'Linear has no active cycle right now.');
+
+  answer = linear;
+  await store.refresh();
+  assert.equal(input.linear, linear);
+  assert.equal(input.errors.linear, null);
+  store.stop();
+});
+
 test('a loader that throws something other than an Error still gives a message string', async () => {
   let input;
   const store = createStore({

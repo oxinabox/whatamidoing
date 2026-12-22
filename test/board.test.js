@@ -23,6 +23,21 @@ test('with no Linear snapshot the board keeps the GitHub nodes, drops the ticket
   assert.deepEqual(buildBoard({ github, linear: null, errors, now: NOW }), boardNoLinear);
 });
 
+test('a notice with no data shows on the source line, with no tickets and no error', () => {
+  const noCycle = { fetchedAt: '2026-12-22T09:10:00.000Z', source: 'linear-api', notice: 'Linear has no active cycle right now.' };
+  const built = buildBoard({ github, linear: noCycle, errors: { github: null, linear: null }, now: NOW });
+  const withoutTickets = buildBoard({ github, linear: null, errors: { github: null, linear: null }, now: NOW });
+  assert.deepEqual(built.sources.linear, { fetchedAt: noCycle.fetchedAt, error: null, notice: noCycle.notice });
+  assert.deepEqual(built.nodes, withoutTickets.nodes);
+  assert.deepEqual(built.links, withoutTickets.links);
+});
+
+test('a snapshot with no data and an error shows its time and the error, with no notice', () => {
+  const kept = { fetchedAt: '2026-12-22T09:10:00.000Z', source: 'linear-api' };
+  const built = buildBoard({ github, linear: kept, errors: { github: null, linear: 'Linear could not be reached' }, now: NOW });
+  assert.deepEqual(built.sources.linear, { fetchedAt: kept.fetchedAt, error: 'Linear could not be reached' });
+});
+
 test('with a stale Linear snapshot the board keeps the old data and shows the error', () => {
   const errors = { github: null, linear: boardStale.sources.linear.error };
   assert.deepEqual(buildBoard({ github, linear, errors, now: NOW }), boardStale);
