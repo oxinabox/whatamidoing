@@ -8,9 +8,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blobsFor, createLayout, createPositionStore, piecesOf, savedOf } from '../../web/layout.js';
 import { installDom } from './fake-dom.js';
-import { crossingPairs, layoutNode, makeBoard, overlappingPairs } from './sweep-board.js';
+import { cloudlessGroups, layoutNode, makeBoard, mulberry32 } from './sweep-board.js';
 import {
-  assertDrawn, assertFloatingPlaced, assertSettled, CALL_MS, LAYOUT_MS, memoryStorage, mount, settle,
+  assertDrawn, assertFloatingPlaced, CALL_MS, cardsOf, faultsOf, LAYOUT_MS, memoryStorage, mount, settle, touchingPairs,
 } from './sweep-helpers.js';
 
 const env = installDom();
@@ -21,10 +21,6 @@ const MOVES_PER_CALL = 4; // pointer moves between two turns of the layout: the 
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const MAX_FAILED = 0.05; // at most this share of drops may fail one of the other checks of what is drawn
 const CALL_P95_MS = 8; // 95 in 100 layout calls, the release included, take less than this
-
-// The cards a drawn outline holds: the ones whose centres are on its rects.
-const cardsOf = (nodes, blob) => nodes.filter((n) => blob.rects.some((r) => Math.abs(r.x + r.width / 2 - n.x) < 0.5
-  && Math.abs(r.y + r.height / 2 - n.y) < 0.5));
 
 // What the drawn picture is, for a reload to be compared with: each outline's id, parent, rects and arms.
 const rectList = (rects) => rects.map((r) => [r.x, r.y, r.width, r.height]);
@@ -48,27 +44,21 @@ test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
     settle(layout);
     assertDrawn(nodes, groups, layout.away(), `seed ${seed} placed`);
 
-    // Every pair that touches now, two drawn outlines or two cards, and the cards of both.
-    const touchingPairs = () => {
-      const away = new Set(layout.away());
-      const blobs = new Map(blobsFor(nodes, groups, away).map((b) => [b.id, cardsOf(nodes, b)]));
-      return new Map([
-        ...crossingPairs(nodes, groups, away, 1).map((p) => [p.split('|').sort().join('|'), p.split('|').flatMap((id) => blobs.get(id))]),
-        ...overlappingPairs(nodes).map((p) => [p, nodes.filter((n) => p.split('+').includes(n.id))]),
-      ]);
-    };
-
     const targets = blobsFor(nodes, groups, new Set(layout.away())).filter((b) => b.rects.length).map((b) => b.id);
     targets.forEach((id, k) => {
       const shown = blobsFor(nodes, groups, new Set(layout.away())).find((b) => b.id === id);
       if (!shown) return; // an earlier drop has taken this outline away
       const members = cardsOf(nodes, shown);
       const start = new Map(nodes.map((n) => [n, { x: n.x, y: n.y }]));
-      const others = piecesOf(nodes, groups, new Set(layout.away())).filter((p) => !p.cards.some((n) => members.includes(n)));
+      // What is not held, piece by piece. Inside the held cloud's own body, each subgroup and loose card is its own.
+      const others = piecesOf(nodes, groups, new Set(layout.away())).flatMap((p) => {
+        const rest = p.cards.filter((n) => !members.includes(n));
+        return rest.length === p.cards.length ? [rest] : Object.values(Object.groupBy(rest, (n) => n.subgroup ?? n.id));
+      });
       pieces = Math.max(pieces, others.length + 1);
       const [dx, dy] = DIRS[k % DIRS.length];
       const want = members.map((n) => ({ n, x: start.get(n).x + dx * DRAG_CLOUD, y: start.get(n).y + dy * DRAG_CLOUD }));
-      const touched = touchingPairs();
+      const touched = touchingPairs(nodes, groups, layout.away());
       timed(() => layout.holdBlob(id));
       for (let s = 1; s <= DRAG_CLOUD / STEP; s++) {
         layout.moveBlob(dx * STEP * s, dy * STEP * s);
@@ -77,29 +67,29 @@ test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
           assert.ok(Math.abs(n.x - (at.x + dx * STEP * s)) < 1e-6 && Math.abs(n.y - (at.y + dy * STEP * s)) < 1e-6,
             `seed ${seed}: ${n.id} is not at the pointer straight after a move, while dragging ${id}`);
         }
-        if (s % MOVES_PER_CALL === 0) timed(() => layout.step(LAYOUT_MS));
+        // Every other drop is released before the last frame, so the release itself has to work the places out.
+        if (s % MOVES_PER_CALL === 0 && (s < DRAG_CLOUD / STEP || k % 2)) timed(() => layout.step(LAYOUT_MS));
       }
       timed(() => layout.releaseBlob());
       settle(layout);
       drops += 1;
       if (want.some(({ n, x, y }) => Math.abs(n.x - x) > 1e-6 || Math.abs(n.y - y) > 1e-6)) missed += 1;
-      for (const p of others) {
-        const by = Math.max(...p.cards.map((n) => Math.hypot(n.x - start.get(n).x, n.y - start.get(n).y)));
+      for (const cards of others) {
+        const by = Math.max(0, ...cards.map((n) => Math.hypot(n.x - start.get(n).x, n.y - start.get(n).y)));
         if (by > 0.5) shifts.push(by);
       }
       const away = layout.away();
       const label = `seed ${seed} after dragging ${id}`;
-      // A pair may still touch only if it touched before the drag and neither of the two has moved.
-      const moved = (n) => Math.hypot(n.x - start.get(n).x, n.y - start.get(n).y) > 1e-6;
-      const now = [...touchingPairs()];
-      const faults = now.filter(([pair, cards]) => !touched.has(pair) || cards.some(moved)).map(([pair]) => pair);
-      stale += now.length - faults.length;
+      const now = touchingPairs(nodes, groups, away);
+      const faults = faultsOf(touched, now, start);
+      stale += now.size - faults.length;
       if (faults.length) {
         touching += 1;
         failures.push(`${label}: ${faults.join(', ')} touch`);
       }
       try {
-        assertSettled(nodes, groups, away, label);
+        assert.deepEqual(cloudlessGroups(nodes, groups, new Set(away)), [], `${label}: a group with cards has no cloud`);
+        assert.deepEqual(nodes.filter((n) => n.group == null && n.tether !== 0), [], `${label}: a card with no group is tethered`);
         assertDrawn(nodes, groups, away, label);
         assertFloatingPlaced(nodes, groups, away, label);
       } catch (e) {
@@ -133,4 +123,30 @@ test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
   assert.ok(failed / drops <= MAX_FAILED, `${failed} of ${drops} drops failed: ${failures.slice(0, 5).join('; ')}`);
   assert.ok(p95 < CALL_P95_MS, `95% of layout calls took up to ${p95.toFixed(1)} ms`);
   assert.ok(longest <= CALL_MS, `a layout call took ${longest.toFixed(1)} ms`);
+});
+
+test('a large board, 100 cards in 30 subgroups and 6 groups: a drop before the last frame stays under the ceiling', () => {
+  const rand = mulberry32(1);
+  const groups = Array.from({ length: 6 }, (_, g) => ({ id: `g${g}`, title: `g${g}` }));
+  const nodes = Array.from({ length: 100 }, (_, i) => layoutNode({
+    id: `c${i}`, group: `g${(i % 30) % 6}`, subgroup: `acme/r${i % 30}`, width: 240, height: 100 + Math.floor(rand() * 91),
+  }));
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups);
+  layout.placeAll(nodes);
+  settle(layout);
+  let longest = 0;
+  const ids = blobsFor(nodes, groups).map((b) => b.id);
+  assert.equal(ids.length, 36);
+  ids.forEach((id, k) => {
+    const [dx, dy] = DIRS[k % DIRS.length];
+    layout.holdBlob(id);
+    layout.moveBlob(dx * DRAG_CLOUD, dy * DRAG_CLOUD);
+    const t0 = performance.now();
+    layout.releaseBlob();
+    longest = Math.max(longest, performance.now() - t0);
+    settle(layout);
+  });
+  console.log(`large board: ${ids.length} drops, slowest release ${longest.toFixed(1)} ms`);
+  assert.ok(longest <= CALL_MS, `a release took ${longest.toFixed(1)} ms`);
 });

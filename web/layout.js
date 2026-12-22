@@ -77,6 +77,8 @@ const clearBy = (a, b, gap) => Math.abs(a.x - b.x) >= (a.width + b.width) / 2 + 
 // that radius round the hull holds the whole outline, and a ROUND-sided polygon that circumscribes the disc holds
 // the disc. So two shapes that are apart here have outlines that are apart. The shape is {x, y, poly, r}: x and y
 // are its anchor (the mean centre of its cards), poly is relative to the anchor, r bounds poly.
+// Room for the full bumps everywhere keeps the shape stable while the bumps change, at the price of a cloud sometimes
+// giving way while the drawn gap is still up to about 30 px more than BLOB_GAP.
 export function solidOf(rects, pad) {
   const pts = [];
   let reach = 0, sx = 0, sy = 0;
@@ -179,7 +181,10 @@ export function settleBody(nodes, groups, away) {
       ...subgroupsOf(members).filter((s) => away.has(`${g.id}/${s}`)).map((s) => ({
         at: centreOf(members.filter((m) => m.subgroup === s)), make: () => away.delete(`${g.id}/${s}`),
       })),
-      ...members.filter((m) => m.tether !== NO_TETHER).map((m) => ({ at: centreOf([m]), make: () => { m.tether = NO_TETHER; } })),
+      // A card made the body again brings its whole subgroup home, or it would still be off the body.
+      ...members.filter((m) => m.tether !== NO_TETHER).map((m) => ({
+        at: centreOf([m]), make: () => { m.tether = NO_TETHER; away.delete(`${g.id}/${m.subgroup}`); },
+      })),
     ];
     if (!options.length) continue;
     const dist = (o) => Math.hypot(o.at.x - mid.x, o.at.y - mid.y);
@@ -629,6 +634,8 @@ function wallOf(a, b) {
 }
 
 // The shortest move that is inside no wall, over WAYS directions: along each, past every wall it runs into.
+// shortcut: every wall found searches all the directions again; a drop with 164 cards in 100 subgroups took 89 to
+// 126 ms. Search only past the newest wall, or skip far pieces, if a board ever gets near that size.
 function wayOut(walls) {
   let best = Infinity, way = [0, 0];
   for (let k = 0; k < WAYS; k++) {
@@ -694,7 +701,7 @@ function heldBy(nodes, away, id) {
 // A held subgroup is away or joined right at TETHER, with no hysteresis: the same drag always ends the same.
 export function placeAround(nodes, groups, away, starts, id, delta) {
   const { group, sub } = blobIdOf(id);
-  const at = new Map(nodes.map((n) => [n, starts.get(n)]));
+  const at = new Map(starts);
   const held = heldBy(nodes, away, id);
   for (const n of held) at.set(n, { x: starts.get(n).x + delta.x, y: starts.get(n).y + delta.y });
   let now = away;
@@ -982,8 +989,6 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       baseClouds = outlinesOf(nodes, groups, away);
       followers = neighbours(n).filter((m) => !m.pinned);
       moving = new Set();
-      goals = null;
-      easing = false;
       pending = false;
     },
     move(n, x, y) {

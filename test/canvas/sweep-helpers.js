@@ -32,6 +32,26 @@ export function assertSettled(nodes, groups, awayIds, label) {
   assert.deepEqual(nodes.filter((n) => n.group == null && n.tether !== 0).map((n) => n.id), [], `${label}: a card with no group is tethered`);
 }
 
+// The cards a drawn outline holds: the ones whose centres are on its rects.
+export const cardsOf = (nodes, blob) => nodes.filter((n) => blob.rects.some((r) => Math.abs(r.x + r.width / 2 - n.x) < 0.5
+  && Math.abs(r.y + r.height / 2 - n.y) < 0.5));
+
+// Every pair that touches, two drawn outlines (one-card ones too) or two cards, each with the cards of both.
+export function touchingPairs(nodes, groups, awayIds) {
+  const away = new Set(awayIds);
+  const blobs = new Map(blobsFor(nodes, groups, away).map((b) => [b.id, cardsOf(nodes, b)]));
+  return new Map([
+    ...crossingPairs(nodes, groups, away, 1).map((p) => [p.split('|').sort().join('|'), p.split('|').flatMap((id) => blobs.get(id))]),
+    ...overlappingPairs(nodes).map((p) => [p, nodes.filter((n) => p.split('+').includes(n.id))]),
+  ]);
+}
+// Of the pairs touching now, the ones a drag may not leave: they did not touch before it, or a card of theirs has moved
+// from where `start` had it.
+export function faultsOf(before, now, start) {
+  const moved = (n) => Math.hypot(n.x - start.get(n).x, n.y - start.get(n).y) > 1e-6;
+  return [...now].filter(([pair, cards]) => !before.has(pair) || cards.some(moved)).map(([pair]) => pair);
+}
+
 // Cards with no group are outside every cloud.
 export function assertFloatingPlaced(nodes, groups, awayIds, label) {
   const away = new Set(awayIds);

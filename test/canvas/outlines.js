@@ -74,6 +74,17 @@ function outlinesClash(a, b, nested) {
   return insidePolygon(a.poly[0], b.poly) || insidePolygon(b.poly[0], a.poly);
 }
 
+const toSegment = (p, a, b) => {
+  const x = b[0] - a[0], y = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1)));
+  return Math.hypot(p[0] - a[0] - t * x, p[1] - a[1] - t * y);
+};
+// The gap between two drawn outlines: 0 when they cross or one holds the other.
+export function drawnGap(a, b) {
+  if (outlinesClash(a, b, false)) return 0;
+  return Math.min(...[[a, b], [b, a]].flatMap(([p, q]) => p.poly.flatMap((v) => q.poly.map((s, i) => toSegment(v, s, q.poly[(i + 1) % q.poly.length])))));
+}
+
 // The pairs of blobs whose real outlines cross. A group and its own subgroup may nest; nothing else may touch. A cloud
 // of one card may cross any other: it goes with its card, so it is not checked, unless `min` is 1.
 export function crossingPairs(nodes, groups, away = new Set(), min = 2) {
