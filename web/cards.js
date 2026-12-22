@@ -131,11 +131,16 @@ function avatar(name, url, extraClass = '') {
   return span;
 }
 
-function head(kindName, code, full) {
+// The repo may shorten; the number or ticket id after it is never cut.
+function head(kindName, repo, keep, full) {
   const row = el('span', 'card-head');
-  const name = el('span', 'code', code);
-  if (full) name.title = full;
-  row.append(el('span', 'kind', kindName), name);
+  row.append(el('span', 'kind', kindName));
+  if (repo) {
+    const name = el('span', 'repo', repo);
+    if (full) name.title = full;
+    row.append(name);
+  }
+  if (keep) row.append(el('span', 'keep', keep));
   return row;
 }
 
@@ -174,16 +179,16 @@ function fillPr(card, node) {
   if (turn.icon) line.append(icon(turn.icon));
   line.append(el('span', null, turn.text));
 
-  const top = head('PR', `${shortRepo(node.repo)} #${node.number}`, `${node.repo} #${node.number}`);
-  const stats = el('span', 'stats');
-  const comments = el('span', 'comments');
-  comments.append(icon('bubble'), el('span', null, String(node.comments)));
-  stats.append(el('span', null, `+${node.additions}`), el('span', null, `\u2212${node.deletions}`), comments);
-  top.append(stats);
+  const top = head('PR', shortRepo(node.repo), `#${node.number}`, node.repo);
 
   const meta = el('span', 'card-meta');
   meta.append(avatar(node.author, node.avatarUrl), el('span', 'login', node.author ?? 'ghost'));
   if (node.labels.length) meta.append(labels(node.labels));
+  const stats = el('span', 'stats');
+  const comments = el('span', 'comments');
+  comments.append(icon('bubble'), el('span', null, String(node.comments)));
+  stats.append(el('span', null, `+${node.additions}`), el('span', null, `\u2212${node.deletions}`), comments);
+  meta.append(stats);
 
   const badges = el('span', 'badges');
   if (node.approved) badges.append(badge('approved', 'Approved', 'tick'));
@@ -200,7 +205,7 @@ function fillPr(card, node) {
 
 function fillTicket(card, node) {
   if (node.mine) card.dataset.mine = '';
-  const top = head('Ticket', node.identifier);
+  const top = head('Ticket', null, node.identifier);
   top.append(el('span', 'status', node.status));
 
   const meta = el('span', 'card-meta');
@@ -224,7 +229,7 @@ function fillBranch(card, node) {
   const ci = ciOf(node.ci);
   const badges = el('span', 'badges');
   badges.append(badge(ci.cls, ci.text, ci.icon));
-  card.append(head('Branch', shortRepo(node.repo), node.repo), el('span', 'card-title code', node.title), meta, badges);
+  card.append(head('Branch', shortRepo(node.repo), null, node.repo), el('span', 'card-title mono', node.title), meta, badges);
 }
 
 let detailSeq = 0;

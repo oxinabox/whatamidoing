@@ -47,7 +47,7 @@
   .card:hover { transform: translateY(-2px); }
 }
 
-.card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.card-head { display: flex; align-items: center; gap: 4px 6px; min-width: 0; }
 .kind {
   flex: none;
   padding: 0 6px;
@@ -58,7 +58,8 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.code {
+/* Only the repo shortens. The number or ticket id after it is never cut. */
+.repo {
   min-width: 0;
   overflow: hidden;
   font-family: var(--font-code);
@@ -66,7 +67,24 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.status,
+.keep {
+  flex: none;
+  font-family: var(--font-code);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.mono { font-family: var(--font-code); }
+.status {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  border: 2px solid currentColor;
+  border-radius: var(--radius);
+  font-size: 11px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .pill {
   flex: none;
   padding: 0 6px;
@@ -90,7 +108,7 @@
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
-.card-title.code { font-weight: 700; }
+.card-title.mono { font-weight: 700; }
 
 .card-desc { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
@@ -149,9 +167,9 @@
   white-space: nowrap;
 }
 
-.reviewers { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; min-width: 0; padding: 3px 3px 3px 0; }
+/* Avatars sit side by side with a gap wider than a mark's overhang, so no mark is covered. */
+.reviewers { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; padding: 0 4px 4px 0; }
 .reviewer { position: relative; }
-.reviewer + .reviewer { margin-left: -6px; }
 
 .avatar {
   position: relative;
@@ -175,8 +193,8 @@
 
 .mark {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
+  right: -4px;
+  bottom: -4px;
   display: grid;
   place-items: center;
   box-sizing: border-box;
@@ -211,9 +229,18 @@
   font-size: 12px;
   font-weight: 700;
 }
+/* Invisible strip over the gap, so moving the pointer to the list does not drop the hover. */
+.reviewer-list::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: 6px;
+}
 .card:hover .reviewer-list,
 .card:focus-visible .reviewer-list { display: flex; }
-.reviewer-line { white-space: nowrap; }
+.reviewer-line { min-width: 0; overflow-wrap: anywhere; }
 
 /* The description for screen readers: read out, never shown. */
 .sr-only {

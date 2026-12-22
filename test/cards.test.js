@@ -151,21 +151,78 @@ test('every reviewer is shown, with no count, however many there are', () => {
 });
 
 test('the repo shows without its owner, and the full name is on hover', () => {
-  const code = withClass(render('pr:acme/rocket#101'), 'code')[0];
-  assert.equal(code.textContent, 'rocket #101');
-  assert.equal(code.title, 'acme/rocket #101');
-  assert.equal(withClass(render('branch:acme/engine:feat/old-api'), 'code')[0].textContent, 'engine');
+  const repo = withClass(render('pr:acme/rocket#101'), 'repo')[0];
+  assert.equal(repo.textContent, 'rocket');
+  assert.equal(repo.title, 'acme/rocket');
+  assert.equal(withClass(render('branch:acme/engine:feat/old-api'), 'repo')[0].textContent, 'engine');
 });
 
-test('reviewer names and verdicts are text, and the CSS shows them on hover and focus', () => {
+test('the PR number and the ticket id are their own elements, so the CSS can keep them whole', () => {
+  assert.equal(withClass(render('pr:acme/rocket#101'), 'keep')[0].textContent, '#101');
+  assert.equal(withClass(render('ticket:ROCK-101'), 'keep')[0].textContent, 'ROCK-101');
+});
+
+test('reviewer names and verdicts are text in the list shown on hover and focus', () => {
   const lines = withClass(render('pr:acme/rocket#108'), 'reviewer-line').map((line) => line.textContent);
   assert.deepEqual(lines, ['alex: Changes requested', 'review-bot[bot]: Commented', 'sam: Commented']);
-  assert.match(cardsCss, /\.card:hover \.reviewer-list/);
-  assert.match(cardsCss, /\.card:focus-visible \.reviewer-list/);
 });
 
-test('the description is visually hidden, not dropped', () => {
-  assert.match(cardsCss, /\.sr-only \{/);
+// The rules are read back as declarations, so a rule that only exists cannot pass.
+function declarationsFor(selector) {
+  const css = cardsCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  const found = {};
+  for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    if (!selectors.split(',').map((item) => item.trim()).includes(selector)) continue;
+    for (const declaration of body.split(';')) {
+      const colon = declaration.indexOf(':');
+      if (colon > 0) found[declaration.slice(0, colon).trim()] = declaration.slice(colon + 1).trim();
+    }
+  }
+  return found;
+}
+
+test('the reviewer list is hidden until the card is hovered or focused, then shown as flex', () => {
+  assert.equal(declarationsFor('.reviewer-list').display, 'none');
+  assert.equal(declarationsFor('.card:hover .reviewer-list').display, 'flex');
+  assert.equal(declarationsFor('.card:focus-visible .reviewer-list').display, 'flex');
+});
+
+test('the list keeps the pointer: a bridge covers the gap between the card and the list', () => {
+  const gap = parseFloat(declarationsFor('.reviewer-list')['margin-top']);
+  const bridge = declarationsFor('.reviewer-list::before');
+  assert.ok(gap > 0);
+  assert.equal(parseFloat(bridge.height), gap);
+  assert.equal(parseFloat(bridge.top), -gap);
+});
+
+test('long reviewer names wrap inside the list instead of overflowing it', () => {
+  const line = declarationsFor('.reviewer-line');
+  assert.notEqual(line['white-space'], 'nowrap');
+  assert.equal(line['overflow-wrap'], 'anywhere');
+});
+
+test('reviewer avatars do not overlap: no negative margin, and the marks fit in the gap', () => {
+  assert.equal(declarationsFor('.reviewer')['margin-left'], undefined);
+  const gap = parseFloat(declarationsFor('.reviewers').gap);
+  const overhang = -parseFloat(declarationsFor('.mark').right);
+  assert.ok(gap > overhang, `gap ${gap} must be bigger than the mark's overhang ${overhang}`);
+  assert.equal(parseFloat(declarationsFor('.mark').bottom), -overhang);
+});
+
+test('the PR number and the ticket id never shrink or clip; only the repo does', () => {
+  const keep = declarationsFor('.keep');
+  assert.equal(keep.flex, 'none');
+  assert.equal(keep.overflow, undefined);
+  const repo = declarationsFor('.repo');
+  assert.equal(repo.overflow, 'hidden');
+  assert.equal(repo['text-overflow'], 'ellipsis');
+});
+
+test('the description is visually hidden for sight only, never from assistive technology', () => {
+  const srOnly = declarationsFor('.sr-only');
+  assert.equal(srOnly.display, undefined);
+  assert.equal(srOnly.visibility, undefined);
+  assert.equal(srOnly.width, '1px');
 });
 
 test('empty parts take no space: no description and no labels when there are none', () => {
