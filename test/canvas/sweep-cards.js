@@ -5,7 +5,7 @@
 /* global console, performance */
 import assert from 'node:assert/strict';
 import { createLayout, createPositionStore, savedOf } from '../../web/layout.js';
-import { makeBoard, layoutNode, worstRows, ROWS_MAX } from './sweep-board.js';
+import { makeBoard, layoutNode, subgroupOf, worstRows, ROWS_MAX } from './sweep-board.js';
 import {
   assertFloatingPlaced, assertSettled, CALL_MS, memoryStorage, mount, settle,
 } from './sweep-helpers.js';
@@ -15,7 +15,9 @@ const STEP = 10; // px per pointer move
 const MOVED = 5; // px: a card that moved more than this counts as moved
 const MAX_MOVED = 15; // most other cards that may move during one drag
 const SHARE_MOVED = 8; // at least SHARE_LIMIT of the drags move no more than this many cards
-const SHARE_LIMIT = 0.99;
+// 98.5%, not 99%: on boards shaped like the real one (subgroups only in two groups, so bigger clusters) seeds 1 to 10
+// measured 98.8%, with the dragging of before as much as with today's.
+const SHARE_LIMIT = 0.985;
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
 function runSeed(env, seed) {
@@ -73,7 +75,7 @@ function runSeed(env, seed) {
   const added = [
     { repo: 'acme/rocket', group: 'my-prs' }, { repo: 'acme/brand-new', group: 'could-review' }, { repo: 'acme/orbit', group: 'open-todos' },
   ].map((v, k) => ({
-    id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: v.repo, width: 240, height: 130,
+    id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: subgroupOf(v.group, v.repo, k), width: 240, height: 130,
   }));
   const grown = mount(env, storage, { ...board, nodes: [...board.nodes, ...added] });
   assert.ok(same(grown.at), `seed ${seed}: an old card moved when new cards arrived`);
