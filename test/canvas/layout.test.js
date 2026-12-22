@@ -10,6 +10,7 @@ import {
   splitMembers,
   TETHER,
 } from '../../web/layout.js';
+import { blobShape } from '../../web/blobs.js';
 
 const W = 200, H = 110;
 const card = (id, group, x, y, extra = {}) => ({ id, group, subgroup: null, width: W, height: H, x, y, fx: null, fy: null, pinned: false, held: false, ...extra });
@@ -96,13 +97,8 @@ test('no overlapping blobs after a far drag', () => {
   layout.settle(0.6);
   layout.tick(400);
   const groups = blobsFor(nodes, [{ id: 'A', title: 'A' }, { id: 'B', title: 'B' }]).filter((b) => !b.parent);
-  const [a, b] = groups.map((g) => {
-    const rects = g.rects;
-    const x0 = Math.min(...rects.map((r) => r.x)), x1 = Math.max(...rects.map((r) => r.x + r.width));
-    const y0 = Math.min(...rects.map((r) => r.y)), y1 = Math.max(...rects.map((r) => r.y + r.height));
-    return { x0, x1, y0, y1 };
-  });
-  const apart = a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
+  const [a, b] = groups.map((g) => blobShape(g.rects));
+  const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
   assert.ok(apart, 'the two groups blobs do not overlap');
 });
 

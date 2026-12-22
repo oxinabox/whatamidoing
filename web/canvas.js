@@ -41,8 +41,11 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   };
   const world = document.createElement('div');
   world.className = 'canvas-world';
-  const blobLayer = svgLayer(), lineLayer = svgLayer();
-  world.append(blobLayer, lineLayer);
+  // Stacking, bottom to top: blobs, links, cards, then the front copies of active links.
+  const blobLayer = svgLayer(), lineLayer = svgLayer(), frontLayer = svgLayer();
+  const cardsLayer = document.createElement('div');
+  cardsLayer.className = 'canvas-cards';
+  world.append(blobLayer, lineLayer, cardsLayer, frontLayer);
   const controls = document.createElement('div');
   controls.className = 'canvas-controls';
   const bar = document.createElement('div');
@@ -51,7 +54,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
   const layout = createLayout({ reduced, onTick: draw, onEnd: persist });
   const blobs = createBlobs(blobLayer);
-  const lines = createLinks(lineLayer, { onFollow: (id, from) => follow(id, from) });
+  const lines = createLinks(lineLayer, { onFollow: followLink, front: frontLayer });
   const minimap = createMinimap(controls, {
     onMove: (x, y) => { view = centreView({ x, y, width: 0, height: 0 }, view.k); draw(); scheduleSave(); },
   });
@@ -95,17 +98,17 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
   // Drawing. The sim calls draw on every tick; gestures call it on every move.
   function draw() {
-    const nodes = [], rects = {};
+    const nodes = [], rects = new Map();
     for (const { node, slot } of items.values()) {
       nodes.push(node);
       slot.style.transform = `translate(${node.x - node.width / 2}px, ${node.y - node.height / 2}px)`;
-      rects[node.id] = rectOf(node);
+      rects.set(node.id, rectOf(node));
     }
     const bl = blobsFor(nodes, groups);
     blobs.update(bl);
     lines.update({ links, rects, activeId });
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
-    minimap.update({ rects: Object.values(rects), view, size: size() });
+    minimap.update({ rects: [...rects.values()], view, size: size() });
     updateHints(bl);
   }
 
@@ -209,6 +212,12 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const rs = blobsFor([...items.values()].map((i) => i.node), groups)
       .filter((b) => !b.parent && b.group === id).flatMap((b) => b.rects);
     if (rs.length) jump(fitRect(unionOf(rs), size(), { maxK: 1 }));
+  }
+  // A link is followed to its end that is off screen. Both ends on screen: nothing to follow.
+  function followLink(link) {
+    const far = onScreen(nodeRect(link.target)) ? link.source : link.target;
+    const near = far === link.target ? link.source : link.target;
+    follow(far, near);
   }
   function follow(toId, fromId) {
     const to = nodeRect(toId);
@@ -401,7 +410,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       const slot = document.createElement('div');
       slot.className = 'canvas-slot';
       slot.append(renderCard(data));
-      world.append(slot);
+      cardsLayer.append(slot);
       if (item) {
         item.slot.replaceWith(slot);
         item.slot = slot;

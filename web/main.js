@@ -2,7 +2,9 @@ import { createCanvas } from './canvas.js';
 import { renderCard } from './cards.js';
 import { createLinks } from './links.js';
 import { createBlobs } from './blobs.js';
+import { applyTheme } from './theme.js';
 
+applyTheme('brightflow');
 const canvas = createCanvas({
   root: document.querySelector('#canvas'),
   renderCard,
