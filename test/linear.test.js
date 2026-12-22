@@ -34,7 +34,7 @@ test('bad JSON throws an Error that names the file', async () => {
 });
 
 test('bad JSON error does not repeat text from the file', async () => {
-  const path = await writeTemp('secret.json', '{ "title": "SECRETWORD" ');
+  const path = await writeTemp('secret.json', 'SECRETWORD');
   await assert.rejects(readLinear({ path }), (err) => err instanceof Error
     && err.message.includes(path) && !err.message.includes('SECRETWORD'));
 });
