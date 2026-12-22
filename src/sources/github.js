@@ -1,6 +1,7 @@
 // Reads one organisation's open PRs, their CI, timelines and stacks, the pushes to their branches,
 // and the base branches that no open PR covers. The snapshot holds what GitHub said. The board decides what it means.
 const MAX_SEARCH_RESULTS = 1000;
+const MAX_IN_FLIGHT = 8; // activity requests at once
 const PUSH_TYPES = new Set(['push', 'force_push']);
 const CI_STATE = { SUCCESS: 'SUCCESS', FAILURE: 'FAILURE', ERROR: 'FAILURE', PENDING: 'PENDING', EXPECTED: 'PENDING' };
 const ITEM_TYPES = 'PULL_REQUEST_REVIEW, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, REVIEW_REQUESTED_EVENT';
@@ -115,30 +116,60 @@ async function prOf(graphql, node, pushes) {
   };
 }
 
-// Asks the activity API once per repo with open PRs, and only back to its oldest open PR.
+// Runs fn over items, with at most `limit` calls in flight. Stops starting new ones after a failure.
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      const i = next;
+      next += 1;
+      try {
+        out[i] = await fn(items[i]);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+// Pushes to one head branch. The activity API filters by ref, so only that branch's events come back.
+// Reads back only to `since`, the createdAt of the oldest open PR with this head.
+async function pushTimesOf(rest, { repo, name, since }) {
+  const full = `refs/heads/${name}`;
+  let url = `/repos/${repo}/activity?per_page=100&ref=${encodeURIComponent(full)}`;
+  const times = [];
+  while (url) {
+    const page = await rest(url);
+    for (const event of page.data) {
+      if (PUSH_TYPES.has(event.activity_type) && event.ref === full && Date.parse(event.timestamp) >= since) {
+        times.push(event.timestamp);
+      }
+    }
+    const last = page.data.at(-1);
+    url = last && Date.parse(last.timestamp) >= since ? page.next : null;
+  }
+  return times;
+}
+
+// One request per head branch that an open PR (not a fork) has, at most MAX_IN_FLIGHT at a time.
 async function pushesByBranch(rest, prs) {
-  const since = new Map();
+  const heads = new Map();
   for (const pr of prs) {
     if (pr.isCrossRepository) continue;
     const repo = pr.repository.nameWithOwner;
-    since.set(repo, Math.min(since.get(repo) ?? Infinity, Date.parse(pr.createdAt)));
+    const since = Date.parse(pr.createdAt);
+    const k = key(repo, pr.headRefName);
+    const head = heads.get(k);
+    if (head) head.since = Math.min(head.since, since);
+    else heads.set(k, { repo, name: pr.headRefName, since });
   }
-  const pushes = new Map();
-  for (const [repo, cutoff] of since) {
-    let url = `/repos/${repo}/activity?per_page=100`;
-    while (url) {
-      const page = await rest(url);
-      for (const event of page.data) {
-        if (!PUSH_TYPES.has(event.activity_type) || !event.ref?.startsWith('refs/heads/')) continue;
-        if (Date.parse(event.timestamp) < cutoff) continue;
-        const k = key(repo, event.ref.slice('refs/heads/'.length));
-        pushes.set(k, [...(pushes.get(k) ?? []), event.timestamp]);
-      }
-      const last = page.data.at(-1);
-      url = last && Date.parse(last.timestamp) >= cutoff ? page.next : null;
-    }
-  }
-  return pushes;
+  const results = await mapLimit([...heads], MAX_IN_FLIGHT, async ([k, head]) => [k, await pushTimesOf(rest, head)]);
+  return new Map(results);
 }
 
 // A base branch is a candidate when an open PR merges into it, no open PR has it as head, and it is not the default branch.
