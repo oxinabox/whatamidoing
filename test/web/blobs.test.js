@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
-import { hull, blobShape, nearestOnHull, armPath, createBlobs, crowded } from '../../web/blobs.js';
+import { hull, blobShape, nearestOnHull, armPath, createBlobs, crowded, groupTitleShare } from '../../web/blobs.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const corners = (r) => [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]];
@@ -528,4 +528,36 @@ test('a tether renders as a rim and a paint in the right layers, is not redrawn 
   // Removing the tethers and the blobs takes every rim and paint away.
   draw.update([], 1);
   for (const n of [...svg.children, ...titles.children]) assert.equal(n.children.length, 0, n.classes.values().next().value);
+});
+
+test('a group title shrinks below zoom 0.6, to 70% of its size at most, and its font never drops under 11 px', () => {
+  assert.equal(groupTitleShare(1), 1);
+  assert.equal(groupTitleShare(0.6), 1);
+  assert.ok(Math.abs(groupTitleShare(0.45) * 15 - 12.75) < 1e-9, '15 px at zoom 0.45 is 12.75 px, 85%');
+  let last = 0;
+  for (let z = 0.01; z <= 1.0001; z += 0.01) {
+    const share = groupTitleShare(z);
+    assert.ok(share >= last - 1e-12, `grows with zoom, at ${z}`);
+    assert.ok(share * 15 >= 11 - 1e-9, `font ${share * 15} px at ${z}`);
+    assert.ok(share >= 0.7 - 1e-12, `at least 70% of its size, at ${z}`);
+    last = share;
+  }
+  assert.ok(Math.abs(groupTitleShare(0.1) * 15 - 11) < 1e-9, 'the floor is 11 px, however far out');
+});
+
+test('at zoom 0.3 a group title is drawn at its shrunk size, and a subgroup title keeps its size', () => {
+  const doc = fakeDocument();
+  const svg = doc.createElementNS('svg', 'svg');
+  const titles = doc.createElementNS('svg', 'svg');
+  const draw = createBlobs(svg, { titles });
+  const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
+  draw.update([
+    { id: 'group:a', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers: [] },
+    { id: 'sub:a', title: 'Sub', group: 'my-prs', parent: 'group:a', rects: [cards[0]], tethers: [] },
+  ], 0.3);
+  const all = (n) => [n, ...n.children.flatMap(all)];
+  const titleOf = (id) => all(titles).find((n) => n.classes.has('blob-title') && n.getAttribute('data-blob') === id);
+  const scaleOf = (n) => Number(n.getAttribute('transform').match(/scale\(([^)]+)\)/)[1]);
+  assert.ok(Math.abs(scaleOf(titleOf('group:a')) - (11 / 15) / 0.3) < 1e-9, 'the group title is 11 px, not 10.5');
+  assert.ok(Math.abs(scaleOf(titleOf('sub:a')) - 1 / 0.3) < 1e-9, 'the subgroup title is unchanged');
 });
