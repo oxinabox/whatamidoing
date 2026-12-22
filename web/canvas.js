@@ -553,6 +553,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // The middle button's press pans; its auxclick would open a link in another tab, so that is swallowed too.
   root.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
   root.addEventListener('dragstart', (e) => e.preventDefault());
+  // A canvas that changes size has other edges for the hints and another frame for the minimap.
+  if (globalThis.ResizeObserver) new globalThis.ResizeObserver(() => paint('view')).observe(root);
   root.addEventListener('wheel', (e) => {
     e.preventDefault();
     stopMotion();
@@ -575,7 +577,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     focusId = item.node.id;
     paint('nodes');
     const r = rectOf(item.node);
-    if (!onScreen(r)) animate(centreRect(r, view.k, size()));
+    if (!refocusing && !onScreen(r)) animate(centreRect(r, view.k, size()));
   });
   root.addEventListener('focusout', (e) => {
     const item = itemOf(e.target);
@@ -613,13 +615,24 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (sig === item.stopSig) return;
     item.stopSig = sig;
     const stops = item.slot.lastChild;
+    const focused = [...stops.children].find((b) => b === document.activeElement)?.dataset.link;
     stops.replaceChildren(...mine.map((link) => {
       const b = document.createElement('button');
       b.className = 'link-stop';
+      b.dataset.link = link.id;
       b.textContent = linkName(link);
       b.addEventListener('click', () => followLink(link, item.node.id));
       return b;
     }));
+    if (focused) refocus([...stops.children].find((b) => b.dataset.link === focused));
+  }
+
+  // A refresh that rebuilds the focused card or link gives the new one the focus, without moving the view to it.
+  let refocusing = false;
+  function refocus(el) {
+    refocusing = true;
+    el?.focus({ preventScroll: true });
+    refocusing = false;
   }
 
   function mountSlot(data) {
@@ -658,7 +671,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         if (sameJson(item.data, data)) continue;
         const { node } = item;
         changed.set(node, { home: homeOf(node), width: node.width, height: node.height });
+        const focused = item.slot.firstChild === document.activeElement;
         item.slot.firstChild.replaceWith(renderCard(data));
+        if (focused) refocus(item.slot.firstChild);
         item.data = data;
         Object.assign(node, { group: data.group, subgroup: data.subgroup ?? null });
         continue;

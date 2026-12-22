@@ -139,13 +139,29 @@ class FakeElement extends FakeTarget {
   }
 
   replaceChildren(...nodes) {
-    for (const c of this.children) c.parentNode = null;
-    this.children = [];
+    for (const c of [...this.children]) c.remove();
     this.append(...nodes);
+  }
+
+  // Focus as the browser has it: focusin reaches the ancestors, and removing the focused element (or one around it)
+  // takes the focus away with a focusout.
+  focus() {
+    globalThis.document.activeElement = this;
+    this.bubble(new FakeEvent('focusin', { target: this, relatedTarget: null }));
+  }
+
+  bubble(event) {
+    for (let n = this; n; n = n.parentNode) n.dispatchEvent(event);
   }
 
   remove() {
     if (!this.parentNode) return;
+    for (let n = globalThis.document.activeElement; n; n = n.parentNode) {
+      if (n !== this) continue;
+      const had = globalThis.document.activeElement;
+      globalThis.document.activeElement = null;
+      had.bubble(new FakeEvent('focusout', { target: had, relatedTarget: null }));
+    }
     this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
     this.parentNode = null;
   }
@@ -193,9 +209,20 @@ export function installDom() {
   globalThis.window = window;
   globalThis.requestAnimationFrame = (fn) => { queue.push(fn); return queue.length; };
   globalThis.cancelAnimationFrame = () => {};
+  const observers = [];
+  globalThis.ResizeObserver = class {
+    constructor(fn) { this.fn = fn; }
+    observe(el) { observers.push({ el, fn: this.fn }); }
+  };
   return {
     document,
     window,
+    // The element takes a new size, and whoever observes it hears of it.
+    resize(root, width, height) {
+      root.clientWidth = width;
+      root.clientHeight = height;
+      for (const o of observers) if (o.el === root) o.fn([{ target: root }]);
+    },
     newRoot(width = 1440, height = 900) {
       const root = document.createElement('div');
       root.clientWidth = width;
