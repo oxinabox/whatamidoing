@@ -112,8 +112,9 @@
 
 .card-desc { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-.card-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.login { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; }
+/* The author keeps up to 15 characters whole. Labels give way first: they shorten, or wrap to their own row. */
+.card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.login { flex: none; max-width: 15ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; }
 .stats {
   flex: none;
   display: flex;
@@ -158,12 +159,15 @@
 
 /* Badges and reviewers share a row; reviewers wrap onto more rows when there are many. */
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
-.labels { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+.labels { display: flex; gap: 4px; min-width: 0; }
 .label {
+  min-width: 0;
+  overflow: hidden;
   padding: 0 6px;
   border: 1px solid currentColor;
   border-radius: var(--radius);
   font-size: 11px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
