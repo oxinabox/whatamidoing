@@ -20,6 +20,11 @@ const TITLE = {
   sub: { size: 12, height: 22, pad: 10 },
 };
 const SUB_TITLE_MIN_SCALE = 0.5; // subgroup titles hide below this zoom
+// A group's title shrinks as the zoom falls below TITLE_SHRINK_FROM: 1 per unit of zoom, down to TITLE_MIN_SHARE of
+// its size, and never a font smaller than TITLE_MIN_PX on screen.
+const TITLE_SHRINK_FROM = 0.6;
+const TITLE_MIN_SHARE = 0.7;
+const TITLE_MIN_PX = 11;
 // The title sits this far above the plain padded outline, about the middle of the scallops, which bulge out
 // by up to a quarter of their chord. The height comes from the plain outline, so scallops never move it.
 const TITLE_LIFT = 14;
@@ -240,6 +245,12 @@ export function blobShape(rects, pad = GROUP_PAD, prev = null) {
   return { d: toPath(start, pieces), left: s.left, right: s.right, top: s.top, bottom: s.bottom, crest: [cx, crestY], counts };
 }
 
+// The share of its size a group's title is drawn at, at this zoom. Its font never drops below TITLE_MIN_PX.
+export function groupTitleShare(zoom) {
+  const share = Math.min(1, Math.max(TITLE_MIN_SHARE, 1 - (TITLE_SHRINK_FROM - zoom)));
+  return Math.max(TITLE_MIN_PX, TITLE.group.size * share) / TITLE.group.size;
+}
+
 // Whether a subgroup's title would touch its group's title on screen. a and b have crest (world) and box
 // ([width, height] in px, which is screen px because the title is drawn at 1 / scale).
 export function crowded(a, b, scale) {
@@ -367,7 +378,7 @@ export function createBlobs(svg, { titles } = {}) {
       rimLayer.append(rim);
     }
     (sub ? subTitles : groupTitles).append(title);
-    return { body, rim, title, pill, text, size, arms: [], hull: null, key: null, geom: null, counts: null, scale: 0, crest: null, box: [0, 0], seen: 0 };
+    return { body, rim, title, pill, text, size, arms: [], hull: null, key: null, geom: null, counts: null, scale: 0, crest: null, width: 0, box: [0, 0], seen: 0 };
   }
 
   // An arm is a rim, under the bodies, and a paint, at its own level. The rim is what shows past the arm's edge.
@@ -404,19 +415,23 @@ export function createBlobs(svg, { titles } = {}) {
       entry.rim.setAttribute('d', d);
       entry.title.classList.toggle('is-empty', entry.geom === null);
     }
-    // The title is drawn at 1 / scale, so it keeps its size on screen.
-    if (entry.geom && (moved || entry.scale !== scale)) {
-      entry.title.setAttribute('transform', `translate(${f(entry.crest[0])} ${f(entry.crest[1])}) scale(${1 / scale})`);
-      entry.scale = scale;
-    }
-    entry.title.classList.toggle('is-hidden', blob.parent !== null && scale < SUB_TITLE_MIN_SCALE);
+    // The title is drawn at its screen size over scale, so it keeps that size on screen. A group's shrinks when zoomed out.
+    const shrink = blob.parent === null ? groupTitleShare(scale) : 1;
+    let textChanged = false;
     if (entry.text.textContent !== blob.title) {
+      textChanged = true;
       entry.text.textContent = blob.title;
       const width = Math.round(blob.title.length * entry.size.size * 0.62) + 2 * entry.size.pad;
       entry.pill.setAttribute('width', width);
       entry.pill.setAttribute('x', -width / 2);
-      entry.box = [width, entry.size.height];
+      entry.width = width;
     }
+    if (entry.geom && (moved || textChanged || entry.scale !== scale)) {
+      entry.title.setAttribute('transform', `translate(${f(entry.crest[0])} ${f(entry.crest[1])}) scale(${shrink / scale})`);
+      entry.box = [entry.width * shrink, entry.size.height * shrink];
+      entry.scale = scale;
+    }
+    entry.title.classList.toggle('is-hidden', blob.parent !== null && scale < SUB_TITLE_MIN_SCALE);
 
     // An arm needs a card to start from, so a blob with no shape has none. Its start is on the cards' hull, which is
     // only worked out again when the cards moved. An arm whose far card did not move is skipped before that.
