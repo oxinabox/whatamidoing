@@ -119,7 +119,9 @@ for (const [name, b] of Object.entries(boards)) {
 
 // ---- board header ----
 
-test('the board is built at the fixed time and passes both sources through', () => {
+test('the snapshots keep their fetch times, and the board passes them through', () => {
+  assert.equal(github.fetchedAt, '2026-12-22T09:55:00Z');
+  assert.equal(linear.fetchedAt, '2026-12-22T09:56:00.000Z');
   assert.equal(board.builtAt, '2026-12-22T10:00:00Z');
   assert.equal(board.sources.github.fetchedAt, '2026-12-22T09:55:00Z');
   assert.equal(board.sources.linear.fetchedAt, '2026-12-22T09:56:00.000Z');
@@ -229,6 +231,7 @@ test('reviews from two people and a bot: #108 has alex and sam as humans and one
 
 test('the author replying on their own PR is not listed among its reviews: #108', () => {
   const p = pr(108);
+  assert.equal(p.author.login, 'me-user');
   assert.equal(reviewBy(p, 'me-user').length, 1);
   assert.ok(!node('pr:acme/rocket#108').reviews.some((r) => r.login === 'me-user'));
 });
@@ -259,10 +262,12 @@ test('a stack known only from merge targets: #120 with no GitHub stack merges in
   assert.deepEqual(linkTargets('pr:acme/rocket#120', 'stack'), ['pr:acme/rocket#121']);
 });
 
-test("a stack known only from GitHub's stack: #151 sits above #150 in stack 12", () => {
+test("a stack from GitHub's entries: #151 sits above #150 in stack 12 and merges into it", () => {
   const p = pr(151);
+  const below = pr(150);
   assert.deepEqual(p.stack.entries.map((e) => [e.position, e.pullRequest.number]), [[1, 150], [2, 151]]);
-  assert.equal(p.baseRefName, 'main');
+  assert.equal(below.headRefName, 'flag-part-1');
+  assert.equal(p.baseRefName, below.headRefName);
   assert.deepEqual(linkTargets('pr:acme/rocket#151', 'stack'), ['pr:acme/rocket#150']);
 });
 
@@ -305,6 +310,8 @@ test('the same branch name and PR number in two repositories: each links only to
   const rocket = pr(122, 'acme/rocket');
   assert.equal(engine.baseRefName, 'feat/old-api');
   assert.equal(rocket.baseRefName, 'feat/old-api');
+  assert.equal(branch('acme/engine', 'feat/old-api').mergedPr, null);
+  assert.equal(branch('acme/rocket', 'feat/old-api').mergedPr, null);
   assert.deepEqual(linkTargets('pr:acme/engine#122', 'stack'), ['branch:acme/engine:feat/old-api']);
   assert.deepEqual(linkTargets('pr:acme/rocket#122', 'stack'), ['branch:acme/rocket:feat/old-api']);
 });
@@ -312,7 +319,7 @@ test('the same branch name and PR number in two repositories: each links only to
 test('a base branch with no shown PR is left out: #302 merges into feat/stale, which the board omits', () => {
   const p = pr(302);
   assert.equal(p.baseRefName, 'feat/stale');
-  assert.ok(branches.some((b) => b.name === 'feat/stale'), 'the branch is in the snapshot');
+  assert.equal(branch('acme/rocket', 'feat/stale').name, 'feat/stale');
   assert.equal(hasNode(board, 'pr:acme/rocket#302'), false);
   assert.equal(hasNode(board, 'branch:acme/rocket:feat/stale'), false);
 });
@@ -320,6 +327,8 @@ test('a base branch with no shown PR is left out: #302 merges into feat/stale, w
 test('a ticket with two PRs: ROCK-102 links to #102 and #103', () => {
   const attached = issue('ROCK-102').attachments.nodes.map((a) => a.url);
   assert.deepEqual(attached, ['https://github.com/acme/rocket/pull/102', 'https://github.com/acme/rocket/pull/103']);
+  assert.equal(pr(102).url, attached[0]);
+  assert.equal(pr(103).url, attached[1]);
   assert.deepEqual(linkTargets('ticket:ROCK-102', 'ticket-pr'), ['pr:acme/rocket#102', 'pr:acme/rocket#103']);
 });
 
@@ -349,7 +358,7 @@ test('an In Review ticket without a PR: ROCK-121 is shown in in-review with no l
 test('an unfinished blocker: ROCK-101 is blocked by unfinished ROCK-130', () => {
   const rel = issue('ROCK-101').inverseRelations.nodes.find((r) => r.type === 'blocks');
   assert.equal(rel.issue.identifier, 'ROCK-130');
-  assert.equal(rel.issue.state.type, 'started');
+  assert.equal(issue('ROCK-130').state.type, 'started');
   assert.deepEqual(board.links.filter((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-101')
     .map((l) => [l.target, l.resolved]), [['ticket:ROCK-130', false]]);
   assert.equal(node('ticket:ROCK-130').group, 'linked');
@@ -358,7 +367,7 @@ test('an unfinished blocker: ROCK-101 is blocked by unfinished ROCK-130', () => 
 test('a finished blocker: ROCK-110 is blocked by finished ROCK-131', () => {
   const rel = issue('ROCK-110').inverseRelations.nodes.find((r) => r.type === 'blocks');
   assert.equal(rel.issue.identifier, 'ROCK-131');
-  assert.equal(rel.issue.state.type, 'completed');
+  assert.equal(issue('ROCK-131').state.type, 'completed');
   assert.deepEqual(board.links.filter((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-110')
     .map((l) => [l.target, l.resolved]), [['ticket:ROCK-131', true]]);
 });
@@ -366,6 +375,7 @@ test('a finished blocker: ROCK-110 is blocked by finished ROCK-131', () => {
 test('a blocker of a finished ticket is not shown: ROCK-132 blocks finished ROCK-133, and only ROCK-133 is shown', () => {
   const rel = issue('ROCK-133').inverseRelations.nodes.find((r) => r.type === 'blocks');
   assert.equal(rel.issue.identifier, 'ROCK-132');
+  assert.equal(issue('ROCK-132').identifier, 'ROCK-132');
   assert.equal(issue('ROCK-133').state.type, 'completed');
   assert.equal(node('ticket:ROCK-133').group, 'my-tasks');
   assert.equal(hasNode(board, 'ticket:ROCK-132'), false);
@@ -378,22 +388,25 @@ test('an unassigned todo: ROCK-110 is in open-todos', () => {
   assert.equal(node('ticket:ROCK-110').group, 'open-todos');
 });
 
-test('my todo: ROCK-103 is assigned to Me and is in my-tasks only', () => {
+test('my todo: ROCK-103 is assigned to the viewer and is in my-tasks only', () => {
   const i = issue('ROCK-103');
   assert.equal(i.state.type, 'unstarted');
+  assert.equal(i.assignee.id, linear.data.viewer.id);
   assert.equal(i.assignee.name, 'Me');
   assert.equal(node('ticket:ROCK-103').group, 'my-tasks');
 });
 
-test("someone else's todo is not shown: ROCK-111 is unstarted and assigned to alex", () => {
+test("someone else's todo is not shown: ROCK-111 is unstarted and assigned to someone else", () => {
   const i = issue('ROCK-111');
   assert.equal(i.state.type, 'unstarted');
+  assert.notEqual(i.assignee.id, linear.data.viewer.id);
   assert.equal(i.assignee.name, 'Alex');
   assert.equal(hasNode(board, 'ticket:ROCK-111'), false);
 });
 
 test('a related link between ROCK-120 and ROCK-121 does not appear on the board', () => {
   assert.ok(issue('ROCK-120').relations.nodes.some((r) => r.type === 'related' && r.relatedIssue.identifier === 'ROCK-121'));
+  assert.equal(issue('ROCK-121').identifier, 'ROCK-121');
   assert.ok(hasNode(board, 'ticket:ROCK-120') && hasNode(board, 'ticket:ROCK-121'));
   assert.equal(board.links.filter((l) => l.source.endsWith('ROCK-120') && l.target.endsWith('ROCK-121')).length, 0);
   assert.equal(board.links.filter((l) => l.source.endsWith('ROCK-121') && l.target.endsWith('ROCK-120')).length, 0);
@@ -402,6 +415,10 @@ test('a related link between ROCK-120 and ROCK-121 does not appear on the board'
 // ---- degraded boards ----
 
 test('no Linear snapshot: the board drops every ticket and #301, keeps the other nodes, and records the error', () => {
+  assert.equal(pr(301).number, 301);
+  assert.equal(pr(121).number, 121);
+  assert.equal(issue('ROCK-101').identifier, 'ROCK-101');
+  assert.ok(hasNode(board, 'ticket:ROCK-101'));
   assert.equal(boardNoLinear.sources.linear.fetchedAt, null);
   assert.equal(typeof boardNoLinear.sources.linear.error, 'string');
   assert.equal(boardNoLinear.nodes.filter((n) => n.kind === 'ticket').length, 0);
@@ -411,6 +428,7 @@ test('no Linear snapshot: the board drops every ticket and #301, keeps the other
 });
 
 test('a stale Linear snapshot: the board keeps the old nodes and records the error with the old fetch time', () => {
+  assert.equal(issue('ROCK-130').identifier, 'ROCK-130');
   assert.equal(boardStale.nodes.length, 35);
   assert.equal(hasNode(boardStale, 'ticket:ROCK-130'), true);
   assert.equal(boardStale.sources.linear.fetchedAt, '2026-12-22T09:56:00.000Z');

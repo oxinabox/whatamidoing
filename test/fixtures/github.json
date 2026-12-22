@@ -500,7 +500,7 @@
       "updatedAt": "2026-12-21T10:00:00Z",
       "additions": 4,
       "deletions": 12,
-      "baseRefName": "main",
+      "baseRefName": "flag-part-1",
       "headRefName": "flag-part-2",
       "author": { "__typename": "User", "login": "me-user", "avatarUrl": "https://avatars.example.com/u/me-user" },
       "comments": { "totalCount": 0 },

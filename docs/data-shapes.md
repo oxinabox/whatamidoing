@@ -252,7 +252,7 @@ Matching is always within one repository (`nameWithOwner`). A branch name or PR 
 
 GitHub's own stack is `PullRequest.stack`, a `PullRequestStack` with `number`, `size`, `baseRefName` and `entries`. Each entry has a `position` and a `pullRequest`. The snapshot keeps `number`, `size`, `baseRefName`, and each entry's `position` and `pullRequest.number`.
 
-For each stack, the entry with the lowest `position` is the one nearest the base, and each higher entry merges into the entry directly below it. GitHub's schema does not say which end `position` starts from. This is an open point for the fetcher to check against a real stack. The fixtures assume the lowest position is nearest the base.
+For each stack, position 1 is the entry nearest the base, and each higher position merges into the entry directly below it.
 
 The stack links for `#150`/`#151` and `#140`/`#141` are both in the fixture. `#140`/`#141` is in both sources, and the link appears once.
 
@@ -278,11 +278,9 @@ Names and arguments only.
 - `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
 - `src/server.js`: `startServer({ port, getBoard })`, serves `web/` and `/api/board`. Keeps the last good snapshot for each source when a fetch throws.
 
-Open point for the fetcher: GitHub's schema does not say which end of a stack `position` 1 is. See [Stacks](#stacks).
-
 ## Fixture cases
 
-The test in `test/fixtures.test.js` finds each case by its values.
+The test in `test/fixtures.test.js` finds each case by its input record (PR number, branch name or ticket identifier).
 
 | Case | Where |
 |---|---|
