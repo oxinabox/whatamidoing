@@ -1,6 +1,22 @@
-/* The status pill, top left. Its buttons take the zoom buttons' look from canvas.css (`.board-status button`). Colours and
+/* The status pill, top left. Its buttons copy the zoom buttons' look from canvas.css, with the same tokens. Colours and
    fonts come only from tokens (css/tokens.md). The width stops short of the zoom buttons and the minimap on the right.
    The root class is not `.status`: cards.css already uses that for a card's status chip. */
+.board-status button {
+  font: inherit;
+  color: var(--button-ink);
+  background: var(--button-bg);
+  border: 2px solid var(--button-border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  padding: 4px 10px;
+  min-width: 34px;
+  cursor: pointer;
+}
+.board-status button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--focus-halo);
+}
 .board-status {
   position: fixed;
   top: 12px;

@@ -13,6 +13,7 @@ const fresh = (min) => ({ fetchedAt: minsAgo(min), error: null });
 const failing = (fetchedAt, error) => ({ fetchedAt, error });
 const boardOf = (sources, nodes = [{ id: 'pr:acme/rocket#101' }]) => ({ builtAt: minsAgo(0), sources, nodes, groups: [], links: [] });
 const SERVER_DOWN = "The board's server has stopped. Start it again in your terminal.";
+const NOTICE = 'Linear has no active cycle right now.';
 const settle = () => new Promise((done) => globalThis.setImmediate(done));
 const reply = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
 
@@ -90,11 +91,18 @@ test('the pill shows the age of the older source, and each source has its own li
   assert.deepEqual(s.lines, ['GitHub: updated 2 min ago', 'Linear: updated 5 min ago']);
 });
 
-test('no active cycle is not a failure, and the empty sky says so', () => {
-  const s = statusOf({ board: boardOf({ github: fresh(2), linear: { ...fresh(2), noCycle: true } }, []) }, NOW);
+test('a notice is not a failure: it is shown as text, and the empty sky gives it as the reason', () => {
+  const s = statusOf({ board: boardOf({ github: fresh(2), linear: { ...fresh(2), notice: NOTICE } }, []) }, NOW);
   assert.equal(s.tone, 'ok');
-  assert.equal(s.text, 'No active cycle in Linear right now');
-  assert.equal(s.sky, 'All quiet here: nothing on the board right now. No active cycle in Linear right now.');
+  assert.equal(s.text, NOTICE);
+  assert.equal(s.errors.length, 0);
+  assert.equal(s.sky, `All quiet here: nothing on the board right now. ${NOTICE}`);
+});
+
+test('without a notice the pill shows the age, and the sky has no reason', () => {
+  const s = statusOf({ board: boardOf({ github: fresh(2), linear: fresh(2) }, []) }, NOW);
+  assert.equal(s.text, 'Updated 2 min ago');
+  assert.equal(s.sky, 'All quiet here: nothing on the board right now.');
 });
 
 test('a stopped server keeps the old board and says so in warning colour', () => {
@@ -147,11 +155,11 @@ test('a screen reader hears a failure once and its recovery, never the age ticki
   assert.equal(t.live.textContent, 'Back to normal.');
 });
 
-test('no active cycle is in normal colour and is not announced', async () => {
-  const t = setup(() => reply(boardOf({ github: fresh(2), linear: { ...fresh(2), noCycle: true } })));
+test('a notice is in normal colour and is not announced', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: { ...fresh(2), notice: NOTICE } })));
   await t.api.load();
   assert.equal(t.box.dataset.tone, 'ok');
-  assert.equal(t.text.textContent, 'No active cycle in Linear right now');
+  assert.equal(t.text.textContent, NOTICE);
   assert.equal(t.live.textContent, '');
 });
 

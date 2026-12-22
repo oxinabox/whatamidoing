@@ -87,7 +87,6 @@
 
 .canvas-slot :focus-visible,
 .canvas-controls button:focus-visible,
-.board-status button:focus-visible,
 .canvas-hint:focus-visible,
 .canvas-minimap-svg:focus-visible {
   outline: 3px solid var(--focus);
@@ -107,7 +106,6 @@
 }
 .canvas-bar { display: flex; gap: 6px; }
 .canvas-controls button,
-.board-status button,
 .canvas-hint {
   font: inherit;
   color: var(--button-ink);

@@ -5,7 +5,6 @@ const NAMES = { github: 'GitHub', linear: 'Linear' };
 const NOUNS = { github: 'pull requests', linear: 'tickets' };
 const SOURCES = ['github', 'linear'];
 const SERVER_DOWN = "The board's server has stopped. Start it again in your terminal.";
-const NO_CYCLE = 'No active cycle in Linear right now';
 const TICK_MS = 10_000; // the age text counts on this often, with no fetch
 const RETRY_MS = 2_000; // a 503 means the first board is still being built: ask again soon
 
@@ -41,19 +40,19 @@ function oldestOf(board) {
 }
 
 function lineOf(name, source, now) {
-  if (name === 'linear' && source.noCycle) return `${NAMES[name]}: no active cycle`;
   return source.fetchedAt ? `${NAMES[name]}: updated ${ago(source.fetchedAt, now)}` : `${NAMES[name]}: no data yet`;
 }
 
 // What the pill, its details and the sky say. Pure: the caller gives the state and the time.
+// A notice is something to say that is not a failure (such as "no active cycle"): shown as text in the normal colour.
 export function statusOf({ board, down = false, refreshError = null }, now) {
   if (!board) return { tone: down ? 'warn' : 'ok', text: down ? SERVER_DOWN : 'Building the board…', lines: [], errors: [], sky: null };
   const { sources } = board;
   const problems = failures(sources);
   if (refreshError) problems.push(`Refresh failed. ${refreshError}`);
-  const noCycle = sources.linear.noCycle === true;
-  const reason = problems.join(' ') || (noCycle ? `${NO_CYCLE}.` : '');
-  const shown = problems.join(' ') || (noCycle ? NO_CYCLE : `Updated ${ago(oldestOf(board), now)}`);
+  const notice = SOURCES.map((s) => sources[s].notice).find(Boolean) ?? '';
+  const reason = problems.join(' ') || notice;
+  const shown = problems.join(' ') || notice || `Updated ${ago(oldestOf(board), now)}`;
   return {
     tone: down || problems.length ? 'warn' : 'ok',
     text: down ? SERVER_DOWN : shown,
