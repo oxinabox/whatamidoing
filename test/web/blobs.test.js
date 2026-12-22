@@ -404,10 +404,6 @@ test('removing one tether keeps its blob: body and title stay, and both paths of
 });
 
 test('a drawn arm starts at the nearest point of the cards hull to its far card', () => {
-  const doc = fakeDocument();
-  const svg = doc.createElementNS('svg', 'svg');
-  const titles = doc.createElementNS('svg', 'svg');
-  const draw = createBlobs(svg, { titles });
   // The hull of the two card centres is the segment from (120, 55) to (420, 55). The arm's outline starts ARM_PAD =
   // 30 px out from the hull point nearest its far card. A far card at (1000, 450) is nearest the end (420, 55); one
   // at (270, 450) is nearest the middle (270, 55), which no card centre is, so only the hull can give it.
