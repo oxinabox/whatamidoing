@@ -78,7 +78,9 @@ function cardDetail(node) {
     ].filter(Boolean).join(' ');
   }
   if (node.kind === 'ticket') {
-    const who = node.mine ? 'Assigned to you.' : node.assignee ? `Assigned to ${node.assignee}.` : 'Unassigned.';
+    const who = node.mine ? 'Assigned to you.'
+      : node.assignee ? `Assigned to ${node.assignee}.`
+        : node.assignee === null ? 'Unassigned.' : 'Assignee unknown.';
     return [
       who,
       node.priority ? `Priority ${node.priority}.` : '',
@@ -208,11 +210,14 @@ function fillTicket(card, node) {
   const top = head('Ticket', null, node.identifier);
   top.append(el('span', 'status', node.status));
 
+  // null means nobody; a missing field means we do not know, so the card must not say "Unassigned".
   const meta = el('span', 'card-meta');
   if (node.assignee) {
     meta.append(avatar(node.assignee, node.avatarUrl), el('span', 'login', node.assignee));
-  } else {
+  } else if (node.assignee === null) {
     meta.append(el('span', 'avatar avatar--none'), el('span', 'login', 'Unassigned'));
+  } else {
+    meta.append(avatar('', null, 'avatar--none'), el('span', 'login', 'Assignee unknown'));
   }
   if (node.priority) meta.append(el('span', 'stats', node.priority));
   if (node.labels.length) meta.append(labels(node.labels));
