@@ -1,12 +1,23 @@
-// Blobs: soft outlines around the cards of a group or subgroup. Title at the top, a tether to each far card.
-// The outline is the hull of every card's core corners grown by one radius. One card gives a pill, never a box.
+// Blobs: cloud-like outlines around the cards of a group or subgroup, with the title on the outline's top.
+// The outline is the hull of the cards' core corners grown by a radius, and each straight edge is cut into
+// scallops that bulge outward. So it holds every card and has no long straight side.
+// Titles are candy pills sized in screen pixels: update(blobs, scale) gets the zoom.
 
 const NS = 'http://www.w3.org/2000/svg';
-// A group's padding leaves room for its title above the top of a subgroup, which sits closer to its cards.
+// Room between a group's outline and its cards, and the same for a subgroup.
 const GROUP_PAD = 44;
 const SUB_PAD = 8;
-const TITLE_TOP = 10;
+const SCALLOP = 110; // world length of one scallop along an edge
+const BULGE = 0.25; // a scallop bulges out by this share of its own chord
+const SAMPLES = 16; // points per piece when sampling the outline
+const TITLE = {
+  group: { size: 15, height: 30, pad: 14 },
+  sub: { size: 12, height: 22, pad: 10 },
+};
+const SUB_TITLE_MIN_SCALE = 0.5; // subgroup titles hide below this zoom
 const f = (v) => Math.round(v * 10) / 10;
+const add = (p, v, s) => [p[0] + v[0] * s, p[1] + v[1] * s];
+const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
 
 // Andrew's monotone chain. Returns the hull counter-clockwise (in x right, y down coordinates, left turns).
 export function hull(points) {
@@ -29,31 +40,80 @@ export function hull(points) {
   return lower.concat(upper);
 }
 
-// The outline of hull points grown by radius r: straight edges offset outward, arcs at each corner.
+// One cubic piece [control 1, control 2, end] of a circle about c, from p0 to p1, turning by delta radians.
+function arcPiece(c, r, p0, p1, delta) {
+  const a0 = Math.atan2(p0[1] - c[1], p0[0] - c[0]);
+  const a1 = Math.atan2(p1[1] - c[1], p1[0] - c[0]);
+  const k = (4 / 3) * Math.tan(delta / 4) * r;
+  return [
+    [p0[0] - k * Math.sin(a0), p0[1] + k * Math.cos(a0)],
+    [p1[0] + k * Math.sin(a1), p1[1] - k * Math.cos(a1)],
+    p1,
+  ];
+}
+
+// A scallop from p to q, bulging outward along nrm. It is a shallow arc whose bulge is BULGE of its chord.
+function bump(p, q, nrm) {
+  const half = Math.hypot(q[0] - p[0], q[1] - p[1]) / 2;
+  const x = 2 * Math.atan(2 * BULGE); // half the arc's angle, from tan(x / 2) = 2 * bulge / chord
+  const R = half / Math.sin(x);
+  const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  const c = [mid[0] - nrm[0] * R * Math.cos(x), mid[1] - nrm[1] * R * Math.cos(x)];
+  return arcPiece(c, R, p, q, 2 * x);
+}
+
+// The outline as cubic pieces from its start point, all turning the same way. Corners are arcs of radius r
+// about each hull point. Each hull edge is offset by r and cut into scallops.
 function outline(pts, r) {
   if (pts.length === 1) {
     const [x, y] = pts[0];
-    return `M${f(x - r)} ${f(y)} A${f(r)} ${f(r)} 0 1 1 ${f(x + r)} ${f(y)} A${f(r)} ${f(r)} 0 1 1 ${f(x - r)} ${f(y)} Z`;
+    const ring = [[x + r, y], [x, y + r], [x - r, y], [x, y - r]];
+    return { start: ring[0], pieces: ring.map((p, i) => arcPiece([x, y], r, p, ring[(i + 1) % 4], Math.PI / 2)) };
   }
   const n = pts.length;
   const normals = pts.map((p, i) => {
     const q = pts[(i + 1) % n];
-    const dx = q[0] - p[0];
-    const dy = q[1] - p[1];
-    const len = Math.hypot(dx, dy) || 1;
-    return [dy / len, -dx / len];
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    return [(q[1] - p[1]) / len, -(q[0] - p[0]) / len];
   });
-  const at = (p, nrm) => `${f(p[0] + nrm[0] * r)} ${f(p[1] + nrm[1] * r)}`;
-  let d = `M${at(pts[0], normals[0])}`;
+  const start = add(pts[0], normals[0], r);
+  const pieces = [];
   for (let i = 0; i < n; i++) {
     const next = (i + 1) % n;
-    d += ` L${at(pts[next], normals[i])} A${f(r)} ${f(r)} 0 0 1 ${at(pts[next], normals[next])}`;
+    const from = add(pts[i], normals[i], r);
+    const to = add(pts[next], normals[i], r);
+    const count = Math.max(1, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / SCALLOP));
+    for (let j = 0; j < count; j++) pieces.push(bump(lerp(from, to, j / count), lerp(from, to, (j + 1) / count), normals[i]));
+    const [a, b] = [normals[i], normals[next]];
+    const turn = Math.atan2(Math.abs(a[0] * b[1] - a[1] * b[0]), a[0] * b[0] + a[1] * b[1]);
+    pieces.push(arcPiece(pts[next], r, to, add(pts[next], b, r), turn));
   }
+  return { start, pieces };
+}
+
+// Points along the outline: enough to find its bounds and its topmost point.
+function sample(start, pieces) {
+  const pts = [start];
+  let p0 = start;
+  for (const [c1, c2, p1] of pieces) {
+    for (let s = 1; s <= SAMPLES; s++) {
+      const t = s / SAMPLES;
+      const u = 1 - t;
+      pts.push([0, 1].map((i) => u ** 3 * p0[i] + 3 * u * u * t * c1[i] + 3 * u * t * t * c2[i] + t ** 3 * p1[i]));
+    }
+    p0 = p1;
+  }
+  return pts;
+}
+
+function toPath(start, pieces) {
+  let d = `M${f(start[0])} ${f(start[1])}`;
+  for (const [c1, c2, p1] of pieces) d += ` C${f(c1[0])} ${f(c1[1])} ${f(c2[0])} ${f(c2[1])} ${f(p1[0])} ${f(p1[1])}`;
   return `${d} Z`;
 }
 
-// Shape of one blob from its cards, or null when it has none.
-// Returns the path and the bounds, so callers can place the title and check containment.
+// Shape of one blob from its cards, or null when it has none. d is the outline, left/right/top/bottom its
+// bounds, and crest its topmost point, where the title goes.
 export function blobShape(rects, pad = GROUP_PAD) {
   if (rects.length === 0) return null;
   const centres = [];
@@ -67,17 +127,17 @@ export function blobShape(rects, pad = GROUP_PAD) {
     const y1 = r.y + r.height - q;
     centres.push([x0, y0], [x1, y0], [x0, y1], [x1, y1]);
   }
-  const radius = reach + pad;
-  const pts = hull(centres);
-  const xs = pts.map((p) => p[0]);
-  const ys = pts.map((p) => p[1]);
-  const bounds = {
-    left: Math.min(...xs) - radius,
-    right: Math.max(...xs) + radius,
-    top: Math.min(...ys) - radius,
-    bottom: Math.max(...ys) + radius,
+  const { start, pieces } = outline(hull(centres), reach + pad);
+  const pts = sample(start, pieces);
+  const crest = pts.reduce((best, p) => (p[1] < best[1] ? p : best));
+  return {
+    d: toPath(start, pieces),
+    left: Math.min(...pts.map((p) => p[0])),
+    right: Math.max(...pts.map((p) => p[0])),
+    top: crest[1],
+    bottom: Math.max(...pts.map((p) => p[1])),
+    crest,
   };
-  return { d: outline(pts, radius), ...bounds, cx: (bounds.left + bounds.right) / 2 };
 }
 
 // Path from the nearest card of the blob to the nearest point of a far card.
@@ -116,23 +176,33 @@ export function createBlobs(svg) {
   const entries = new Map();
 
   function build(blob) {
+    const sub = blob.parent !== null;
+    const size = TITLE[sub ? 'sub' : 'group'];
     const shape = el(doc, 'path', { class: 'shape' });
-    const title = el(doc, 'text', { class: 'blob-title' });
-    const g = el(doc, 'g', { class: 'blob', 'data-group': blob.group, 'data-sub': blob.parent === null ? 'no' : 'yes' }, [shape, title]);
-    (blob.parent === null ? groupLayer : subLayer).append(g);
-    return { g, shape, title, tethers: [] };
+    const pill = el(doc, 'rect', { class: 'pill', y: -size.height / 2, height: size.height });
+    const text = el(doc, 'text', { class: 'blob-text', 'font-size': size.size });
+    const title = el(doc, 'g', { class: 'blob-title' }, [pill, text]);
+    const g = el(doc, 'g', { class: 'blob', 'data-group': blob.group, 'data-sub': sub ? 'yes' : 'no' }, [shape, title]);
+    (sub ? subLayer : groupLayer).append(g);
+    return { g, shape, title, pill, text, size, tethers: [] };
   }
 
-  function draw(entry, blob) {
+  function draw(entry, blob, scale) {
     const pad = blob.parent === null ? GROUP_PAD : SUB_PAD;
     const shape = blobShape(blob.rects, pad);
     entry.g.classList.toggle('is-empty', shape === null);
     if (shape) {
       entry.shape.setAttribute('d', shape.d);
-      entry.title.setAttribute('x', f(shape.cx));
-      entry.title.setAttribute('y', f(shape.top + TITLE_TOP));
+      // The title is drawn at 1 / scale, so it keeps its size on screen.
+      entry.title.setAttribute('transform', `translate(${f(shape.crest[0])} ${f(shape.crest[1])}) scale(${1 / scale})`);
     }
-    if (entry.title.textContent !== blob.title) entry.title.textContent = blob.title;
+    entry.title.classList.toggle('is-hidden', blob.parent !== null && scale < SUB_TITLE_MIN_SCALE);
+    if (entry.text.textContent !== blob.title) {
+      entry.text.textContent = blob.title;
+      const width = Math.round(blob.title.length * entry.size.size * 0.62) + 2 * entry.size.pad;
+      entry.pill.setAttribute('width', width);
+      entry.pill.setAttribute('x', -width / 2);
+    }
 
     const far = blob.tethers ?? [];
     while (entry.tethers.length < far.length) {
@@ -144,7 +214,8 @@ export function createBlobs(svg) {
     far.forEach((rect, i) => entry.tethers[i].setAttribute('d', tetherPath(blob.rects, rect)));
   }
 
-  function update(blobs) {
+  function update(blobs, scale) {
+    if (!(scale > 0)) throw new TypeError('update needs scale, the zoom');
     const keep = new Set();
     for (const blob of blobs) {
       keep.add(blob.id);
@@ -153,7 +224,7 @@ export function createBlobs(svg) {
         entry = build(blob);
         entries.set(blob.id, entry);
       }
-      draw(entry, blob);
+      draw(entry, blob, scale);
     }
     for (const [id, entry] of entries) {
       if (keep.has(id)) continue;

@@ -9,12 +9,13 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/links.css">
 <style>
-  body { margin: 0; padding: 16px; background: #8fe0fa; color: #14213d; font-family: system-ui, sans-serif; }
+  body { margin: 0; padding: 16px; background: var(--page-bg); color: var(--page-ink); font-family: var(--font-text); }
   h1 { font-size: 20px; margin: 0 0 8px; }
   p { margin: 0 0 12px; }
   .stage { position: relative; width: 1440px; height: 1000px; margin: 0 0 24px; overflow: hidden; color-scheme: light; background: var(--page-bg); color: var(--page-ink); border: var(--border); border-radius: var(--radius); }
   .stage.dark { color-scheme: dark; }
-  .stage svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+  .world { position: absolute; left: 0; top: 0; width: 1440px; height: 1000px; transform-origin: 0 0; }
+  .world svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
   .stub { position: absolute; box-sizing: border-box; padding: 8px 10px; border: var(--border); border-radius: var(--radius); box-shadow: var(--panel-shadow); background: var(--card-ticket-bg); color: var(--card-ticket-ink); font: 700 14px/1.3 var(--font-text); }
   .stub.pr { background: var(--card-reviewer-bg); color: var(--card-reviewer-ink); }
   .stub.mine { background: var(--card-mine-bg); color: var(--card-mine-ink); }
@@ -25,9 +26,12 @@
 <body>
 <h1>Links and blobs (made-up data)</h1>
 <p>Tab moves through the links. Enter or a click follows one; here it only shows which. Hover a card to see its links come to the front.</p>
+<p>The two lower stages are at zoom 0.4: lines, labels, ticks and titles keep their size on screen.</p>
 <p id="log" role="status">No link followed yet.</p>
 <div class="stage" id="stage-light" data-scheme="light"></div>
 <div class="stage dark" id="stage-dark" data-scheme="dark"></div>
+<div class="stage" id="stage-light-far" data-scheme="light"></div>
+<div class="stage dark" id="stage-dark-far" data-scheme="dark"></div>
 
 <script type="module">
   import { applyTheme } from './theme.js';
@@ -69,12 +73,18 @@
   const svgNs = 'http://www.w3.org/2000/svg';
   const log = document.getElementById('log');
 
-  function mount(stage) {
+  function mount(stage, scale) {
+    stage.style.width = `${1440 * scale}px`;
+    stage.style.height = `${1000 * scale}px`;
+    const world = document.createElement('div');
+    world.className = 'world';
+    world.style.transform = `scale(${scale})`;
+    stage.append(world);
     // Stacking, bottom to top: blobs, links, cards, then the front layer for the active card's links.
     const blobLayer = document.createElementNS(svgNs, 'svg');
     const linkLayer = document.createElementNS(svgNs, 'svg');
     const frontLayer = document.createElementNS(svgNs, 'svg');
-    stage.append(blobLayer, linkLayer);
+    world.append(blobLayer, linkLayer);
     for (const c of cards) {
       const stub = document.createElement('div');
       stub.className = `stub ${c.kind}`;
@@ -84,9 +94,9 @@
       stub.style.width = `${c.width}px`;
       stub.style.height = `${c.height}px`;
       stub.innerHTML = `${c.text}<small>${c.sub}</small>`;
-      stage.append(stub);
+      world.append(stub);
     }
-    stage.append(frontLayer);
+    world.append(frontLayer);
 
     const drawBlobs = createBlobs(blobLayer);
     const drawLinks = createLinks(linkLayer, {
@@ -96,8 +106,8 @@
       },
     });
     let activeId = null;
-    const paint = () => drawLinks.update({ links, rects, activeId });
-    drawBlobs.update(blobs);
+    const paint = () => drawLinks.update({ links, rects, activeId, scale });
+    drawBlobs.update(blobs, scale);
     paint();
     stage.addEventListener('pointerover', (event) => {
       const card = event.target.closest?.('[data-id]');
@@ -109,8 +119,10 @@
     });
   }
 
-  mount(document.getElementById('stage-light'));
-  mount(document.getElementById('stage-dark'));
+  mount(document.getElementById('stage-light'), 1);
+  mount(document.getElementById('stage-dark'), 1);
+  mount(document.getElementById('stage-light-far'), 0.4);
+  mount(document.getElementById('stage-dark-far'), 0.4);
 </script>
 </body>
 </html>
