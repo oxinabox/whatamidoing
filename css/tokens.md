@@ -65,7 +65,6 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 | `--group-my-tasks-bg` | colour | background of the `my-tasks` group frame |
 | `--group-open-todos-bg` | colour | background of the `open-todos` group frame |
 | `--group-in-review-bg` | colour | background of the `in-review` group frame |
-| `--group-linked-bg` | colour | background of the `linked` group frame |
 
 ## Hue rules
 

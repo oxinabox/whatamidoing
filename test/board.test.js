@@ -45,7 +45,7 @@ test('a blocker outside the cycle is built from its relation, with the null fiel
     kind: 'ticket',
     title: 'Out of cycle',
     url: 'https://linear.app/acme/issue/ROCK-999',
-    group: 'linked',
+    group: null,
     subgroup: null,
     extra: true,
     avatarUrl: null,
@@ -75,7 +75,7 @@ test('a branch name with # is encoded in its compare URL, and its slashes are ke
   assert.equal(node.url, 'https://github.com/acme/rocket/compare/main...feat/issue%2342');
 });
 
-test('a duplicate blocker counts as finished, and a backlog blocker does not', () => {
+test('a duplicate blocker counts as finished, so it is not shown; a backlog blocker is shown and unresolved', () => {
   const changed = JSON.parse(JSON.stringify(linear));
   const blocker = (identifier, type) => ({
     type: 'blocks',
@@ -86,9 +86,10 @@ test('a duplicate blocker counts as finished, and a backlog blocker does not', (
     blocker('ROCK-902', 'backlog'),
   );
   const built = buildBoard({ github, linear: changed, errors: { github: null, linear: null }, now: NOW });
-  const resolvedOf = (target) => built.links.find((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-101' && l.target === target).resolved;
-  assert.equal(resolvedOf('ticket:ROCK-901'), true);
-  assert.equal(resolvedOf('ticket:ROCK-902'), false);
+  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-901'), false);
+  assert.equal(built.links.some((l) => l.target === 'ticket:ROCK-901'), false);
+  const backlog = built.links.find((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-101' && l.target === 'ticket:ROCK-902');
+  assert.equal(backlog.resolved, false);
 });
 
 test('a branch whose head commit has no name or login is authored by unknown', () => {
@@ -100,6 +101,48 @@ test('a branch whose head commit has no name or login is authored by unknown', (
   }
   const built = buildBoard({ github: changed, linear, errors: { github: null, linear: null }, now: NOW });
   assert.equal(built.nodes.find((n) => n.id === 'branch:acme/rocket:feat/old-api').author, 'unknown');
+});
+
+const buildChanged = (edit) => {
+  const changed = JSON.parse(JSON.stringify(linear));
+  edit(changed.data.issues.nodes);
+  return buildBoard({ github, linear: changed, errors: { github: null, linear: null }, now: NOW });
+};
+const issueOf = (nodes, identifier) => nodes.find((i) => i.identifier === identifier);
+
+test("somebody else's ticket named In Review but completed is not shown, and has no link", () => {
+  const built = buildChanged((nodes) => {
+    issueOf(nodes, 'ROCK-120').state = { name: 'In Review', type: 'completed' };
+  });
+  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-120'), false);
+  assert.equal(built.links.some((l) => l.source === 'ticket:ROCK-120'), false);
+});
+
+test('a canceled blocker outside the cycle is not shown, and has no link', () => {
+  const built = buildChanged((nodes) => {
+    issueOf(nodes, 'ROCK-101').inverseRelations.nodes.push({
+      type: 'blocks',
+      issue: { id: 'lin_903', identifier: 'ROCK-903', title: 'Dropped idea', url: 'https://linear.app/acme/issue/ROCK-903', state: { name: 'Canceled', type: 'canceled' } },
+    });
+  });
+  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-903'), false);
+  assert.equal(built.links.some((l) => l.target === 'ticket:ROCK-903'), false);
+});
+
+test("somebody else's blocker finished in the cycle is not shown, even when its relation says unfinished", () => {
+  const built = buildChanged((nodes) => {
+    issueOf(nodes, 'ROCK-110').inverseRelations.nodes[0].issue.state = { name: 'In Progress', type: 'started' };
+  });
+  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-131'), false);
+  assert.equal(built.links.some((l) => l.target === 'ticket:ROCK-131'), false);
+});
+
+test("the viewer's own finished blocker keeps resolved true, even when its relation says unfinished", () => {
+  const built = buildChanged((nodes) => {
+    issueOf(nodes, 'ROCK-101').inverseRelations.nodes.find((r) => r.issue.identifier === 'ROCK-133').issue.state = { name: 'In Progress', type: 'started' };
+  });
+  assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-133').group, 'my-tasks');
+  assert.equal(built.links.find((l) => l.id === 'blocked-by:ticket:ROCK-101->ticket:ROCK-133').resolved, true);
 });
 
 test('with no GitHub snapshot the board is tickets only, and says why', () => {
