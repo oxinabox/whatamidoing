@@ -149,9 +149,10 @@ test('a ticket with no assignee field is unknown, not unassigned; null still mea
     mine: false, priority: null, labels: [], description: null,
   };
   const card = renderCard(outside);
-  assert.equal(withClass(card, 'login')[0].textContent, 'Assignee unknown');
-  assert.match(describedText(card), /Assignee unknown\./);
-  assert.doesNotMatch(card.textContent + describedText(card), /Unassigned/);
+  assert.equal(withClass(card, 'login').length, 0, 'no name line');
+  assert.equal(withClass(card, 'avatar').length, 0, 'no avatar ring in its place');
+  assert.equal(withClass(card, 'card-meta').length, 0, 'no empty row either');
+  assert.doesNotMatch(card.textContent + describedText(card), /assignee|unassigned/i);
   assert.equal(withClass(render('ticket:ROCK-110'), 'login')[0].textContent, 'Unassigned');
 });
 
