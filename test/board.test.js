@@ -45,7 +45,7 @@ test('a blocker outside the cycle is built from its relation, with the null fiel
     kind: 'ticket',
     title: 'Out of cycle',
     url: 'https://linear.app/acme/issue/ROCK-999',
-    group: 'linked',
+    group: null,
     subgroup: null,
     extra: true,
     avatarUrl: null,
@@ -75,7 +75,7 @@ test('a branch name with # is encoded in its compare URL, and its slashes are ke
   assert.equal(node.url, 'https://github.com/acme/rocket/compare/main...feat/issue%2342');
 });
 
-test('a duplicate blocker counts as finished, and a backlog blocker does not', () => {
+test('a duplicate blocker counts as finished, so it is not shown; a backlog blocker is shown and unresolved', () => {
   const changed = JSON.parse(JSON.stringify(linear));
   const blocker = (identifier, type) => ({
     type: 'blocks',
@@ -86,9 +86,10 @@ test('a duplicate blocker counts as finished, and a backlog blocker does not', (
     blocker('ROCK-902', 'backlog'),
   );
   const built = buildBoard({ github, linear: changed, errors: { github: null, linear: null }, now: NOW });
-  const resolvedOf = (target) => built.links.find((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-101' && l.target === target).resolved;
-  assert.equal(resolvedOf('ticket:ROCK-901'), true);
-  assert.equal(resolvedOf('ticket:ROCK-902'), false);
+  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-901'), false);
+  assert.equal(built.links.some((l) => l.target === 'ticket:ROCK-901'), false);
+  const backlog = built.links.find((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-101' && l.target === 'ticket:ROCK-902');
+  assert.equal(backlog.resolved, false);
 });
 
 test('a branch whose head commit has no name or login is authored by unknown', () => {
