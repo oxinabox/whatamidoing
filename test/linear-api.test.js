@@ -1,88 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fetchLinear } from '../src/sources/linear-api.js';
-import { readLinear } from '../src/sources/linear.js';
+import { checkShape } from '../src/sources/linear.js';
 
 const KEY = 'key-not-real-0000';
-
-// A GraphQL field as the query names it: its arguments as text, and its sub-selection if it has one.
-// Arguments sit in parentheses, which never nest in these queries, so each is cut out whole.
-function parseFields(query) {
-  const tokens = query.slice(query.indexOf('{')).match(/\w+|[{}()]|[^\w\s{}()]+/g);
-  let pos = 1;
-  const fields = () => {
-    const out = [];
-    while (tokens[pos] !== '}') {
-      const name = tokens[pos];
-      pos += 1;
-      let args = '';
-      if (tokens[pos] === '(') {
-        const start = pos + 1;
-        pos = tokens.indexOf(')', start);
-        args = tokens.slice(start, pos).join('');
-        pos += 1;
-      }
-      let sel = null;
-      if (tokens[pos] === '{') {
-        pos += 1;
-        sel = fields();
-      }
-      out.push({ name, args, sel });
-    }
-    pos += 1;
-    return out;
-  };
-  return fields();
-}
-
-// Answers a connection by the page size and cursor the query asks for. Its nodes carry only the fields selected.
-function connection(items, field, variables) {
-  const first = Number(/first:(\d+)/.exec(field.args)?.[1] ?? items.length);
-  const start = /after:\$after/.test(field.args) && variables.after ? Number(variables.after) : 0;
-  const page = items.slice(start, start + first);
-  const end = start + page.length;
-  const nodes = field.sel.find((s) => s.name === 'nodes').sel;
-  return {
-    pageInfo: { hasNextPage: end < items.length, endCursor: page.length ? String(end) : null },
-    nodes: page.map((item) => project(item, nodes, variables)),
-  };
-}
-
-// Returns only the fields selected. A field the stored data lacks is an error, as it is in GraphQL.
-function project(value, fields, variables) {
-  const out = {};
-  for (const f of fields) {
-    if (!(f.name in value)) throw new Error(`Cannot query field "${f.name}"`);
-    if (f.sel?.some((s) => s.name === 'nodes')) out[f.name] = connection(value[f.name], f, variables);
-    else if (f.sel) out[f.name] = value[f.name] === null ? null : project(value[f.name], f.sel, variables);
-    else out[f.name] = value[f.name];
-  }
-  return out;
-}
-
-const ROOTS = ['viewer', 'cycles', 'issues', 'issue'];
-function answer(store, query, variables) {
-  const data = {};
-  for (const f of parseFields(query)) {
-    if (!ROOTS.includes(f.name)) throw new Error(`Cannot query field "${f.name}"`);
-    if (f.name === 'issue') {
-      const found = store.issues.find((i) => i.id === variables.id);
-      data.issue = found ? project(found, f.sel, variables) : null;
-    } else if (f.name === 'viewer') {
-      data.viewer = project(store.viewer, f.sel, variables);
-    } else {
-      // The issues query names a cycle id, so the store returns only that cycle's tickets.
-      const items = f.name === 'issues' && /\$cycleId/.test(f.args)
-        ? store.issues.filter((i) => i.cycleId === variables.cycleId)
-        : store[f.name];
-      data[f.name] = connection(items, f, variables);
-    }
-  }
-  return data;
-}
 
 const reply = (status, body, headers = {}) => ({
   status,
@@ -90,33 +11,38 @@ const reply = (status, body, headers = {}) => ({
   headers: { get: (name) => headers[name.toLowerCase()] ?? null },
   text: async () => JSON.stringify(body),
 });
+const data = (d) => reply(200, { data: d });
+// A response whose body cannot be read, as when the connection drops while it is read.
+const unreadable = (status, headers = {}) => ({
+  status,
+  ok: status >= 200 && status < 300,
+  headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+  text: async () => { throw new TypeError('terminated'); },
+});
 
-// A fake fetch. Queued answers go first, and a string queued is a network failure. Then it answers from the store.
-function linearFetch(store, queued = []) {
+// Scripted answers: each request gets the next one, and a string is a network failure.
+// Every request is kept, so a test can check what was asked.
+function scripted(answers) {
   const calls = [];
   const fetch = async (url, init) => {
-    const body = JSON.parse(init.body);
-    calls.push({ url, init, body });
-    if (queued.length) {
-      const next = queued.shift();
-      if (typeof next === 'string') throw new TypeError(next);
-      return next;
-    }
-    try {
-      return reply(200, { data: answer(store, body.query, body.variables ?? {}) });
-    } catch (err) {
-      return reply(200, { data: null, errors: [{ message: err.message }] });
-    }
+    calls.push({ url, init, body: JSON.parse(init.body) });
+    const next = answers.shift();
+    if (next === undefined) throw new TypeError('the test has no scripted answer left');
+    if (typeof next === 'string') throw new TypeError(next);
+    return next;
   };
   return { fetch, calls };
 }
 
-const viewer = { id: 'usr_me', name: 'Me' };
+// A connection as Linear answers it. `more` is the cursor for the next page, or null for the last page.
+const conn = (nodes, more = null) => ({ nodes, pageInfo: { hasNextPage: more !== null, endCursor: more } });
 const cycle = { id: 'cyc_42', name: 'Cycle 42', number: 42, startsAt: '2026-12-14T00:00:00.000Z', endsAt: '2026-12-28T00:00:00.000Z' };
+const cyclesAnswer = (nodes = [cycle]) => data({ viewer: { id: 'usr_me', name: 'Alex Example' }, cycles: conn(nodes) });
+const issuesAnswer = (nodes, more = null) => data({ issues: conn(nodes, more) });
+const moreAnswer = (name, nodes, more = null) => data({ issue: { [name]: conn(nodes, more) } });
 
-const issue = (n, over = {}) => ({
+const issueNode = (n, over = {}) => ({
   id: `lin_${n}`,
-  cycleId: 'cyc_42',
   identifier: `ROCK-${n}`,
   title: `Ticket ${n}`,
   url: `https://linear.app/acme/issue/ROCK-${n}`,
@@ -129,50 +55,51 @@ const issue = (n, over = {}) => ({
   state: { name: 'In Progress', type: 'started' },
   assignee: { id: 'usr_me', name: 'Me', displayName: 'Me', avatarUrl: null },
   project: { name: 'Board' },
-  labels: [{ name: 'backend', color: '#4ea7fc' }],
-  inverseRelations: [],
-  attachments: [],
+  labels: conn([{ name: 'backend', color: '#4ea7fc' }]),
+  inverseRelations: conn([]),
+  attachments: conn([]),
   ...over,
 });
-
-const blocker = { type: 'blocks', issue: { id: 'lin_130', identifier: 'ROCK-130', title: 'Migrate the schema', url: 'https://linear.app/acme/issue/ROCK-130', state: { name: 'Backlog', type: 'backlog' } } };
+const blocker = (n) => ({
+  type: 'blocks',
+  issue: { id: `lin_${n}`, identifier: `ROCK-${n}`, title: `Blocker ${n}`, url: `https://linear.app/acme/issue/ROCK-${n}`, state: { name: 'Backlog', type: 'backlog' } },
+});
 const pr = { sourceType: 'github', title: 'acme/rocket#101', url: 'https://github.com/acme/rocket/pull/101' };
 
+// Fields the issues query must ask for, so each one reaches the snapshot.
+const ISSUE_FIELDS = ['identifier', 'title', 'url', 'description', 'priority', 'priorityLabel', 'estimate', 'dueDate', 'updatedAt',
+  'state', 'assignee', 'displayName', 'avatarUrl', 'project', 'labels', 'color', 'inverseRelations', 'attachments', 'sourceType', 'type'];
+const asks = (query, field) => new RegExp(`\\b${field}\\b`).test(query);
+
+// Returns true so it can be a rejects check. Fails if the key is in the error's message.
 function assertNoKey(err) {
   assert.ok(err instanceof Error);
   assert.ok(!err.message.includes(KEY), err.message);
   return true;
 }
 
-test('one page becomes the snapshot shape, which readLinear accepts', async () => {
-  const store = {
-    viewer,
-    cycles: [cycle],
-    issues: [
-      issue(101, { inverseRelations: [blocker], attachments: [pr] }),
-      issue(102, { assignee: null, project: null, estimate: null, dueDate: '2026-12-24', description: null }),
-    ],
-  };
-  const { fetch, calls } = linearFetch(store);
+test('one page becomes the snapshot the reader accepts, with the docs shape', async () => {
+  const { fetch, calls } = scripted([
+    cyclesAnswer(),
+    issuesAnswer([
+      issueNode(101, { inverseRelations: conn([blocker(130)]), attachments: conn([pr]) }),
+      issueNode(102, { assignee: null, project: null, estimate: null, dueDate: '2026-12-24', description: null }),
+    ]),
+  ]);
 
   const snapshot = await fetchLinear({ apiKey: KEY, fetch });
 
-  const dir = await mkdtemp(join(tmpdir(), 'linear-api-'));
-  const path = join(dir, 'snapshot.json');
-  await writeFile(path, JSON.stringify(snapshot));
-  assert.deepEqual(await readLinear({ path }), snapshot);
+  checkShape('snapshot', snapshot);
   assert.equal(snapshot.source, 'linear-api');
-  assert.deepEqual(snapshot.data.viewer, viewer);
+  assert.deepEqual(snapshot.data.viewer, { id: 'usr_me', name: 'Me' });
   assert.deepEqual(snapshot.data.cycle, cycle);
-  assert.deepEqual(snapshot.data.issues.nodes[0].inverseRelations.nodes[0].issue, {
-    id: 'lin_130', identifier: 'ROCK-130', title: 'Migrate the schema', url: 'https://linear.app/acme/issue/ROCK-130', state: { name: 'Backlog', type: 'backlog' },
-  });
-  assert.deepEqual(snapshot.data.issues.nodes[0].attachments.nodes, [pr]);
-  assert.equal(snapshot.data.issues.nodes[1].assignee, null);
-  assert.equal(snapshot.data.issues.nodes[1].project, null);
-  assert.equal(snapshot.data.issues.nodes[1].description, '');
-
-  assert.equal(calls.length, 2);
+  assert.deepEqual(Object.keys(snapshot.data.issues), ['nodes']);
+  const [first, second] = snapshot.data.issues.nodes;
+  assert.deepEqual(first.inverseRelations.nodes, [blocker(130)]);
+  assert.deepEqual(first.attachments.nodes, [pr]);
+  assert.equal(second.assignee, null);
+  assert.equal(second.project, null);
+  assert.equal(second.description, '');
   for (const call of calls) {
     assert.equal(call.init.headers.Authorization, KEY);
     assert.match(call.body.query, /^query /);
@@ -180,127 +107,208 @@ test('one page becomes the snapshot shape, which readLinear accepts', async () =
   }
 });
 
-test('a description longer than 240 characters is cut to 240', async () => {
-  const { fetch } = linearFetch({ viewer, cycles: [cycle], issues: [issue(1, { description: 'x'.repeat(300) })] });
+test('the cycle is asked for as the active one, and the tickets are asked for that cycle only', async () => {
+  const { fetch, calls } = scripted([cyclesAnswer(), issuesAnswer([])]);
+
+  await fetchLinear({ apiKey: KEY, fetch });
+
+  assert.match(calls[0].body.query, /cycles\(first: 1, filter: \{ isActive: \{ eq: true \} \}\)/);
+  const query = calls[1].body.query;
+  assert.match(query, /issues\(first: 50, after: \$after, filter: \{ cycle: \{ id: \{ eq: \$cycleId \} \} \}\)/);
+  assert.deepEqual(calls[1].body.variables, { after: null, cycleId: 'cyc_42' });
+  // The issues list and its three nested lists each ask for pageInfo with its cursor.
+  assert.equal(query.match(/pageInfo \{ hasNextPage endCursor \}/g)?.length, 4);
+  for (const field of ISSUE_FIELDS) assert.ok(asks(query, field), `the issues query lacks ${field}`);
+});
+
+test('with two active cycles, the tickets are asked for the first cycle only', async () => {
+  const other = { ...cycle, id: 'cyc_43', name: 'Cycle 43', number: 43 };
+  const { fetch, calls } = scripted([cyclesAnswer([cycle, other]), issuesAnswer([issueNode(1)])]);
+
   const snapshot = await fetchLinear({ apiKey: KEY, fetch });
-  assert.equal(snapshot.data.issues.nodes[0].description.length, 240);
+
+  assert.equal(snapshot.data.cycle.id, 'cyc_42');
+  assert.equal(calls[1].body.variables.cycleId, 'cyc_42');
+  assert.match(calls[1].body.query, /cycle: \{ id: \{ eq: \$cycleId \} \}/);
 });
 
 test('two pages of issues are read to the end, the second asked with the first cursor', async () => {
-  const issues = Array.from({ length: 60 }, (_, i) => issue(i + 1));
-  const { fetch, calls } = linearFetch({ viewer, cycles: [cycle], issues });
+  const first = Array.from({ length: 50 }, (_, i) => issueNode(i + 1));
+  const second = Array.from({ length: 10 }, (_, i) => issueNode(i + 51));
+  const { fetch, calls } = scripted([cyclesAnswer(), issuesAnswer(first, 'c50'), issuesAnswer(second)]);
 
   const snapshot = await fetchLinear({ apiKey: KEY, fetch });
 
   assert.equal(snapshot.data.issues.nodes.length, 60);
   assert.equal(snapshot.data.issues.nodes[59].identifier, 'ROCK-60');
-  assert.equal(calls.length, 3);
-  assert.equal(calls[1].body.variables.after, null);
-  assert.equal(calls[2].body.variables.after, '50');
+  assert.equal(calls[2].body.variables.after, 'c50');
+  assert.match(calls[2].body.query, /after: \$after/);
 });
 
-test('a nested list with more than its first page is read in full, and no list is cut short', async () => {
+test('a nested list with more than its first page is read in full, each page asked with its cursor', async () => {
   const labels = Array.from({ length: 25 }, (_, i) => ({ name: `label-${i}`, color: '#000000' }));
   const attachments = Array.from({ length: 12 }, (_, i) => ({ sourceType: 'github', title: `acme/rocket#${i}`, url: `https://github.com/acme/rocket/pull/${i}` }));
-  const { fetch, calls } = linearFetch({ viewer, cycles: [cycle], issues: [issue(1, { labels, attachments })] });
+  const { fetch, calls } = scripted([
+    cyclesAnswer(),
+    issuesAnswer([issueNode(1, { labels: conn(labels.slice(0, 10), 'l10'), attachments: conn(attachments.slice(0, 10), 'a10') })]),
+    moreAnswer('labels', labels.slice(10, 20), 'l20'),
+    moreAnswer('labels', labels.slice(20)),
+    moreAnswer('attachments', attachments.slice(10)),
+  ]);
 
   const snapshot = await fetchLinear({ apiKey: KEY, fetch });
 
   const [node] = snapshot.data.issues.nodes;
   assert.deepEqual(node.labels.nodes, labels);
   assert.deepEqual(node.attachments.nodes, attachments);
-  // Cycle, the one issue page, two more label pages and one more attachment page.
-  assert.equal(calls.length, 5);
-  assert.deepEqual(calls.slice(2).map((c) => c.body.variables.after), ['10', '20', '10']);
+  assert.deepEqual(calls.slice(2).map((c) => c.body.variables.after), ['l10', 'l20', 'a10']);
+  assert.match(calls[2].body.query, /labels\(first: 10, after: \$after\)/);
+  assert.equal(calls[2].body.variables.id, 'lin_1');
 });
 
-test('with two active cycles, the snapshot names the first and holds only its tickets', async () => {
-  const other = { ...cycle, id: 'cyc_43', name: 'Cycle 43', number: 43 };
-  const store = { viewer, cycles: [cycle, other], issues: [issue(1), issue(2, { cycleId: 'cyc_43' }), issue(3)] };
-  const { fetch, calls } = linearFetch(store);
+test('more than 20 blockers are read in full, and the last one is kept', async () => {
+  const first = Array.from({ length: 20 }, (_, i) => blocker(i + 1));
+  const { fetch, calls } = scripted([
+    cyclesAnswer(),
+    issuesAnswer([issueNode(100, { inverseRelations: conn(first, 'r20') })]),
+    moreAnswer('inverseRelations', [blocker(21)]),
+  ]);
 
   const snapshot = await fetchLinear({ apiKey: KEY, fetch });
 
-  assert.equal(snapshot.data.cycle.id, 'cyc_42');
-  assert.deepEqual(snapshot.data.issues.nodes.map((n) => n.identifier), ['ROCK-1', 'ROCK-3']);
-  assert.equal(calls[1].body.variables.cycleId, 'cyc_42');
+  const blockers = snapshot.data.issues.nodes[0].inverseRelations.nodes;
+  assert.equal(blockers.length, 21);
+  assert.equal(blockers[20].issue.identifier, 'ROCK-21');
+  assert.equal(calls[2].body.variables.after, 'r20');
+  assert.match(calls[2].body.query, /inverseRelations\(first: 20, after: \$after\)/);
+});
+
+test('a description longer than 240 characters is cut to 240', async () => {
+  const { fetch } = scripted([cyclesAnswer(), issuesAnswer([issueNode(1, { description: 'x'.repeat(300) })])]);
+  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
+  assert.equal(snapshot.data.issues.nodes[0].description.length, 240);
 });
 
 test('no active cycle throws a readable error with a code the caller can read', async () => {
-  const { fetch } = linearFetch({ viewer, cycles: [], issues: [] });
+  const { fetch } = scripted([cyclesAnswer([])]);
   await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => err.code === 'no-active-cycle'
     && /no active cycle/.test(err.message));
 });
 
+test('a null cycle node is a malformed answer, not a missing cycle', async () => {
+  const { fetch } = scripted([cyclesAnswer([null])]);
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => err.code === undefined
+    && /wrong shape: the cycle/.test(err.message));
+});
+
+test('a page without hasNextPage is malformed, not the last page', async () => {
+  const { fetch } = scripted([cyclesAnswer(), data({ issues: { nodes: [issueNode(1)], pageInfo: {} } })]);
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), /hasNextPage/);
+});
+
+test('a next page with no cursor stops the read', async () => {
+  const { fetch, calls } = scripted([cyclesAnswer(), data({ issues: { nodes: [], pageInfo: { hasNextPage: true, endCursor: null } } })]);
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), /gives no cursor/);
+  assert.equal(calls.length, 2);
+});
+
+test('a cursor that comes back stops the read, so the same page is not asked for again', async () => {
+  const { fetch, calls } = scripted([cyclesAnswer(), issuesAnswer([issueNode(1)], 'c1'), issuesAnswer([issueNode(2)], 'c1')]);
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), /repeats a cursor/);
+  assert.equal(calls.length, 3);
+});
+
 test('a rejected key says so, and is not retried', async () => {
-  const { fetch, calls } = linearFetch({}, [reply(401, { errors: [{ message: 'Authentication failed' }] })]);
-  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => /did not accept the API key/.test(err.message));
+  for (const status of [401, 403]) {
+    const { fetch, calls } = scripted([reply(status, { errors: [{ message: 'Authentication failed' }] })]);
+    await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), /did not accept the API key/);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('a 429 is decided by its status, so an unreadable body still gives Retry-After, with no retry', async () => {
+  const { fetch, calls } = scripted([unreadable(429, { 'retry-after': '120' })]);
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => /rate limiting/.test(err.message)
+    && err.retryAfterSeconds === 120);
   assert.equal(calls.length, 1);
 });
 
-test('an HTTP 429 gives the Retry-After seconds and is not retried', async () => {
-  const { fetch, calls } = linearFetch({}, [reply(429, {}, { 'retry-after': '30' })]);
-  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => /rate limiting/.test(err.message) && err.retryAfterSeconds === 30);
-  assert.equal(calls.length, 1);
-});
-
-test('a RATELIMITED error in the body is a rate limit, even with status 200', async () => {
+test('a RATELIMITED answer keeps Retry-After, on status 200 and on 400', async () => {
   const body = { data: null, errors: [{ message: 'Rate limit exceeded', extensions: { code: 'RATELIMITED' } }] };
-  const { fetch } = linearFetch({}, [reply(200, body)]);
-  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => /rate limiting/.test(err.message) && err.retryAfterSeconds === null);
+  for (const status of [200, 400]) {
+    const { fetch } = scripted([reply(status, body, { 'retry-after': '90' })]);
+    await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => /rate limiting/.test(err.message)
+      && err.retryAfterSeconds === 90);
+  }
 });
 
-test('errors in the body are a failure even when some data came back', async () => {
-  const partial = { data: { viewer, cycles: { nodes: [cycle] } }, errors: [{ message: 'Issue query failed' }] };
-  const { fetch } = linearFetch({}, [reply(200, partial)]);
+test('errors in the body fail the read even when some data came back', async () => {
+  const partial = { data: { viewer: { id: 'usr_me' }, cycles: conn([cycle]) }, errors: [{ message: 'Issue query failed' }] };
+  const { fetch } = scripted([reply(200, partial)]);
   await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), /Issue query failed/);
 });
 
 test('a network failure is retried, and the read succeeds on a later try', async () => {
-  const { fetch, calls } = linearFetch({ viewer, cycles: [cycle], issues: [issue(1)] }, ['fetch failed', 'fetch failed']);
+  const { fetch, calls } = scripted(['fetch failed', 'fetch failed', cyclesAnswer(), issuesAnswer([issueNode(1)])]);
   const snapshot = await fetchLinear({ apiKey: KEY, fetch });
   assert.equal(snapshot.data.issues.nodes.length, 1);
   assert.equal(calls.length, 4);
 });
 
-test('a network failure that keeps failing gives up after three tries with a readable message', async () => {
-  const { fetch, calls } = linearFetch({}, ['fetch failed', 'fetch failed', 'fetch failed']);
+test('a network failure that keeps failing gives up after three tries, with a readable message', async () => {
+  const { fetch, calls } = scripted(['fetch failed', 'fetch failed', 'fetch failed']);
   await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), /Linear could not be reached: fetch failed/);
   assert.equal(calls.length, 3);
 });
 
 test('a 5xx is retried, and the read succeeds on a later try', async () => {
-  const { fetch, calls } = linearFetch({ viewer, cycles: [cycle], issues: [] }, [reply(502, {}), reply(503, {})]);
+  const { fetch, calls } = scripted([reply(502, {}), reply(503, {}), cyclesAnswer(), issuesAnswer([])]);
   const snapshot = await fetchLinear({ apiKey: KEY, fetch });
   assert.equal(snapshot.data.issues.nodes.length, 0);
   assert.equal(calls.length, 4);
 });
 
 test('a 4xx other than auth or rate limit is not retried', async () => {
-  const { fetch, calls } = linearFetch({}, [reply(400, {})]);
+  const { fetch, calls } = scripted([reply(400, {})]);
   await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), /Linear answered 400/);
   assert.equal(calls.length, 1);
 });
 
 test('no key throws before any request is sent', async () => {
-  const { fetch, calls } = linearFetch({});
+  const { fetch, calls } = scripted([]);
   await assert.rejects(fetchLinear({ apiKey: '', fetch }), /No Linear API key/);
   assert.equal(calls.length, 0);
 });
 
-test('the key appears in no error message, even when Linear or the network echoes it', async () => {
-  const leaky = `request with ${KEY} failed`;
-  const echoed = reply(200, { data: null, errors: [{ message: `key ${KEY} is wrong` }] });
-
-  const network = linearFetch({}, [leaky, leaky, leaky]);
-  await assert.rejects(fetchLinear({ apiKey: KEY, fetch: network.fetch }), assertNoKey);
-
-  const body = linearFetch({}, [echoed]);
-  await assert.rejects(fetchLinear({ apiKey: KEY, fetch: body.fetch }), assertNoKey);
+test('the key echoed in a ticket title is removed from the snapshot', async () => {
+  const { fetch } = scripted([cyclesAnswer(), issuesAnswer([issueNode(1, { title: `Ticket ${KEY}` })])]);
+  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
+  assert.equal(snapshot.data.issues.nodes[0].title, 'Ticket [key]');
+  assert.ok(!JSON.stringify(snapshot).includes(KEY));
 });
 
-test('the key appears in no snapshot', async () => {
-  const { fetch } = linearFetch({ viewer, cycles: [cycle], issues: [issue(1)] });
-  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
-  assert.ok(!JSON.stringify(snapshot).includes(KEY));
+test('the key echoed in a nested-page error is removed from the message', async () => {
+  const { fetch } = scripted([
+    cyclesAnswer(),
+    issuesAnswer([issueNode(1, { identifier: `ROCK-${KEY}`, attachments: conn([pr], 'a10') })]),
+    data({ issue: null }),
+  ]);
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => assertNoKey(err)
+    && /attachments/.test(err.message));
+});
+
+test('no error in the chain carries the key, and no cause is kept', async () => {
+  const fetch = async () => {
+    throw Object.assign(new TypeError(`socket for ${KEY} dropped`), { cause: new Error(`peer ${KEY}`) });
+  };
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => {
+    for (let e = err; e; e = e.cause) assert.ok(!String(e.message).includes(KEY), e.message);
+    assert.equal(err.cause, undefined);
+    return true;
+  });
+});
+
+test('a malformed ticket fails with the path to the field', async () => {
+  const { fetch } = scripted([cyclesAnswer(), issuesAnswer([issueNode(1, { state: null })])]);
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), /data\.issues\.nodes\[0\]\.state/);
 });

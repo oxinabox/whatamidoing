@@ -1,10 +1,13 @@
 // Reads the active cycle and its tickets from Linear's GraphQL API. Sends queries only, never a mutation.
 import { setTimeout as wait } from 'node:timers/promises';
+import { checkShape, pageRule, pick, schema } from './linear.js';
 
 const ENDPOINT = 'https://api.linear.app/graphql';
 const RETRY_WAITS_MS = [100, 200];
 const TIMEOUT_MS = 30_000;
 const DESCRIPTION_CHARS = 240;
+// These statuses are final on their own, so their body is not read.
+const BY_STATUS = new Set([401, 403, 429]);
 
 // Nested lists: how many each call asks for, and the fields of each node.
 const NESTED = {
@@ -16,7 +19,7 @@ const NESTED = {
 const connection = (name, after = '') => `${name}(first: ${NESTED[name].first}${after}) { pageInfo { hasNextPage endCursor } nodes { ${NESTED[name].fields} } }`;
 
 const CYCLE_QUERY = `query Cycle {
-  viewer { id name }
+  viewer { id }
   cycles(first: 1, filter: { isActive: { eq: true } }) { nodes { id name number startsAt endsAt } }
 }`;
 
@@ -44,36 +47,6 @@ const rateLimited = (retryAfter) => {
   });
 };
 
-const ticketRef = (i) => ({
-  id: i.id,
-  identifier: i.identifier,
-  title: i.title,
-  url: i.url,
-  state: { name: i.state.name, type: i.state.type },
-});
-
-// Turns one issue as Linear sent it into the snapshot shape in docs/data-shapes.md.
-const mapIssue = (n) => ({
-  id: n.id,
-  identifier: n.identifier,
-  title: n.title,
-  url: n.url,
-  description: (n.description ?? '').slice(0, DESCRIPTION_CHARS),
-  priority: n.priority,
-  priorityLabel: n.priorityLabel,
-  estimate: n.estimate ?? null,
-  dueDate: n.dueDate ?? null,
-  updatedAt: n.updatedAt,
-  state: { name: n.state.name, type: n.state.type },
-  assignee: n.assignee
-    ? { id: n.assignee.id, name: n.assignee.name, displayName: n.assignee.displayName, avatarUrl: n.assignee.avatarUrl ?? null }
-    : null,
-  labels: { nodes: n.labels.nodes.map(({ name, color }) => ({ name, color })) },
-  project: n.project ? { name: n.project.name } : null,
-  inverseRelations: { nodes: n.inverseRelations.nodes.map(({ type, issue }) => ({ type, issue: ticketRef(issue) })) },
-  attachments: { nodes: n.attachments.nodes.map(({ sourceType, title, url }) => ({ sourceType, title, url })) },
-});
-
 const parse = (text) => {
   try {
     return JSON.parse(text);
@@ -82,17 +55,57 @@ const parse = (text) => {
   }
 };
 
-export async function fetchLinear({ apiKey, fetch = globalThis.fetch }) {
-  if (!apiKey) throw new Error('No Linear API key. Set LINEAR_API_KEY to a personal API key from Linear.');
-  // Every error message passes through here, so the key never leaves in one.
-  const scrub = (text) => String(text).replaceAll(apiKey, '[key]');
+// Reads every page of one connection. `load(after)` fetches the page after a cursor. A missing or
+// repeated cursor stops the read with an error, so a bad answer cannot make it loop.
+async function readAll(page, load, label) {
+  const nodes = [];
+  const cursors = new Set();
+  for (;;) {
+    checkShape('Linear answer', page, pageRule, label);
+    nodes.push(...page.nodes);
+    if (!page.pageInfo.hasNextPage) return nodes;
+    const { endCursor } = page.pageInfo;
+    if (!endCursor) throw new Error(`Linear says there is another page of ${label} but gives no cursor`);
+    if (cursors.has(endCursor)) throw new Error(`Linear repeats a cursor for ${label}, so the read is stopped`);
+    cursors.add(endCursor);
+    page = await load(endCursor);
+  }
+}
 
+// Turns the answer's cycle into the one the docs describe. A null name becomes "Cycle N".
+const named = (c) => (c !== null && typeof c === 'object' ? { ...c, name: c.name || `Cycle ${c.number}` } : c);
+// Cuts the description to the snapshot's length. A null one becomes ''.
+const issueOut = (n) => ({
+  ...n,
+  description: n.description === null ? '' : n.description?.slice?.(0, DESCRIPTION_CHARS),
+});
+
+// Replaces the key in every string of the snapshot, in case Linear echoes it back in a ticket.
+const redact = (value, key) => {
+  if (typeof value === 'string') return value.replaceAll(key, '[key]');
+  if (Array.isArray(value)) return value.map((v) => redact(v, key));
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redact(v, key)]));
+  }
+  return value;
+};
+
+// The one way an error leaves fetchLinear. The key is removed from the message, and no `cause` is
+// kept, since a cause can carry the key too. The code and Retry-After survive.
+const cleanError = (err, key) => {
+  const out = new Error(String(err.message).replaceAll(key, '[key]'));
+  if (err.code) out.code = err.code;
+  if (err.retryAfterSeconds !== undefined) out.retryAfterSeconds = err.retryAfterSeconds;
+  return out;
+};
+
+async function readSnapshot(apiKey, fetch) {
   // Retries network failures and 5xx answers. Other answers are final.
   async function send(query, variables) {
     for (let attempt = 0; ; attempt += 1) {
       const canRetry = attempt < RETRY_WAITS_MS.length;
       let res;
-      let text;
+      let text = '';
       try {
         res = await fetch(ENDPOINT, {
           method: 'POST',
@@ -100,9 +113,9 @@ export async function fetchLinear({ apiKey, fetch = globalThis.fetch }) {
           body: JSON.stringify({ query, variables }),
           signal: globalThis.AbortSignal.timeout(TIMEOUT_MS),
         });
-        text = await res.text();
+        if (!BY_STATUS.has(res.status)) text = await res.text();
       } catch (err) {
-        if (!canRetry) throw new Error(scrub(`Linear could not be reached: ${err.message}`));
+        if (!canRetry) throw new Error(`Linear could not be reached: ${err.message}`);
         await wait(RETRY_WAITS_MS[attempt]);
         continue;
       }
@@ -121,56 +134,49 @@ export async function fetchLinear({ apiKey, fetch = globalThis.fetch }) {
     if (body?.errors?.length) {
       // Linear marks these in extensions, and sends some with status 200 or 400.
       const kinds = body.errors.map((e) => `${e.extensions?.code ?? ''} ${e.extensions?.type ?? ''}`).join(' ');
-      if (/rate.?limit/i.test(kinds)) throw rateLimited(null);
+      if (/rate.?limit/i.test(kinds)) throw rateLimited(res.headers.get('retry-after'));
       if (/auth/i.test(kinds)) throw badKey();
-      throw new Error(scrub(`Linear error: ${body.errors.map((e) => e.message).join('; ')}`));
+      throw new Error(`Linear error: ${body.errors.map((e) => e.message).join('; ')}`);
     }
     if (!res.ok) throw new Error(`Linear answered ${res.status}`);
     if (!body?.data) throw new Error('Linear answer had no data');
     return body.data;
   }
 
-  // A nested list can hold more than its first page, so the rest is fetched for that one issue.
+  // A nested list can hold more than its first page, so the rest is read for that one issue.
   async function allNested(issue) {
     for (const name of Object.keys(NESTED)) {
-      const list = issue[name];
-      while (list.pageInfo.hasNextPage) {
-        const { issue: more } = await graphql(moreQuery(name), { id: issue.id, after: list.pageInfo.endCursor });
-        const page = more?.[name];
-        if (!page) throw new Error(`Linear did not return ${name} for ${issue.identifier}`);
-        list.nodes.push(...page.nodes);
-        list.pageInfo = page.pageInfo;
-      }
+      const load = (after) => graphql(moreQuery(name), { id: issue.id, after }).then((d) => d.issue?.[name]);
+      issue[name] = { nodes: await readAll(issue[name], load, `${issue.identifier} ${name}`) };
     }
-    return issue;
   }
 
   const { viewer, cycles } = await graphql(CYCLE_QUERY);
-  const cycle = cycles.nodes[0];
-  if (!cycle) throw Object.assign(new Error('Linear has no active cycle right now.'), { code: 'no-active-cycle' });
-
-  const issues = [];
-  let after = null;
-  for (;;) {
-    const { issues: page } = await graphql(ISSUES_QUERY, { after, cycleId: cycle.id });
-    for (const issue of page.nodes) issues.push(await allNested(issue));
-    if (!page.pageInfo.hasNextPage) break;
-    after = page.pageInfo.endCursor;
+  // A null node is a malformed answer, not an empty list, so only an empty list means no cycle.
+  if (Array.isArray(cycles?.nodes) && cycles.nodes.length === 0) {
+    throw Object.assign(new Error('Linear has no active cycle right now.'), { code: 'no-active-cycle' });
   }
+  const cycle = named(cycles?.nodes?.[0]);
+  checkShape('Linear answer', cycle, schema.data.cycle, 'the cycle');
 
-  return {
+  const loadIssues = (after) => graphql(ISSUES_QUERY, { after, cycleId: cycle.id }).then((d) => d.issues);
+  const issues = await readAll(await loadIssues(null), loadIssues, 'the issues');
+  for (const issue of issues) await allNested(issue);
+
+  const snapshot = pick({
     fetchedAt: new Date().toISOString(),
     source: 'linear-api',
-    data: {
-      viewer: { id: viewer.id, name: viewer.name },
-      cycle: {
-        id: cycle.id,
-        name: cycle.name || `Cycle ${cycle.number}`,
-        number: cycle.number,
-        startsAt: cycle.startsAt,
-        endsAt: cycle.endsAt,
-      },
-      issues: { nodes: issues.map(mapIssue) },
-    },
-  };
+    data: { viewer: { id: viewer?.id, name: 'Me' }, cycle, issues: { nodes: issues.map(issueOut) } },
+  }, schema);
+  checkShape('Linear answer', snapshot);
+  return snapshot;
+}
+
+export async function fetchLinear({ apiKey, fetch = globalThis.fetch }) {
+  if (!apiKey) throw new Error('No Linear API key. Set LINEAR_API_KEY to a personal API key from Linear.');
+  try {
+    return redact(await readSnapshot(apiKey, fetch), apiKey);
+  } catch (err) {
+    throw cleanError(err, apiKey);
+  }
 }
