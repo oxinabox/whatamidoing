@@ -1029,7 +1029,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       held = null;
       followers = [];
       settleDrop(n);
-      onEnd();
+      onEnd([n]); // what the person dragged: what the drop moved besides is placed automatically
     },
     // After a refresh or a reload, cards may lie on each other: one grew, or its text is set in another font. The taller
     // one stays where it is and does what a dropped card does.
@@ -1072,10 +1072,11 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     releaseBlob() {
       if (!cloud) return;
       if (cloud.pending) applyCloud();
-      for (const n of cloud.cards) n.pinned = true;
+      const { cards } = cloud;
+      for (const n of cards) n.pinned = true;
       cloud = null;
       settleBody(nodes, groups, away);
-      onEnd();
+      onEnd(cards);
     },
     // A cancelled cloud drag puts every card back where the drag began. Nothing was dropped, so nothing is changed.
     cancelBlob() {
@@ -1205,7 +1206,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
 }
 
 // The place a stored view and card positions live:
-// {view, nodes: {id: [x, y, pinned, tether, "group/subgroup"]}, away: ["group/sub"]}.
+// {view, nodes: {id: [x, y, pinned, tether, "group/subgroup"]}, away: ["group/sub"], builtAt: newest board saved}.
 export function createPositionStore(storage, key = 'whatamidoing.canvas.2') {
   const empty = () => ({ view: null, nodes: {}, away: [] });
   return {

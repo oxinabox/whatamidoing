@@ -376,9 +376,64 @@ test('when a saved card arrives during the first placing, the others are placed 
   const view = open(sourced(OTHERS, 'linear'), MINE_AT, memoryStorage(), { run: false });
   view.canvas.show(sourced(CARDS));
   assert.equal(saved(view.storage).nodes['pr:n1'], undefined, 'not placed all at once, in the call that gave the board');
+  assert.ok(view.slot('pr:mine').classList.contains('placing'), 'a card that comes meanwhile is hidden like the others');
   env.runFrames();
   assert.equal(saved(view.storage).nodes['pr:n1'].length, 5);
-  assert.ok(!view.slot('pr:n1').classList.contains('placing'));
+  assert.ok(CARDS.every((c) => !view.slot(c.id).classList.contains('placing')));
+});
+
+const builtAt = (minute, board) => ({ ...board, builtAt: `2026-12-22T10:0${minute}:00Z` });
+const LATER = [...CARDS, card('pr:later', 'in-review')];
+
+test('a tab that was still placing does not replace what another tab has saved meanwhile', () => {
+  const storage = memoryStorage();
+  const frame = globalThis.requestAnimationFrame;
+  const held = [];
+  globalThis.requestAnimationFrame = (fn) => held.push(fn); // the first tab is in the background: no frames yet
+  open(sourced(CARDS), null, storage, { run: false });
+  globalThis.requestAnimationFrame = frame;
+  const other = open(sourced(CARDS), null, storage);
+  drag(other, 'pr:n1', 500, -700);
+  const { nodes } = saved(storage);
+  held.forEach(frame);
+  env.runFrames();
+  assert.deepEqual(saved(storage).nodes, nodes);
+});
+
+test('a board that waited through a drag does not forget a card that a newer board has brought to another tab', () => {
+  const a = open(builtAt(0, sourced(CARDS)), MINE_AT);
+  const b = open(builtAt(0, sourced(CARDS)), null, a.storage);
+  const drop = press(b, b.slot('ticket:MINE').firstChild, -40, 30);
+  b.show(builtAt(1, sourced(CARDS)));
+  a.show(builtAt(2, sourced(LATER)));
+  const record = saved(a.storage).nodes['pr:later'];
+  drop();
+  assert.deepEqual(saved(a.storage).nodes['pr:later'], record);
+  assert.deepEqual(saved(a.storage).nodes['ticket:MINE'].slice(0, 2), [2960, 1530], 'the drag is saved');
+});
+
+test('a tab with an older board saves what its person drags, and nothing else', () => {
+  const a = open(builtAt(0, sourced(CARDS)), MINE_AT);
+  const b = open(builtAt(0, sourced(CARDS)), null, a.storage);
+  a.show(builtAt(2, sourced(LATER)));
+  const before = saved(a.storage);
+  b.show(builtAt(1, sourced(change(CARDS.filter((n) => n.id !== 'ticket:n4'), 'pr:n1', { group: 'open-todos' }))));
+  assert.deepEqual(saved(a.storage).nodes, before.nodes, 'a re-homed and a missing card are left as saved');
+  drag(b, 'pr:mine', 40, 30);
+  assert.deepEqual(saved(a.storage).nodes, { ...before.nodes, 'pr:mine': [2440, 1530, true, GROUP_TETHER, 'in-review/'] });
+  assert.equal(saved(a.storage).builtAt, '2026-12-22T10:02:00Z');
+});
+
+test('a card pushed by a drag does not replace the place another tab has given it since', () => {
+  const a = open(sourced(CARDS), MINE_AT);
+  const b = open(sourced(CARDS), null, a.storage);
+  drag(a, 'pr:mine', 500, -400);
+  drag(b, 'ticket:MINE', -600, 0); // onto where the second tab still has it
+  assert.notDeepEqual(b.at()['pr:mine'], [2400, 1500], 'it was pushed here');
+  assert.deepEqual(saved(a.storage).nodes['pr:mine'].slice(0, 2), [2900, 1100]);
+  assert.deepEqual(saved(a.storage).nodes['ticket:MINE'].slice(0, 2), [2400, 1500]);
+  b.show(sourced(CARDS));
+  assert.deepEqual(b.at()['pr:mine'], [2900, 1100], 'taken over with the next board');
 });
 
 test('a board that changes nothing writes nothing', () => {

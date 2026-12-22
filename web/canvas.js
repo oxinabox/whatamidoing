@@ -42,6 +42,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   const items = new Map(); // id -> { data, node, slot, stopSig }
   let groups = [], links = [];
   let sources = null; // the board's account of its sources; null before the first board
+  let builtAt; // when the board on the screen was built
   let blobList = [], rects = new Map();
   let drawnK = null; // the zoom the cards, blobs and links were last drawn at
   let hoverId = null, focusId = null;
@@ -230,16 +231,27 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // Never saves a drag in progress (the drop or cancel saves what it settles on), a board still being placed, or
   // anything before the first board. Only what this tab has changed is written, into what is stored at that moment.
   // Only a board with every source good may forget a card: one of either kind may be missing because a source failed.
-  function persist() {
+  // Older never replaces newer. A tab with an older board than the newest one saved writes only what its person has
+  // just `dragged`, and forgets nothing. And an automatic place never replaces one that another tab has saved since
+  // this tab last read it: that one is taken over with the next board.
+  function persist(dragged = []) {
     if (dragging || placing || !sources || !viewSet) return;
     const now = savedOf([...items.values()].map(({ node }) => layout.placeOf(node))); // where a drop is easing to
-    const changed = Object.entries(now).filter(([id, record]) => !sameJson(known[id], record));
+    const held = new Set(dragged.map((n) => n.id));
+    let changed = Object.entries(now).filter(([id, record]) => held.has(id) || !sameJson(known[id], record));
     const failed = Object.values(sources).some((s) => s.error || !s.fetchedAt);
-    const gone = failed ? [] : Object.keys(known).filter((id) => !items.has(id));
-    const away = layout.away();
+    let gone = failed ? [] : Object.keys(known).filter((id) => !items.has(id));
+    let away = layout.away();
     const viewChanged = !sameJson(view, knownView);
     if (!changed.length && !gone.length && !viewChanged && sameJson(away, knownAway)) return;
     const stored = store.load();
+    const older = Date.parse(builtAt) < Date.parse(stored.builtAt);
+    changed = changed.filter(([id]) => held.has(id)
+      || (!older && (!stored.nodes?.[id] || sameJson(stored.nodes[id], seen[id]))));
+    if (older) {
+      gone = [];
+      if (!held.size) away = knownAway;
+    }
     const nodes = { ...stored.nodes, ...Object.fromEntries(changed) };
     for (const id of gone) {
       delete nodes[id];
@@ -249,6 +261,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       view: viewChanged || !stored.view ? view : stored.view,
       nodes,
       away: mergeKeys(knownAway, stored.away ?? [], away),
+      builtAt: older ? stored.builtAt : builtAt,
     });
     Object.assign(known, Object.fromEntries(changed));
     if (wrote) { // only what this tab wrote: the rest of what is stored it has not taken over yet
@@ -277,10 +290,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   }
   // The layout has come to rest, after a first placement or a drop. A placed board is drawn and shown by the next
   // frame, and a board with no stored view starts on the centre group, which is only known now.
-  function settled() {
+  function settled(dragged) {
     if (placing) { placing = false; revealing = true; }
     startView();
-    persist();
+    persist(dragged);
   }
   function startView() {
     if (viewSet || !items.size) return;
@@ -723,6 +736,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (dragging) { pendingBoard = board; return; } // nothing changes under a drag: the drop applies it
     groups = board.groups;
     sources = board.sources ?? {};
+    builtAt = board.builtAt;
     const ids = new Set(board.nodes.map((n) => n.id));
     if (gesture?.nodeId && !ids.has(gesture.nodeId)) gesture.cancel();
     for (const [id, item] of items) {
@@ -730,7 +744,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       item.slot.remove();
       items.delete(id);
     }
-    const added = [];
+    const added = new Set();
     for (const data of board.nodes) {
       const item = items.get(data.id);
       if (item) {
@@ -748,8 +762,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         x: 0, y: 0, pinned: false, tether: 0,
       };
       const slot = mountSlot(data);
+      if (placing) slot.classList.add('placing'); // hidden like the others until the first placing is done
       items.set(data.id, { data, node, slot, stopSig: '', pose: '' });
-      added.push(node);
+      added.add(node);
     }
     links = board.links.filter((l) => items.has(l.source) && items.has(l.target));
     const nodes = board.nodes.map((d) => items.get(d.id).node); // the board's order, so placing is always the same
@@ -761,9 +776,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
     layout.settle(); // a drop still easing goes where it was going first, so it cannot undo what is taken over
     const theirs = takeOver(); // never under a drag: the board waits for the drop
-    for (const node of [...added, ...nodes.filter((n) => theirs.ids.has(n.id))]) {
+    for (const node of nodes) {
       const pos = known[node.id];
-      if (pos) [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
+      if (!pos || !(added.has(node) || theirs.ids.has(node.id))) continue;
+      [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
     }
     // The saved group is the one baseline: a card now in another group or subgroup is placed there like a new one.
     // One the person pulled out on a tether (dropped there, so pinned) stays, and only its arm goes to the new cloud.
