@@ -63,6 +63,15 @@ test('a stack entry below a PR that is not in the list gives no link', () => {
   assert.deepEqual(findStacks(prs, []), []);
 });
 
+test('a fork PR head is never a merge target, but a fork PR can still merge into one', () => {
+  const fork = { ...pr('acme/rocket', 8, 'main', 'main'), isCrossRepository: true };
+  assert.deepEqual(findStacks([fork, pr('acme/rocket', 9, 'main', 'nine')], []), []);
+  const forkChild = { ...pr('acme/rocket', 10, 'feat', 'x'), isCrossRepository: true };
+  assert.deepEqual(findStacks([forkChild], [branch('acme/rocket', 'feat')]), [
+    link('pr:acme/rocket#10', 'branch:acme/rocket:feat'),
+  ]);
+});
+
 test('a base name in another repository is not a match', () => {
   const prs = [pr('acme/engine', 5, 'feat/x', 'a')];
   assert.deepEqual(findStacks(prs, [branch('acme/rocket', 'feat/x')]), []);

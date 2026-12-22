@@ -11,7 +11,8 @@ export function findStacks(prs, branches) {
   const targets = new Map();
   const add = (key, id) => targets.set(key, [...(targets.get(key) ?? []), id]);
   for (const b of branches) add(`${b.repository.nameWithOwner}:${b.name}`, branchId(b.repository.nameWithOwner, b.name));
-  for (const p of prs) add(`${p.repository.nameWithOwner}:${p.headRefName}`, prId(p.repository.nameWithOwner, p.number));
+  // A fork's branch lives in the fork, so its name must not match a base in this repository.
+  for (const p of prs.filter((p) => !p.isCrossRepository)) add(`${p.repository.nameWithOwner}:${p.headRefName}`, prId(p.repository.nameWithOwner, p.number));
 
   // A Map keyed by id keeps each link once, even when two sources give it.
   const links = new Map();
