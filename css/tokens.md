@@ -1,0 +1,74 @@
+# Theme tokens
+
+The one list of what every theme file (`css/themes/<id>.css`) must declare, in `:root[data-look="<id>"]{...}`. The page picks a theme by `data-look` on `<html>`. A token is added or dropped here and nowhere else.
+
+- **colour**: written `light-dark(#rrggbb, #rrggbb)` (light scheme, dark scheme), six hex digits each, so the contrast tests can read it.
+- **any**: any CSS value of the kind named; it may use `light-dark()`, gradients, other tokens (`var(--ink)`) and the theme's own `--helpers`.
+
+The board's own styles paint only with these tokens and hold no colour, shadow, radius or font of their own.
+
+| token | kind | what it paints |
+|---|---|---|
+| `--font-text` | any | font family of the page's text, cards and buttons |
+| `--font-head` | any | font family of group titles and the page title |
+| `--font-code` | any | font family of ticket ids, PR numbers and branch names |
+| `--page-bg` | any | `background` of the page |
+| `--page-ink` | colour | text on the page: the title and group titles |
+| `--page-ink-soft` | colour | quieter text on the page: the sources line and the footer |
+| `--panel-bg` | any | `background` of the header and status panels |
+| `--border` | any | `border` of panels, cards and group frames |
+| `--radius` | any | corner radius of panels, cards and buttons |
+| `--panel-shadow` | any | `box-shadow` of panels and cards |
+| `--ink` | colour | text on a panel |
+| `--ink-soft` | colour | quieter text on a panel: times, counts, error text |
+| `--focus` | colour | the keyboard focus ring |
+| `--focus-halo` | colour | a ring around the focus ring, so it shows on any colour |
+| `--button-bg` | any | `background` of the buttons |
+| `--button-ink` | colour | text of the buttons |
+| `--button-border` | any | `border` of the buttons |
+| `--card-ready-bg` | colour | background of a PR card whose turn is `ready` |
+| `--card-ready-ink` | colour | text on a PR card whose turn is `ready` |
+| `--card-ci-pending-bg` | colour | background of a PR card whose turn is `ci-pending` |
+| `--card-ci-pending-ink` | colour | text on a PR card whose turn is `ci-pending` |
+| `--card-ci-failing-bg` | colour | background of a PR card whose turn is `ci-failing` |
+| `--card-ci-failing-ink` | colour | text on a PR card whose turn is `ci-failing` |
+| `--card-reviewer-bg` | colour | background of a PR card whose turn is `reviewer` |
+| `--card-reviewer-ink` | colour | text on a PR card whose turn is `reviewer` |
+| `--card-author-bg` | colour | background of a PR card whose turn is `author` |
+| `--card-author-ink` | colour | text on a PR card whose turn is `author` |
+| `--card-draft-bg` | colour | background of a PR card whose turn is `draft` |
+| `--card-draft-ink` | colour | text on a PR card whose turn is `draft` |
+| `--card-branch-bg` | colour | background of a branch card |
+| `--card-branch-ink` | colour | text on a branch card |
+| `--card-ticket-bg` | colour | background of a ticket card |
+| `--card-ticket-ink` | colour | text on a ticket card |
+| `--card-mine-bg` | colour | background of a ticket card assigned to the viewer |
+| `--card-mine-ink` | colour | text on a ticket card assigned to the viewer |
+| `--ci-pass-bg` | colour | background of the CI badge for passing checks |
+| `--ci-pass-ink` | colour | text of the CI badge for passing checks |
+| `--ci-fail-bg` | colour | background of the CI badge for failing checks |
+| `--ci-fail-ink` | colour | text of the CI badge for failing checks |
+| `--ci-run-bg` | colour | background of the CI badge for running checks |
+| `--ci-run-ink` | colour | text of the CI badge for running checks |
+| `--ci-none-bg` | colour | background of the CI badge for a PR with no CI |
+| `--ci-none-ink` | colour | text of the CI badge for a PR with no CI |
+| `--mark-approved` | colour | the review mark for an approval |
+| `--mark-changes` | colour | the review mark for requested changes |
+| `--mark-commented` | colour | the review mark for a comment |
+| `--link-ticket-pr` | colour | a ticket-to-PR link line |
+| `--link-blocked-by` | colour | a blocked-by link line whose blocker is unfinished |
+| `--link-blocker-done` | colour | a blocked-by link line whose blocker is finished |
+| `--link-stack` | colour | a stack link line |
+| `--group-my-prs-bg` | colour | background of the `my-prs` group frame |
+| `--group-could-review-bg` | colour | background of the `could-review` group frame |
+| `--group-my-tasks-bg` | colour | background of the `my-tasks` group frame |
+| `--group-open-todos-bg` | colour | background of the `open-todos` group frame |
+| `--group-in-review-bg` | colour | background of the `in-review` group frame |
+| `--group-linked-bg` | colour | background of the `linked` group frame |
+
+## Hue rules
+
+- `reviewer` and `author` are far apart in hue: blue and orange.
+- Green is for `ready` only. The CI badge for passing checks is neutral, not green.
+- Branches and drafts are grey.
+- Every text colour must reach a contrast ratio of 4.5:1 against the background it sits on, in both schemes.
