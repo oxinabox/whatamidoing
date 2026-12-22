@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
-import { hull, blobShape, nearestCentre, armShape, createBlobs, crowded } from '../../web/blobs.js';
+import { hull, blobShape, nearestOnHull, armPath, createBlobs, crowded } from '../../web/blobs.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const corners = (r) => [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]];
@@ -246,10 +246,35 @@ test('a group with no cards has no shape', () => {
   assert.equal(blobShape([]), null);
 });
 
-test('a tether starts at the centre of the nearest card of the group', () => {
-  const own = [rect(0, 0, 200, 100), rect(300, 0, 200, 100)];
-  assert.deepEqual(nearestCentre(own, rect(900, 400, 200, 100)), [400, 50]);
+test('a tether starts on the hull of the group cards, at the point nearest the far card', () => {
+  const two = hull([[0, 0], [600, 0]]);
+  assert.deepEqual(nearestOnHull(two, [300, 1000]), [300, 0]);
+  assert.deepEqual(nearestOnHull(hull([[0, 0], [600, 0], [600, 300], [0, 300]]), [300, 150]), [300, 150], 'inside, it is the far centre');
 });
+
+test('a tether start does not jump when the far card moves 0.2 px across the middle of two cards', () => {
+  const two = hull([[0, 0], [600, 0]]);
+  const before = nearestOnHull(two, [299.9, 1000]);
+  const after = nearestOnHull(two, [300.1, 1000]);
+  assert.ok(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.3);
+});
+
+test('an arm never gives NaN, not even when its far card sits on its start or has no size', () => {
+  const start = hull([[2.8, 5.6]]); // the overlapping cards of the old NaN case: their centres differ by rounding
+  for (const far of [rect(-97.2, -44.4, 200, 100), rect(50, 50, 0, 0), rect(2.8, 5.6, 0, 0), rect(-17.2, -4.4, 40, 20)]) {
+    const d = armPath(nearestOnHull(start, centreOf(far)), far);
+    assert.doesNotMatch(d, /NaN|Infinity/);
+    assert.ok(d.length > 0);
+  }
+});
+
+test('an arm of almost no length draws just the small cloud', () => {
+  const far = rect(900, 400, 200, 100);
+  assert.equal(subpaths(armPath([1000 - 1e-9, 450], far)).length, 1);
+});
+
+// The centre of a card, as the tests need it.
+const centreOf = (r) => [r.x + r.width / 2, r.y + r.height / 2];
 
 // The arm's d is two closed subpaths, the capsule and the far cloud. The fill is their union, so a point is drawn
 // if it is inside either one.
@@ -258,7 +283,7 @@ const inUnion = (p, parts) => parts.some((poly) => inside(p, poly));
 
 test('a tether arm is a thick cloud: its middle is filled, and the far card sits in the far cloud', () => {
   const far = rect(900, 400, 200, 100);
-  const parts = subpaths(armShape([0, 0], far).d);
+  const parts = subpaths(armPath([0, 0], far));
   assert.equal(parts.length, 2);
   // The arm runs from (0, 0) to the far card's centre (1000, 450). Half its width off the line, it is still filled.
   for (const side of [-1, 1]) assert.ok(inUnion([450, 202.5 + side * 15], parts), `side ${side}`);
@@ -280,7 +305,7 @@ test('a cloud and its title take the press; the arms and rims never do', () => {
 });
 
 test('the arm and its far cloud turn the same way, so the fill is their union', () => {
-  const [capsule, cloud] = subpaths(armShape([0, 0], rect(900, 400, 200, 100)).d);
+  const [capsule, cloud] = subpaths(armPath([0, 0], rect(900, 400, 200, 100)));
   const area = (poly) => poly.reduce((s, [x, y], i) => {
     const [x2, y2] = poly[(i + 1) % poly.length];
     return s + (x * y2 - x2 * y);
@@ -288,13 +313,118 @@ test('the arm and its far cloud turn the same way, so the fill is their union', 
   assert.equal(Math.sign(area(capsule)), Math.sign(area(cloud)));
 });
 
-test('a tether arm keeps its scallop counts while the far card moves in small steps', () => {
+test('a longer arm adds scallops only at its far end, so its start is drawn the same', () => {
+  // Both far cards lie on the ray from (0, 0), so the arm keeps its direction and only its length grows.
+  const short = armPath([0, 0], rect(900, 400, 200, 100)); // centre (1000, 450)
+  const long = armPath([0, 0], rect(1000, 445, 200, 100)); // centre (1100, 495): the same ray, 10% longer
+  let same = 0;
+  while (short[same] === long[same]) same += 1;
+  assert.ok(same > 300, `the drawn outlines agree for ${same} characters`);
+});
+
+test('an arm does not jump as its far card goes all the way round the group and in and out, 1 px a step', () => {
+  const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110), rect(0, 150, 240, 110), rect(300, 150, 240, 110)];
+  const shape = hull(cards.map(centreOf));
+  const [cx, cy] = [270, 205];
+  // Round the group at 500 px, then in to 80 px and back out, each step 1 px along the path.
+  const path = [];
+  for (let i = 0; i <= Math.round(2 * Math.PI * 500); i += 1) path.push([cx + 500 * Math.cos(i / 500), cy + 500 * Math.sin(i / 500)]);
+  for (let r = 500; r >= 80; r -= 1) path.push([cx + r, cy]);
+  for (let r = 80; r <= 500; r += 1) path.push([cx + r, cy]);
   let prev = null;
-  const counts = [];
-  for (let step = 0; step <= 40; step += 1) {
-    const shape = armShape([0, 0], rect(900 + step * 0.5, 400, 200, 100), prev);
-    prev = shape.counts;
-    counts.push(JSON.stringify(shape.counts.map((m) => [...m.entries()])));
+  let worst = 0;
+  for (const centre of path) {
+    const far = rect(centre[0] - 100, centre[1] - 50, 200, 100);
+    const join = nearestOnHull(shape, centre);
+    const d = armPath(join, far);
+    assert.doesNotMatch(d, /NaN|Infinity/);
+    if (prev) worst = Math.max(worst, Math.hypot(join[0] - prev[0], join[1] - prev[1]));
+    prev = join;
   }
-  assert.equal(new Set(counts).size, 1, 'the counts never change over a 20 px move');
+  assert.ok(worst <= 5, `the start moved ${worst.toFixed(2)} px in one step`);
+});
+
+// A small stand-in for the DOM, enough for createBlobs: elements with attributes, classes and children.
+function fakeDocument() {
+  const doc = { writes: 0 };
+  class Node {
+    constructor(tag) {
+      this.tagName = tag;
+      this.ownerDocument = doc;
+      this.attrs = new Map();
+      this.classes = new Set();
+      this.children = [];
+      this.parent = null;
+      this.style = {};
+      this.textContent = '';
+      this.classList = { toggle: (c, on = !this.classes.has(c)) => (on ? this.classes.add(c) : this.classes.delete(c)) };
+    }
+
+    setAttribute(key, value) {
+      doc.writes += 1;
+      this.attrs.set(key, String(value));
+      if (key === 'class') this.classes = new Set(String(value).split(' '));
+    }
+
+    getAttribute(key) {
+      return this.attrs.get(key);
+    }
+
+    append(...nodes) {
+      for (const node of nodes) {
+        node.remove();
+        node.parent = this;
+        this.children.push(node);
+      }
+    }
+
+    remove() {
+      if (!this.parent) return;
+      this.parent.children = this.parent.children.filter((c) => c !== this);
+      this.parent = null;
+    }
+  }
+  doc.createElementNS = (ns, tag) => new Node(tag);
+  return doc;
+}
+
+test('a tether renders as a rim and a paint in the right layers, is not redrawn while unchanged, and goes with its tether', () => {
+  const doc = fakeDocument();
+  const svg = doc.createElementNS('svg', 'svg');
+  const titles = doc.createElementNS('svg', 'svg');
+  const draw = createBlobs(svg, { titles });
+  const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
+  const far = rect(900, 400, 200, 100);
+  const farSub = rect(-600, 0, 200, 100);
+  const blobs = [
+    { id: 'A', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers: [far] },
+    { id: 'S', title: 'Sub', group: 'my-prs', parent: 'A', rects: [cards[0]], tethers: [farSub] },
+  ];
+  draw.update(blobs, 1);
+  const layer = (cls) => svg.children.find((n) => n.classes.has(cls)).children;
+  const find = (nodes, cls) => nodes.filter((n) => n.classes.has(cls));
+
+  assert.deepEqual(svg.children.map((n) => n.classes.values().next().value), ['blobs-rims', 'blobs-group-arms', 'blobs-groups', 'blobs-sub-arm-rims', 'blobs-subs', 'blobs-sub-arms']);
+  // A group's arm rim is under the group bodies; a subgroup's arm rim is over them and under its own body.
+  assert.equal(find(layer('blobs-rims'), 'arm-rim').length, 1);
+  assert.equal(find(layer('blobs-sub-arm-rims'), 'arm-rim').length, 1);
+  assert.equal(find(layer('blobs-sub-arm-rims'), 'arm-rim')[0].getAttribute('data-sub'), 'yes');
+  assert.equal(find(layer('blobs-subs'), 'blob-body').length, 1);
+  // Each arm has its paint too, and the rim and paint carry the same outline, which covers the far card.
+  for (const [rimLayer, paintLayer] of [['blobs-rims', 'blobs-group-arms'], ['blobs-sub-arm-rims', 'blobs-sub-arms']]) {
+    const rim = find(layer(rimLayer), 'arm-rim')[0];
+    const paint = find(layer(paintLayer), 'paint')[0];
+    assert.ok(rim.getAttribute('d').length > 0 && paint.getAttribute('d') === rim.getAttribute('d'));
+  }
+  const parts = subpaths(find(layer('blobs-group-arms'), 'paint')[0].getAttribute('d'));
+  for (const c of corners(far)) assert.ok(inUnion(c, parts), `far corner ${c}`);
+
+  // Nothing is redrawn while nothing moves.
+  const writes = doc.writes;
+  draw.update(blobs, 1);
+  assert.equal(doc.writes, writes, 'an unchanged update writes nothing');
+
+  // Removing the tethers and the blobs takes every rim and paint away.
+  draw.update([], 1);
+  for (const n of [...svg.children, ...titles.children]) assert.equal(n.children.length, 0, n.classes.values().next().value);
 });

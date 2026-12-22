@@ -193,21 +193,14 @@ function toPath(start, pieces) {
   return `${d} Z`;
 }
 
-// Shape of one blob from its cards, or null when it has none. d is the outline, left/right/top/bottom its
-// bounds, and crest the title's point: the middle of the cards, TITLE_LIFT above the plain outline's top there.
-// prev is the counts from the last draw (see scallopCount); counts is what this draw used.
-export function blobShape(rects, pad = GROUP_PAD, prev = null) {
-  if (rects.length === 0) return null;
+// The outline of the cards' core corners grown by pad, with its hull and radius. Shared by a blob and an arm's cloud.
+function outlineOf(rects, pad, prev) {
   const centres = [];
   const idOf = new Map();
   let reach = 0;
-  let minX = Infinity;
-  let maxX = -Infinity;
   for (const r of rects) {
     const q = Math.min(r.width, r.height) / 2;
     reach = Math.max(reach, Math.SQRT2 * q);
-    minX = Math.min(minX, r.x);
-    maxX = Math.max(maxX, r.x + r.width);
     const x0 = r.x + q;
     const x1 = r.x + r.width - q;
     const y0 = r.y + q;
@@ -219,7 +212,21 @@ export function blobShape(rects, pad = GROUP_PAD, prev = null) {
   }
   const pts = hull(centres);
   const radius = reach + pad;
-  const { start, pieces, counts } = outline(pts, radius, idOf, prev);
+  return { pts, radius, ...outline(pts, radius, idOf, prev) };
+}
+
+// Shape of one blob from its cards, or null when it has none. d is the outline, left/right/top/bottom its
+// bounds, and crest the title's point: the middle of the cards, TITLE_LIFT above the plain outline's top there.
+// prev is the counts from the last draw (see scallopCount); counts is what this draw used.
+export function blobShape(rects, pad = GROUP_PAD, prev = null) {
+  if (rects.length === 0) return null;
+  const { pts, radius, start, pieces, counts } = outlineOf(rects, pad, prev);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const r of rects) {
+    minX = Math.min(minX, r.x);
+    maxX = Math.max(maxX, r.x + r.width);
+  }
   const cx = (minX + maxX) / 2;
   const s = scan(start, pieces);
   const crestY = plainTop(pts, radius, cx) - TITLE_LIFT;
@@ -234,29 +241,55 @@ export function crowded(a, b, scale) {
   return dx < (a.box[0] + b.box[0]) / 2 + CROWD_GAP && dy < (a.box[1] + b.box[1]) / 2 + CROWD_GAP;
 }
 
-// The centre of the own card nearest the far card. A tether arm starts there, inside the group's cloud.
-export function nearestCentre(ownRects, far) {
-  const fc = [far.x + far.width / 2, far.y + far.height / 2];
-  let from = null;
-  let best = Infinity;
-  for (const r of ownRects) {
-    const c = [r.x + r.width / 2, r.y + r.height / 2];
-    const dist = Math.hypot(c[0] - fc[0], c[1] - fc[1]);
-    if (dist < best) {
-      best = dist;
-      from = c;
+const centreOf = (r) => [r.x + r.width / 2, r.y + r.height / 2];
+
+// The point of a convex hull nearest to p: p itself when p is inside, else the nearest point of an edge. It moves
+// continuously with p, so a tether's start never jumps. A hull of one or two points has no inside.
+export function nearestOnHull(poly, p) {
+  if (poly.length === 1) return poly[0];
+  let inside = poly.length >= 3;
+  let best = null;
+  let bestDist = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const ex = b[0] - a[0];
+    const ey = b[1] - a[1];
+    if (ex * (p[1] - a[1]) - ey * (p[0] - a[0]) < 0) inside = false;
+    const t = Math.min(1, Math.max(0, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / (ex * ex + ey * ey || 1)));
+    const q = [a[0] + ex * t, a[1] + ey * t];
+    const dist = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = q;
     }
   }
-  return from;
+  return inside ? p : best;
 }
 
-// A tether arm as one outline: the capsule from its start to the far card, and a small cloud round the far card.
-// Both are in one d, so the arm and the cloud fill as one shape. prev is [capsule, cloud] counts, as for a blob.
-export function armShape(from, far, prev = null) {
-  const point = (p) => ({ x: p[0], y: p[1], width: 0, height: 0 });
-  const capsule = blobShape([point(from), point([far.x + far.width / 2, far.y + far.height / 2])], ARM_PAD, prev ? prev[0] : null);
-  const cloud = blobShape([far], SUB_PAD, prev ? prev[1] : null);
-  return { d: `${capsule.d} ${cloud.d}`, counts: [capsule.counts, cloud.counts] };
+// The capsule from a to b, of radius ARM_PAD. Its edges are cut every SCALLOP from a, so a longer capsule only adds
+// scallops at b, which the far cloud covers. Empty when a and b coincide: the far cloud is then the whole arm.
+function capsulePath(a, b) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len < 1e-6) return '';
+  const u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+  const n = [u[1], -u[0]];
+  const count = Math.ceil(len / SCALLOP);
+  const at = (d, side) => [a[0] + u[0] * d + n[0] * side * ARM_PAD, a[1] + u[1] * d + n[1] * side * ARM_PAD];
+  const cut = (j) => Math.min(j * SCALLOP, len);
+  const pieces = [];
+  for (let j = 0; j < count; j++) pieces.push(bump(at(cut(j), 1), at(cut(j + 1), 1), n));
+  pieces.push(arcPiece(b, ARM_PAD, at(len, 1), at(len, -1), Math.PI));
+  for (let j = count - 1; j >= 0; j--) pieces.push(bump(at(cut(j + 1), -1), at(cut(j), -1), [-n[0], -n[1]]));
+  pieces.push(arcPiece(a, ARM_PAD, at(0, -1), at(0, 1), Math.PI));
+  return toPath(at(0, 1), pieces);
+}
+
+// A tether arm as one d: the capsule from its start to the far card's centre, and a small cloud round the far card.
+// Both fill as one shape. Nothing here depends on the last draw, so an arm never inherits another's geometry.
+export function armPath(start, far) {
+  const cloud = outlineOf([far], SUB_PAD, null);
+  return `${capsulePath(start, centreOf(far))} ${toPath(cloud.start, cloud.pieces)}`.trimStart();
 }
 
 // Whether the rects and the padding are the ones an entry was last drawn with. Allocates nothing.
@@ -290,10 +323,10 @@ function el(doc, tag, attrs = {}, children = []) {
 }
 
 // svg holds the outlines and the arms, under the links. Bottom to top: the group rims and arms, the group bodies,
-// then each subgroup's body and dashed rim, and the subgroup arms. A group's arms sit under every body, so they pass
-// behind other clouds. A subgroup's arms sit over the group bodies, because its dashed rim must show above them.
-// titles is a second svg, placed by the caller between the links and the cards: the titles sit above the links and
-// below the cards. It takes no pointer, so clicks pass through.
+// the subgroup arm rims, the subgroup bodies and dashed rims, and the subgroup arms. A group's arms sit under every
+// body. A subgroup's arm rim sits over the group bodies, so its outline shows where it crosses another cloud, and
+// its arm paint sits over its own rim. titles is a second svg, placed by the caller between the links and the cards:
+// the titles sit above the links and below the cards. Clouds and titles take the press, arms do not.
 export function createBlobs(svg, { titles } = {}) {
   if (!titles) throw new TypeError('createBlobs needs { titles }: the svg for the titles, above the links');
   const doc = svg.ownerDocument;
@@ -302,11 +335,12 @@ export function createBlobs(svg, { titles } = {}) {
   const rimLayer = el(doc, 'g', { class: 'blobs-rims' });
   const groupArmLayer = el(doc, 'g', { class: 'blobs-group-arms' });
   const groupLayer = el(doc, 'g', { class: 'blobs-groups' });
+  const subArmRimLayer = el(doc, 'g', { class: 'blobs-sub-arm-rims' });
   const subLayer = el(doc, 'g', { class: 'blobs-subs' });
   const subArmLayer = el(doc, 'g', { class: 'blobs-sub-arms' });
   const groupTitles = el(doc, 'g', { class: 'blobs-group-titles' });
   const subTitles = el(doc, 'g', { class: 'blobs-sub-titles' });
-  svg.append(rimLayer, groupArmLayer, groupLayer, subLayer, subArmLayer);
+  svg.append(rimLayer, groupArmLayer, groupLayer, subArmRimLayer, subLayer, subArmLayer);
   titles.append(groupTitles, subTitles);
   const entries = new Map();
   let frame = 0;
@@ -326,16 +360,16 @@ export function createBlobs(svg, { titles } = {}) {
       rimLayer.append(rim);
     }
     (sub ? subTitles : groupTitles).append(title);
-    return { body, rim, title, pill, text, size, arms: [], key: null, geom: null, counts: null, scale: 0, crest: null, box: [0, 0], seen: 0 };
+    return { body, rim, title, pill, text, size, arms: [], hull: null, key: null, geom: null, counts: null, scale: 0, crest: null, box: [0, 0], seen: 0 };
   }
 
   // An arm is a rim, under the bodies, and a paint, at its own level. The rim is what shows past the arm's edge.
   function newArm(sub, group) {
     const rim = el(doc, 'path', { class: 'arm-rim', 'data-sub': sub ? 'yes' : 'no' });
     const paint = el(doc, 'path', { class: 'paint', 'data-group': group });
-    rimLayer.append(rim);
+    (sub ? subArmRimLayer : rimLayer).append(rim);
     (sub ? subArmLayer : groupArmLayer).append(paint);
-    return { rim, paint, key: null, counts: null };
+    return { rim, paint, far: null };
   }
 
   function removeArm(arm) {
@@ -343,9 +377,9 @@ export function createBlobs(svg, { titles } = {}) {
     arm.paint.remove();
   }
 
-  // Whether an arm was last drawn from this start to this far card. Allocates nothing.
-  function sameArm(key, from, far) {
-    return key !== null && key[0] === from[0] && key[1] === from[1] && key[2] === far.x && key[3] === far.y && key[4] === far.width && key[5] === far.height;
+  // Whether an arm was last drawn to this far card. Allocates nothing.
+  function sameFar(far, rect) {
+    return far !== null && far[0] === rect.x && far[1] === rect.y && far[2] === rect.width && far[3] === rect.height;
   }
 
   // Redraws only what changed: the outline when the cards move, the title's transform when the zoom does.
@@ -377,19 +411,20 @@ export function createBlobs(svg, { titles } = {}) {
       entry.box = [width, entry.size.height];
     }
 
-    // An arm needs a card to start from, so a blob with no shape has none.
+    // An arm needs a card to start from, so a blob with no shape has none. Its start is on the cards' hull, which is
+    // only worked out again when the cards moved. An arm whose far card did not move is skipped before that.
     const far = (entry.geom && blob.tethers) || [];
     while (entry.arms.length > far.length) removeArm(entry.arms.pop());
     while (entry.arms.length < far.length) entry.arms.push(newArm(blob.parent !== null, blob.group));
+    if (moved) entry.hull = null;
     far.forEach((rect, i) => {
       const arm = entry.arms[i];
-      const from = nearestCentre(blob.rects, rect);
-      if (sameArm(arm.key, from, rect)) return;
-      arm.key = Float64Array.of(from[0], from[1], rect.x, rect.y, rect.width, rect.height);
-      const shape = armShape(from, rect, arm.counts);
-      arm.counts = shape.counts;
-      arm.rim.setAttribute('d', shape.d);
-      arm.paint.setAttribute('d', shape.d);
+      if (!moved && sameFar(arm.far, rect)) return;
+      entry.hull ??= hull(blob.rects.map(centreOf));
+      arm.far = Float64Array.of(rect.x, rect.y, rect.width, rect.height);
+      const d = armPath(nearestOnHull(entry.hull, centreOf(rect)), rect);
+      arm.rim.setAttribute('d', d);
+      arm.paint.setAttribute('d', d);
     });
   }
 
