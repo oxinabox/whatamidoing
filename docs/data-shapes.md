@@ -116,13 +116,14 @@ Issue:
 | `builtAt` | string | no | Equal to `now`. |
 | `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. |
 
+| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review". |
+| `nodes` | array | no | Each item appears once. |
+| `links` | array | no | |
+
 Source failures. A source module throws an `Error` whose message a person can read. The server keeps the last good snapshot for each source. `buildBoard` receives a snapshot or null for each source, plus `errors`, which holds a message or null for each source.
 
 - A null snapshot gives no nodes from that source. The board still builds.
 - A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
-| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review". |
-| `nodes` | array | no | Each item appears once. |
-| `links` | array | no | |
 
 Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for an extra node), `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).
 
@@ -153,13 +154,13 @@ Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `grou
 | `identifier` | string | no | |
 | `status` | string | no | State name, such as `In Review`. |
 | `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
-| `assignee` | string or null | yes | Assignee's name. |
+| `assignee` | string or null | yes | Assignee's name. Null means nobody. A blocker outside the cycle has no `assignee` field at all, because its assignee is not known. |
 | `mine` | bool | no | Assignee is the viewer. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
 | `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. |
 | `description` | string or null | yes | Null only for a blocker outside the cycle. |
 
-A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. Its `assignee`, `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
+A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. It has no `assignee` field, its `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
 
 `branch` nodes add:
 
@@ -167,7 +168,7 @@ A ticket that is only a blocker outside the cycle is built from its inverse-rela
 |---|---|---|---|
 | `repo` | string | no | `owner/repo`. |
 | `ci` | string or null | yes | |
-| `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login. |
+| `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login, or `unknown` when neither is set. |
 | `alreadyMerged` | bool | no | `mergedPr` is not null. |
 
 A branch's `title` is its name. Its `url` is `https://github.com/<owner>/<repo>/compare/<default>...<name>`, or the merged PR's url when `alreadyMerged`. Its `avatarUrl` is the head commit author's avatar, or null.
