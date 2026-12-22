@@ -74,7 +74,11 @@ function answer(store, query, variables) {
     } else if (f.name === 'viewer') {
       data.viewer = project(store.viewer, f.sel, variables);
     } else {
-      data[f.name] = connection(store[f.name], f, variables);
+      // The issues query names a cycle id, so the store returns only that cycle's tickets.
+      const items = f.name === 'issues' && /\$cycleId/.test(f.args)
+        ? store.issues.filter((i) => i.cycleId === variables.cycleId)
+        : store[f.name];
+      data[f.name] = connection(items, f, variables);
     }
   }
   return data;
@@ -112,6 +116,7 @@ const cycle = { id: 'cyc_42', name: 'Cycle 42', number: 42, startsAt: '2026-12-1
 
 const issue = (n, over = {}) => ({
   id: `lin_${n}`,
+  cycleId: 'cyc_42',
   identifier: `ROCK-${n}`,
   title: `Ticket ${n}`,
   url: `https://linear.app/acme/issue/ROCK-${n}`,
@@ -207,6 +212,18 @@ test('a nested list with more than its first page is read in full, and no list i
   // Cycle, the one issue page, two more label pages and one more attachment page.
   assert.equal(calls.length, 5);
   assert.deepEqual(calls.slice(2).map((c) => c.body.variables.after), ['10', '20', '10']);
+});
+
+test('with two active cycles, the snapshot names the first and holds only its tickets', async () => {
+  const other = { ...cycle, id: 'cyc_43', name: 'Cycle 43', number: 43 };
+  const store = { viewer, cycles: [cycle, other], issues: [issue(1), issue(2, { cycleId: 'cyc_43' }), issue(3)] };
+  const { fetch, calls } = linearFetch(store);
+
+  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
+
+  assert.equal(snapshot.data.cycle.id, 'cyc_42');
+  assert.deepEqual(snapshot.data.issues.nodes.map((n) => n.identifier), ['ROCK-1', 'ROCK-3']);
+  assert.equal(calls[1].body.variables.cycleId, 'cyc_42');
 });
 
 test('no active cycle throws a readable error with a code the caller can read', async () => {

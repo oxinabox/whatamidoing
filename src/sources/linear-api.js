@@ -20,8 +20,9 @@ const CYCLE_QUERY = `query Cycle {
   cycles(first: 1, filter: { isActive: { eq: true } }) { nodes { id name number startsAt endsAt } }
 }`;
 
-const ISSUES_QUERY = `query Issues($after: String) {
-  issues(first: 50, after: $after, filter: { cycle: { isActive: { eq: true } } }) {
+// Only the tickets of the one cycle the snapshot names, so the page and its tickets always match.
+const ISSUES_QUERY = `query Issues($after: String, $cycleId: ID!) {
+  issues(first: 50, after: $after, filter: { cycle: { id: { eq: $cycleId } } }) {
     pageInfo { hasNextPage endCursor }
     nodes {
       id identifier title url description priority priorityLabel estimate dueDate updatedAt
@@ -151,7 +152,7 @@ export async function fetchLinear({ apiKey, fetch = globalThis.fetch }) {
   const issues = [];
   let after = null;
   for (;;) {
-    const { issues: page } = await graphql(ISSUES_QUERY, { after });
+    const { issues: page } = await graphql(ISSUES_QUERY, { after, cycleId: cycle.id });
     for (const issue of page.nodes) issues.push(await allNested(issue));
     if (!page.pageInfo.hasNextPage) break;
     after = page.pageInfo.endCursor;
