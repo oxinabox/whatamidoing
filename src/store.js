@@ -12,11 +12,16 @@ export function createStore({ loadGithub, loadLinear, build, intervalMs }) {
 
   async function load(name, loader) {
     try {
-      snapshots[name] = await loader();
-      errors[name] = null;
+      const got = await loader();
+      // { empty: message } is an answer with no data: the old data goes, and the message is shown.
+      if (got?.empty !== undefined) {
+        snapshots[name] = null;
+        errors[name] = got.empty;
+      } else {
+        snapshots[name] = got;
+        errors[name] = null;
+      }
     } catch (error) {
-      // No active cycle is an answer, not a failure: the old cycle's tickets must go, not be kept.
-      if (error?.code === 'no-active-cycle') snapshots[name] = null;
       errors[name] = error instanceof Error ? error.message : String(error);
     }
   }

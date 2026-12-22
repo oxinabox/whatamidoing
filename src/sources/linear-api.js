@@ -43,6 +43,7 @@ const badKey = () => new Error("Linear did not accept the API key. Check LINEAR_
 const rateLimited = (retryAfter) => {
   const seconds = Number(retryAfter);
   return Object.assign(new Error('Linear is rate limiting this key. The next refresh will try again.'), {
+    code: 'rate-limited',
     retryAfterSeconds: seconds > 0 ? seconds : null,
   });
 };
@@ -173,9 +174,24 @@ export async function fetchLinear({ apiKey, fetch = globalThis.fetch }) {
   }
 }
 
-// With a key, reads Linear live. Without one, reads the saved file. A live failure is thrown and never
-// replaced by the file, so the store keeps its last good data and shows the error.
-export function loadLinear({ apiKey, staticPath, fetch }) {
+// The loader for one run. With a key it reads Linear live, without one it reads the saved file. A live failure
+// is thrown and never replaced by the file, so the store keeps its last good data and shows the error.
+// No active cycle is not a failure: it resolves to { empty } with the message, and the store drops the old tickets.
+// After a rate limit it does not ask Linear again until Retry-After has passed (five minutes when Linear sends none).
+export function createLinearLoader({ apiKey, staticPath, fetch = globalThis.fetch, now = Date.now }) {
   const key = apiKey?.trim();
-  return key ? fetchLinear({ apiKey: key, fetch }) : readLinear({ path: staticPath });
+  let retryAt = 0;
+  return async function loadLinear() {
+    if (!key) return readLinear({ path: staticPath });
+    if (now() < retryAt) {
+      throw new Error(`Linear is rate limiting this key. Not asking again before ${new Date(retryAt).toISOString()}.`);
+    }
+    try {
+      return await fetchLinear({ apiKey: key, fetch });
+    } catch (err) {
+      if (err.code === 'no-active-cycle') return { empty: err.message };
+      if (err.code === 'rate-limited') retryAt = now() + (err.retryAfterSeconds ?? 300) * 1000;
+      throw err;
+    }
+  };
 }
