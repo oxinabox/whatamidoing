@@ -124,15 +124,15 @@ export function worstRows(nodes) {
 export { crossingPairs, realOutlines } from '../../web/layout.js';
 
 // The cards with no group that touch a cloud. A card with no group floats outside every cloud.
-export function floatingInClouds(nodes, groups) {
-  const clouds = blobsFor(nodes, groups).filter((b) => b.rects.length)
+export function floatingInClouds(nodes, groups, away = new Set()) {
+  const clouds = blobsFor(nodes, groups, away).filter((b) => b.rects.length)
     .map((b) => solidOf(b.rects, b.parent === null ? GROUP_PAD : SUB_PAD));
   return nodes.filter((n) => n.group == null)
     .filter((n) => clouds.some((c) => separation(solidOf([rectOfNode(n)], 0), c, 0) !== null))
     .map((n) => n.id);
 }
 // The groups that have cards but no cloud: a group whose cards are all tethered off its outline has lost its cloud.
-export function cloudlessGroups(nodes, groups) {
-  const clouds = new Set(blobsFor(nodes, groups).filter((b) => b.parent === null).map((b) => b.group));
+export function cloudlessGroups(nodes, groups, away = new Set()) {
+  const clouds = new Set(blobsFor(nodes, groups, away).filter((b) => b.parent === null).map((b) => b.group));
   return groups.filter((g) => nodes.some((n) => n.group === g.id) && !clouds.has(g.id)).map((g) => g.id);
 }

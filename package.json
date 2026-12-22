@@ -11,7 +11,7 @@
   },
   "scripts": {
     "start": "node bin/whatamidoing.js",
-    "test": "node --test --test-concurrency=1",
+    "test": "node --test",
     "lint": "eslint ."
   },
   "devDependencies": {
