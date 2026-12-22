@@ -36,6 +36,7 @@ Names are GitHub's GraphQL names.
 | `url` | string | no | |
 | `bodyText` | string | no | Body, cut to 240 characters. |
 | `isDraft` | bool | no | |
+| `isCrossRepository` | bool | no | True when the PR comes from a fork. A fork PR's `pushes` is always `[]`, and its `headRefName` is never a merge target for stacks. |
 | `createdAt` | string | no | |
 | `updatedAt` | string | no | |
 | `additions` | int | no | |
@@ -96,7 +97,7 @@ Issue:
 | `estimate` | number | yes | |
 | `dueDate` | string | yes | |
 | `updatedAt` | string | no | |
-| `state` | `{ name, type }` | no | `type` is `unstarted`, `started`, `completed` or `canceled`. |
+| `state` | `{ name, type }` | no | `type` is `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
 | `assignee` | `{ id, name, displayName, avatarUrl }` or null | yes | |
 | `labels` | `{ nodes: [{ name, color }] }` | no | |
 | `project` | `{ name }` | yes | |
@@ -152,7 +153,7 @@ Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `grou
 |---|---|---|---|
 | `identifier` | string | no | |
 | `status` | string | no | State name, such as `In Review`. |
-| `statusType` | string | no | `unstarted`, `started`, `completed` or `canceled`. |
+| `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
 | `assignee` | string or null | yes | Assignee's name. |
 | `mine` | bool | no | Assignee is the viewer. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
@@ -182,7 +183,7 @@ Links:
 | `source` | string | no | |
 | `target` | string | no | |
 | `kind` | string | no | `ticket-pr`, `blocked-by` or `stack`. |
-| `resolved` | bool | only `blocked-by` | True when the blocker is `completed` or `canceled`. |
+| `resolved` | bool | only `blocked-by` | True when the blocker is finished: `completed`, `canceled` or `duplicate`. |
 
 Direction:
 - `ticket-pr`: source is the ticket, target is the PR.
@@ -239,14 +240,14 @@ Each node goes in the first group it fits, in the order below.
 3. `my-tasks`: current-cycle tickets assigned to the viewer. The subgroup is the status name.
 4. `open-todos`: current-cycle tickets with `statusType` `unstarted` and no assignee.
 5. `in-review`: current-cycle tickets with status `In Review`, except the viewer's.
-6. `linked`: the rest of any stack a shown PR belongs to, and the branches it merges into. Also the blockers of unfinished tickets (`statusType` not `completed` or `canceled`) that are shown in groups 1 to 5. Blockers are not followed further.
+6. `linked`: the rest of any stack a shown PR belongs to, and the branches it merges into. Also the blockers of unfinished tickets (`statusType` not `completed`, `canceled` or `duplicate`) that are shown in groups 1 to 5. Blockers are not followed further.
 
 A PR is linked to a ticket through the ticket's attachments. A blocker comes from `inverseRelations` with type `blocks`. `related` entries make no link.
 
 ### Stacks
 
 Stack links join a PR to the PR or branch that it merges into. They come from two sources, combined without duplicates:
-- a PR whose `baseRefName` is the `headRefName` of another open PR, or the name of a candidate branch.
+- a PR whose `baseRefName` is the `headRefName` of another open PR that is not from a fork (`isCrossRepository` false), or the name of a candidate branch.
 - GitHub's own stack (see below).
 
 A stack is a connected set of PRs and branches joined by these links. Any shown PR pulls in its whole stack.
@@ -255,9 +256,11 @@ Matching is always within one repository (`nameWithOwner`). A branch name or PR 
 
 GitHub's own stack is `PullRequest.stack`, a `PullRequestStack` with `number`, `size`, `baseRefName` and `entries`. Each entry has a `position` and a `pullRequest`. The snapshot keeps `number`, `size`, `baseRefName`, and each entry's `position` and `pullRequest.number`.
 
-For each stack, the entry with the lowest `position` is the one nearest the base, and each higher entry merges into the entry directly below it. GitHub's schema does not say which end `position` starts from. This is an open point for the fetcher to check against a real stack. The fixtures assume the lowest position is nearest the base.
+For each stack, position 1 is the entry nearest the base, and each higher position merges into the entry directly below it.
 
 The stack links for `#150`/`#151` and `#140`/`#141` are both in the fixture. `#140`/`#141` is in both sources, and the link appears once.
+
+The mismatch in stack 12 is deliberate. `#151` sits above `#150` in GitHub's stack, but its `baseRefName` is `main`, not `#150`'s head `flag-part-1`. So `#150`/`#151` is a stack known only from GitHub's entries. If `#151`'s base matched `#150`'s head, it would become a second "known from both" case and the GitHub-only case would be lost.
 
 ### Ordering
 
@@ -281,11 +284,9 @@ Names and arguments only.
 - `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
 - `src/server.js`: `startServer({ port, getBoard })`, serves `web/` and `/api/board`. Keeps the last good snapshot for each source when a fetch throws.
 
-Open point for the fetcher: GitHub's schema does not say which end of a stack `position` 1 is. See [Stacks](#stacks).
-
 ## Fixture cases
 
-The test in `test/fixtures.test.js` finds each case by its values.
+The test in `test/fixtures.test.js` finds each case by its input record (PR number, branch name or ticket identifier).
 
 | Case | Where |
 |---|---|
@@ -298,7 +299,7 @@ The test in `test/fixtures.test.js` finds each case by its values.
 | Author replying on own PR | `pr:acme/rocket#108` (the author's own COMMENTED review is left out) |
 | Push after changes, back to reviewer | `pr:acme/rocket#110` |
 | Stack from merge targets only | `pr:acme/rocket#120` into `#121` |
-| Stack from GitHub only | `pr:acme/rocket#151` into `#150`. Both PRs have base `main`. |
+| Stack from GitHub only | `pr:acme/rocket#151` into `#150` by GitHub's entries. `#151`'s base is `main`, not `#150`'s head, on purpose (see Stacks). |
 | Stack from both | `pr:acme/rocket#140` into `#141`, from the merge target and GitHub's stack. Linked once. |
 | Somebody else's PR pulled in by a stack | `pr:acme/rocket#121` (`alex`) |
 | Base branch without a PR | `branch:acme/rocket:feat/old-api` |
@@ -311,6 +312,8 @@ The test in `test/fixtures.test.js` finds each case by its values.
 | Stale Linear snapshot | `board-stale-linear.json`: the same nodes as `board.json`, `sources.linear` keeps its `fetchedAt` and has an error |
 | Timestamps with and without milliseconds | Linear's `fetchedAt` has milliseconds, GitHub's does not |
 | In Review ticket without a PR | `ticket:ROCK-121` |
+| Backlog blocker, unresolved | `ticket:ROCK-103` (unstarted, mine) blocked by `ROCK-150` (`backlog`, outside the cycle). `ticket:ROCK-150` is in `linked`, and the link is unresolved. |
+| Fork PR from `main` into `main` | `pr:acme/rocket#160` (`sam`, `isCrossRepository` true, no pushes). Not on the board, and its head `main` is not a merge target. |
 | Unfinished blocker | `ticket:ROCK-130` blocks `ticket:ROCK-101` |
 | Finished blocker | `ticket:ROCK-131` blocks `ticket:ROCK-110` |
 | Blocker of a finished ticket, not shown | `ticket:ROCK-132` blocks `ticket:ROCK-133` |
