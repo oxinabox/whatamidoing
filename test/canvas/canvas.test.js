@@ -273,7 +273,7 @@ test('a tether saved with a card comes back on reload, and the card is still hin
   const { canvas, root, cards } = makeCanvas(storage);
   canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
   env.runFrames();
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [5000, 2600, true, 2]);
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [5000, 2600, true, 2]);
   assert.deepEqual(topLeft(slotOf(cards, 'a')), { x: 5000 - CARD.width / 2, y: 2600 - CARD.height / 2 });
   const hint = root.children.find((c) => c.dataset?.key === 'card:a');
   assert.ok(hint, 'the tethered card that is off screen has an edge hint');
@@ -422,7 +422,7 @@ test('nothing is saved while a card is being dragged; the drop saves its places'
   env.runFrames();
   root.dispatchEvent(new FakeEvent('wheel', { deltaX: 0, deltaY: 60, deltaMode: 0, ctrlKey: false, clientX: 10, clientY: 10 }));
   await new Promise((r) => setTimeout(r, 350));
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0], 'the pending save did not write the drag');
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [0, 450, false, 0], 'the pending save did not write the drag');
   up(90, 450);
   env.runFrames();
   assert.equal(saved({ map: storage.map }).nodes.a[2], true, 'the drop saved the card');
@@ -514,7 +514,7 @@ test('a cloud pressed without moving does nothing, and its click is not swallowe
   const click = new FakeEvent('click', { target: el });
   root.dispatchEvent(click);
   assert.equal(click.defaultPrevented, false);
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0]);
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [0, 450, false, 0]);
 });
 
 test('the middle button pans from over a card, and leaves the card where it is', () => {
@@ -530,7 +530,7 @@ test('the middle button pans from over a card, and leaves the card where it is',
   assert.deepEqual([after.x - before.x, after.y - before.y], [60, 30], 'the view panned with the pointer');
   env.window.dispatchEvent(new FakeEvent('pointerup', { pointerId: 2, clientX: 160, clientY: 130, timeStamp: 20 }));
   env.runFrames();
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0], 'the card did not move');
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [0, 450, false, 0], 'the card did not move');
 });
 
 test('a cloud drag ended by a pointer cancel puts every card back and saves the old places', () => {

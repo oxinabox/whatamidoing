@@ -32,7 +32,12 @@ const GROUPS = [
   { id: 'in-review', title: 'In review' },
 ];
 
-// Board data in the shape canvas.show() takes: nodes with a group and a repo (subgroup), and links.
+// The subgroup the real board gives a card of the n-th repo: the repo under My PRs, the ticket's status under My tasks,
+// and none anywhere else.
+const STATES = ['Todo', 'In Progress', 'In Review'];
+export const subgroupOf = (group, repo, n) => (group === 'my-prs' ? repo : group === 'my-tasks' ? STATES[n % STATES.length] : null);
+
+// Board data in the shape canvas.show() takes: nodes with a group and a subgroup, and links.
 export function makeBoard(seed) {
   const rand = mulberry32(seed);
   const sizes = Array(12).fill(2); // the repos after the big one: 2 to 6 cards each, 42 cards in all
@@ -48,7 +53,7 @@ export function makeBoard(seed) {
       const id = `c${nodes.length}`;
       nodes.push({
         id, kind: 'pr', title: `${repo.split('/')[1]} change ${k + 1}`, url: `https://example.test/${id}`,
-        group: GROUPS[repoGroup[r]].id, subgroup: repo, width: 240, height: 100 + Math.floor(rand() * 91),
+        group: GROUPS[repoGroup[r]].id, subgroup: subgroupOf(GROUPS[repoGroup[r]].id, repo, r), width: 240, height: 100 + Math.floor(rand() * 91),
       });
     }
   });

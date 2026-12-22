@@ -727,7 +727,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         placed.add(node.id);
         items.get(node.id).slot.classList.add('arriving');
       }
-      persist();
+      // Only when a card's record changed (it moved, grew, is new, or the save is older): a board that came in part must
+      // not wipe the places of the cards it lacks.
+      if (Object.entries(savedOf(nodes)).some(([id, record]) => !sameJson(record, known[id]))) persist();
     }
     if (!layout.busy()) startView();
     paint('nodes');

@@ -1,4 +1,4 @@
-// The cloud sweep: 20 made-up boards. Every outline drawn on a board (a group's body, a subgroup's cloud) is dragged 400 px
+// The cloud sweep: 38 made-up boards. Every outline drawn on a board (a group's body, a subgroup's cloud) is dragged 400 px
 // by its cloud, one after another, with the pointer running ahead of the layout. The drag's targets come from what is
 // drawn, and every check reads what is drawn too. After each move the held cloud is at the pointer. After each drop it
 // is where the drag started plus how far it went, and what is drawn is checked again. Nothing touches that did not before
@@ -15,7 +15,7 @@ import {
 } from './sweep-helpers.js';
 
 const env = installDom();
-const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
+const SEEDS = Array.from({ length: 38 }, (_, i) => i + 1); // about 360 drops
 const DRAG_CLOUD = 400; // px each outline is dragged, then dropped
 const STEP = 20; // px per pointer move
 const MOVES_PER_CALL = 4; // pointer moves between two turns of the layout: the pointer runs ahead of the calculation
@@ -27,7 +27,7 @@ const CALL_P95_MS = 8; // 95 in 100 layout calls, the release included, take les
 const rectList = (rects) => rects.map((r) => [r.x, r.y, r.width, r.height]);
 const pictureOf = (blobs) => blobs.map((b) => ({ id: b.id, parent: b.parent, rects: rectList(b.rects), arms: rectList(b.tethers) }));
 
-test('20 seeded boards: every drawn outline dragged 400 px by its cloud, and what is drawn checked after each drop', () => {
+test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and what is drawn checked after each drop', () => {
   let drops = 0, failed = 0, touching = 0, stale = 0, missed = 0, pieces = 0, longestMount = 0;
   const calls = [], failures = [], shifts = [];
   const timed = (call) => {

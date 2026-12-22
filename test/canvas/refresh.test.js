@@ -75,7 +75,9 @@ const change = (nodes, id, patch) => nodes.map((n) => (n.id === id ? { ...n, ...
 test('a card that changed its group at a refresh goes into its new cloud, and nothing else moves', () => {
   const view = open(boardOf(APART), APART_AT);
   const before = view.at();
+  const camera = view.root.children[0].style.transform;
   view.show(boardOf(change(APART, 'b', { group: 'my-tasks', subgroup: 'In Progress', height: 210 })));
+  assert.equal(view.root.children[0].style.transform, camera, 'the view does not move at a refresh');
   assert.deepEqual(without(view.at(), 'b'), without(before, 'b'));
   assert.ok(distance(view.at().b, before.m1) < 600, `the card is by its new group, not at ${view.at().b}`);
   assert.deepEqual(overlapping(view), []);
@@ -137,6 +139,21 @@ test('a card that has grown stays put and pushes what it now lies on, and nothin
   assert.ok(at.under[1] > 130 && at.under[1] < 200, `under moved just clear, to ${at.under}`);
   assert.deepEqual(overlapping(view), []);
   assert.deepEqual(saved(view.storage).nodes.under.slice(0, 2), at.under, 'the push is saved');
+});
+
+test('a card that grew without touching another moves nobody', () => {
+  const view = open(boardOf(COLUMN), COLUMN_AT);
+  const before = view.at();
+  view.show(boardOf(change(COLUMN, 'top', { height: 150 })));
+  assert.deepEqual(view.at(), before);
+});
+
+test('a reload with some cards missing keeps their saved places', () => {
+  const first = open(boardOf(COLUMN), COLUMN_AT);
+  first.show(boardOf(change(COLUMN, 'top', { title: 'new title' })));
+  const stored = saved(first.storage).nodes;
+  open(boardOf(COLUMN.filter((n) => n.id !== 'far')), null, first.storage);
+  assert.deepEqual(saved(first.storage).nodes.far, stored.far);
 });
 
 test('a card that changed without growing moves nothing, even next to one it already lies on', () => {
