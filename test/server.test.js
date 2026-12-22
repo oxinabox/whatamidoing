@@ -1,0 +1,175 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import net from 'node:net';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startServer } from '../src/server.js';
+
+const board = { builtAt: '2026-12-22T10:00:00Z', groups: [], nodes: [], links: [] };
+
+// Sends a request with the exact path and headers given, so no client normalises them.
+function request(port, { method = 'GET', path = '/', headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method,
+        path,
+        agent: false,
+        headers: { Host: `127.0.0.1:${port}`, ...headers },
+      },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          body += chunk;
+        });
+        res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], body }));
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function setup(t, { current = board } = {}) {
+  const base = await mkdtemp(join(tmpdir(), 'whatamidoing-server-'));
+  const webDir = join(base, 'web');
+  await mkdir(webDir);
+  await writeFile(join(webDir, 'index.html'), '<!doctype html><title>board</title>');
+  await writeFile(join(webDir, 'app.js'), 'console.log("board");');
+  await writeFile(join(base, 'secret.txt'), 'outside-the-web-folder');
+
+  const calls = { refresh: 0 };
+  const store = {
+    getBoard: () => current,
+    refresh: async () => {
+      calls.refresh += 1;
+      return current;
+    },
+  };
+  const server = await startServer({ port: 0, store, webDir });
+  t.after(async () => {
+    await server.close();
+    await rm(base, { recursive: true, force: true });
+  });
+  return { server, port: server.port, calls, webDir, base };
+}
+
+test('listens on 127.0.0.1 only, not on the IPv6 loopback', async (t) => {
+  const { port } = await setup(t);
+  await assert.rejects(
+    new Promise((resolve, reject) => {
+      const sock = net.connect({ host: '::1', port }, () => {
+        sock.destroy();
+        resolve('connected');
+      });
+      sock.on('error', reject);
+    }),
+  );
+});
+
+test('GET /api/board returns the board as JSON', async (t) => {
+  const { port } = await setup(t);
+  const res = await request(port, { path: '/api/board' });
+  assert.equal(res.status, 200);
+  assert.match(res.type, /^application\/json/);
+  assert.deepEqual(JSON.parse(res.body), board);
+});
+
+test('GET /api/board is 503 before the first board exists', async (t) => {
+  const { port } = await setup(t, { current: null });
+  const res = await request(port, { path: '/api/board' });
+  assert.equal(res.status, 503);
+});
+
+test('GET / serves index.html and other files with their own types', async (t) => {
+  const { port } = await setup(t);
+  const page = await request(port, { path: '/' });
+  assert.equal(page.status, 200);
+  assert.match(page.type, /^text\/html/);
+  assert.match(page.body, /<title>board<\/title>/);
+
+  const script = await request(port, { path: '/app.js' });
+  assert.equal(script.status, 200);
+  assert.match(script.type, /^text\/javascript/);
+  assert.equal(script.body, 'console.log("board");');
+});
+
+test('a missing file is 404', async (t) => {
+  const { port } = await setup(t);
+  const res = await request(port, { path: '/nope.css' });
+  assert.equal(res.status, 404);
+});
+
+test('never serves a path outside webDir, even when it is encoded or dotted', async (t) => {
+  const { port } = await setup(t);
+  for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/..%2fsecret.txt', '//../secret.txt', '/%2e%2e%2fsecret.txt']) {
+    const res = await request(port, { path });
+    assert.equal(res.status, 404, path);
+    assert.doesNotMatch(res.body, /outside-the-web-folder/, path);
+  }
+});
+
+test('never serves a symlink that points outside webDir', async (t) => {
+  const { port, webDir, base } = await setup(t);
+  await symlink(join(base, 'secret.txt'), join(webDir, 'link.txt'));
+  const res = await request(port, { path: '/link.txt' });
+  assert.equal(res.status, 404);
+  assert.doesNotMatch(res.body, /outside-the-web-folder/);
+});
+
+test('refuses a Host header that is not localhost or 127.0.0.1 with this port', async (t) => {
+  const { port } = await setup(t);
+  for (const host of [`evil.example:${port}`, 'localhost', `localhost:${port + 1}`, `127.0.0.1`, `rebind.test:${port}`]) {
+    const res = await request(port, { path: '/api/board', headers: { Host: host } });
+    assert.equal(res.status, 403, host);
+  }
+  for (const host of [`localhost:${port}`, `127.0.0.1:${port}`]) {
+    const res = await request(port, { path: '/api/board', headers: { Host: host } });
+    assert.equal(res.status, 200, host);
+  }
+});
+
+test('POST /api/refresh refreshes and returns the board', async (t) => {
+  const { port, calls } = await setup(t);
+  const res = await request(port, { method: 'POST', path: '/api/refresh' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), board);
+  assert.equal(calls.refresh, 1);
+});
+
+test('POST /api/refresh from another Origin is refused and does not refresh', async (t) => {
+  const { port, calls } = await setup(t);
+  for (const origin of ['http://evil.example', 'null', `http://evil.example:${port}`]) {
+    const res = await request(port, { method: 'POST', path: '/api/refresh', headers: { Origin: origin } });
+    assert.equal(res.status, 403, origin);
+  }
+  assert.equal(calls.refresh, 0);
+});
+
+test('POST /api/refresh from this page\'s own Origin is allowed', async (t) => {
+  const { port, calls } = await setup(t);
+  for (const origin of [`http://127.0.0.1:${port}`, `http://localhost:${port}`]) {
+    const res = await request(port, { method: 'POST', path: '/api/refresh', headers: { Origin: origin } });
+    assert.equal(res.status, 200, origin);
+  }
+  assert.equal(calls.refresh, 2);
+});
+
+test('other method and path combinations are 405', async (t) => {
+  const { port } = await setup(t);
+  assert.equal((await request(port, { path: '/api/refresh' })).status, 405);
+  assert.equal((await request(port, { method: 'POST', path: '/api/board' })).status, 405);
+  assert.equal((await request(port, { method: 'POST', path: '/' })).status, 405);
+});
+
+test('startServer rejects when the port is already taken', async (t) => {
+  const { port, webDir } = await setup(t);
+  await assert.rejects(startServer({ port, store: { getBoard: () => null, refresh: async () => null }, webDir }), {
+    code: 'EADDRINUSE',
+  });
+});
