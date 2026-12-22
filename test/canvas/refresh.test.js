@@ -148,14 +148,6 @@ test('a card that grew without touching another moves nobody', () => {
   assert.deepEqual(view.at(), before);
 });
 
-test('of two cards found lying on each other the taller stays, whether or not the board changed', () => {
-  const view = open(boardOf(change(COLUMN, 'under', { height: 160 })), { ...COLUMN_AT, under: [0, 60, true, 0] });
-  assert.deepEqual(view.at().under, [0, 60]);
-  assert.ok(view.at().top[1] < 0, `the shorter card moved, to ${view.at().top}`);
-  assert.deepEqual(view.at().far, [900, 0]);
-  assert.deepEqual(overlapping(view), []);
-});
-
 test('a reload with some cards missing keeps their saved places', () => {
   const first = open(boardOf(COLUMN), COLUMN_AT);
   first.show(boardOf(change(COLUMN, 'top', { title: 'new title' })));
@@ -164,17 +156,12 @@ test('a reload with some cards missing keeps their saved places', () => {
   assert.deepEqual(saved(first.storage).nodes.far, stored.far);
 });
 
-test('cards that are new or changed at one refresh are placed in the board\'s order', () => {
-  const moved = card('b', 'my-tasks', 180, { subgroup: 'Todo' });
-  const added = card('n', 'my-tasks', 180, { subgroup: 'Todo' });
-  const places = (first, second) => {
-    const view = open(boardOf(APART), APART_AT);
-    view.show(boardOf([first, ...APART.filter((n) => n.id !== 'b'), second]));
-    return view.at();
-  };
-  const one = places(added, moved), other = places(moved, added);
-  assert.deepEqual(one.n, other.b, 'the first in the board takes the first spot');
-  assert.deepEqual(one.b, other.n);
+test('a card that changed without growing moves nothing, even next to one it already lies on', () => {
+  const places = { ...COLUMN_AT, under: [0, 60, true, 0] }; // left like that by the person
+  const view = open(boardOf(COLUMN), places);
+  const before = view.at();
+  view.show(boardOf(change(COLUMN, 'top', { title: 'new title', height: 90 })));
+  assert.deepEqual(view.at(), before);
 });
 
 test('what changed while the page was closed is handled when it opens', () => {
@@ -189,8 +176,8 @@ test('what changed while the page was closed is handled when it opens', () => {
   assert.deepEqual(overlapping(view), []);
 });
 
-test('a save from before groups were kept moves nothing', () => {
-  const view = open(boardOf(change(APART, 'b', { group: 'my-tasks' })), APART_AT);
+test('a save from before groups and sizes were kept moves nothing', () => {
+  const view = open(boardOf(change(APART, 'b', { group: 'my-tasks', height: 400 })), APART_AT);
   assert.deepEqual(view.at(), Object.fromEntries(Object.entries(APART_AT).map(([id, [x, y]]) => [id, [x, y]])));
 });
 

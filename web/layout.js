@@ -590,9 +590,9 @@ function cornerRight(list) {
 // The group and subgroup a card is in, as one string.
 export const homeOf = (n) => `${n.group ?? ''}/${n.subgroup ?? ''}`;
 
-// The record the page keeps for each card: [x, y, pinned, tether, home].
+// The record the page keeps for each card: [x, y, pinned, tether, home, width, height].
 export function savedOf(nodes) {
-  return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER, homeOf(n)]]));
+  return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER, homeOf(n), n.width, n.height]]));
 }
 
 // Job C: a piece as placeAround compares it. `solid` is its outline's shape, used when either side is a cloud; two
@@ -1024,20 +1024,13 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       settleDrop(n);
       onEnd();
     },
-    // After a refresh or a reload, cards may lie on each other: one grew, or its text is set in another font. The taller
-    // one stays where it is and does what a dropped card does. The cards in `waiting` have no place yet, so nothing
-    // counts them. Returns true when anything lay on anything.
-    separate(waiting) {
+    // A refresh made these cards bigger: each stays where it is and makes room as a dropped card does. The cards in
+    // `waiting` have no place yet, so nothing counts them.
+    makeRoom(grown, waiting) {
       const all = nodes;
       nodes = all.filter((n) => !waiting.has(n));
-      let did = false;
-      for (const n of [...nodes].sort((a, b) => b.height - a.height)) {
-        if (!nodes.some((m) => m !== n && overlaps(n, m))) continue;
-        settleDrop(n);
-        did = true;
-      }
+      for (const n of grown) settleDrop(n);
       nodes = all;
-      return did;
     },
     // A cancelled drag: every card goes back to where it was when the drag began, and nothing is dropped.
     cancel(n) {
