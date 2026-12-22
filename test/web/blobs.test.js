@@ -272,6 +272,13 @@ test('a group arm is a solid edge, never dashed like a link: only a subgroup arm
   assert.match(css, /\.arm-rim\[data-sub="yes"\] \{[^}]*dasharray/);
 });
 
+test('a cloud and its title take the press; the arms and rims never do', () => {
+  const css = readFileSync(new URL('../../web/css/links.css', import.meta.url), 'utf8');
+  assert.match(css, /\.blob-body, \.blob-title \{ pointer-events: visiblePainted; cursor: grab; \}/);
+  assert.match(css, /\.paint \{[^}]*pointer-events: none/);
+  assert.match(css, /\.blob-rim, \.arm-rim \{[^}]*pointer-events: none/);
+});
+
 test('the arm and its far cloud turn the same way, so the fill is their union', () => {
   const [capsule, cloud] = subpaths(armShape([0, 0], rect(900, 400, 200, 100)).d);
   const area = (poly) => poly.reduce((s, [x, y], i) => {

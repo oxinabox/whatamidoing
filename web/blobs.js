@@ -314,11 +314,11 @@ export function createBlobs(svg, { titles } = {}) {
   function build(blob) {
     const sub = blob.parent !== null;
     const size = TITLE[sub ? 'sub' : 'group'];
-    const body = el(doc, 'path', { class: 'paint', 'data-group': blob.group });
+    const body = el(doc, 'path', { class: 'paint blob-body', 'data-group': blob.group, 'data-blob': blob.id });
     const rim = el(doc, 'path', { class: 'blob-rim', 'data-sub': sub ? 'yes' : 'no' });
     const pill = el(doc, 'rect', { class: 'pill', y: -size.height / 2, height: size.height });
     const text = el(doc, 'text', { class: 'blob-text', 'font-size': size.size });
-    const title = el(doc, 'g', { class: 'blob-title', 'data-sub': sub ? 'yes' : 'no' }, [pill, text]);
+    const title = el(doc, 'g', { class: 'blob-title', 'data-sub': sub ? 'yes' : 'no', 'data-blob': blob.id }, [pill, text]);
     if (sub) {
       subLayer.append(body, rim);
     } else {

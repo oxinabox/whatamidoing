@@ -26,7 +26,7 @@
 <body>
 <h1>Links and blobs (made-up data)</h1>
 <p>Tab moves through the links. Enter or a click follows one; here it only shows which. Hover a card to see its links come to the front.</p>
-<p>The two lower stages are at zoom 0.4: lines, labels, ticks and titles keep their size on screen.</p>
+<p>The two lower stages are at zoom 0.3: lines, labels, ticks and titles keep their size on screen. Clouds and titles take the press, and the arms do not.</p>
 <p id="log" role="status">No link followed yet.</p>
 <div class="stage" id="stage-light" data-scheme="light"></div>
 <div class="stage dark" id="stage-dark" data-scheme="dark"></div>
@@ -122,8 +122,8 @@
 
   mount(document.getElementById('stage-light'), 1);
   mount(document.getElementById('stage-dark'), 1);
-  mount(document.getElementById('stage-light-far'), 0.4);
-  mount(document.getElementById('stage-dark-far'), 0.4);
+  mount(document.getElementById('stage-light-far'), 0.3);
+  mount(document.getElementById('stage-dark-far'), 0.3);
 </script>
 </body>
 </html>

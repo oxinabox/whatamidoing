@@ -53,6 +53,9 @@
 .blob-rim[data-sub="yes"] { stroke-width: 3px; stroke-dasharray: 10 7; }
 .arm-rim[data-sub="yes"] { stroke-width: 6px; stroke-dasharray: 10 7; }
 .paint { stroke: none; pointer-events: none; }
+/* A group's or subgroup's cloud and its title take the press: the grab cursor, and a light-up on hover. Arms do not. */
+.blob-body, .blob-title { pointer-events: visiblePainted; cursor: grab; }
+.blob-body:hover, .blob-title:hover .pill { filter: brightness(1.06); }
 .paint[data-group="my-prs"] { fill: var(--group-my-prs-bg); }
 .paint[data-group="could-review"] { fill: var(--group-could-review-bg); }
 .paint[data-group="my-tasks"] { fill: var(--group-my-tasks-bg); }
@@ -60,7 +63,6 @@
 .paint[data-group="in-review"] { fill: var(--group-in-review-bg); }
 
 /* Titles: candy pills on the outline's top. A group's is yellow, a subgroup's is a small white pill. */
-.blob-title { pointer-events: none; }
 .blob-title.is-hidden, .blob-title.is-empty, .blob-title.is-crowded { display: none; }
 .blob-title .pill { fill: var(--button-bg); stroke: var(--button-ink); stroke-width: 3px; rx: var(--radius); }
 .blob-title .blob-text { fill: var(--button-ink); font-family: var(--font-head); font-weight: 800; text-anchor: middle; dominant-baseline: central; }
