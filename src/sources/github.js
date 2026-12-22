@@ -19,15 +19,15 @@ const timeline = (after = '') => `timelineItems(first: 100${after}, itemTypes: [
   }
 }`;
 
-// The list: enough for the pushes and the base branches, which need no details.
+// The list: enough for the push times. The base branches come from the details, so the list needs no more.
 const LIST = `query($q: String!, $cursor: String) {
   viewer { login }
   search(query: $q, type: ISSUE, first: ${LIST_PAGE}, after: $cursor) {
     issueCount
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
-      id createdAt headRefName baseRefName isCrossRepository
-      repository { name nameWithOwner defaultBranchRef { name } }
+      id createdAt headRefName isCrossRepository
+      repository { nameWithOwner }
     } }
   }
 }`;
@@ -143,12 +143,12 @@ function runner() {
   const halt = { failure: null };
   let free = MAX_IN_FLIGHT;
   const queue = [];
-  async function turn(fn) {
+  async function turn(send, read) {
     if (free > 0) free -= 1;
     else await new Promise((resolve) => queue.push(resolve));
     try {
       if (halt.failure) throw halt.failure.err;
-      return await fn();
+      return read(await send());
     } catch (err) {
       halt.failure ??= { err };
       throw err;
@@ -290,18 +290,19 @@ async function listOpenPrs(graphql, org) {
 
 export async function fetchGithub({ org, graphql: send, rest: sendRest }) {
   const { halt, turn } = runner();
-  const graphql = (query, variables, read = (data) => data) => turn(async () => read(await send(query, variables)));
-  const rest = (path, read = (answer) => answer) => turn(async () => read(await sendRest(path)));
+  const graphql = (query, variables, read = (data) => data) => turn(() => send(query, variables), read);
+  const rest = (path, read = (answer) => answer) => turn(() => sendRest(path), read);
 
   const { viewer, listed } = await listOpenPrs(graphql, org);
 
-  // The details, the pushes and the base branches need only the list, so they run side by side.
-  // The details start first, so their groups take their slots first. A failure is the first one in time,
-  // reported once every step has settled.
+  // The details and the pushes need only the list, so they run side by side. The base branches come from the PRs
+  // that came back with their details, so they follow the details. The details start first, so their groups take
+  // their slots first. A failure is the first one in time, reported once every step has settled.
+  const details = detailsOf(graphql, listed, halt);
   const settled = await Promise.allSettled([
-    detailsOf(graphql, listed, halt),
+    details,
     pushesByBranch(rest, listed, halt),
-    baseBranches(graphql, listed, halt),
+    details.then((prs) => baseBranches(graphql, prs, halt)),
   ]);
   for (const result of settled) if (result.status === 'rejected') throw result.reason;
   const [prs, pushes, branches] = settled.map((result) => result.value);
