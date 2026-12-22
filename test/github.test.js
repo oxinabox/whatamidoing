@@ -55,7 +55,7 @@ function takePage(queues, id, cursor) {
 // - `more`: later timeline and stack pages by PR id.
 // Search serves pages of the size the query asks for. It fails for a size over 20, or for a cursor it did not give,
 // or for a query that does not use its cursor.
-function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, more = { timelines: {}, stacks: {} } }) {
+function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, more = { timelines: {}, stacks: {} } }) {
   const log = { searchFirst: [], branchAsks: [], restPaths: [], inFlight: 0, maxInFlight: 0 };
   let searchExpect = null;
   const graphql = async (query, vars = {}) => {
@@ -122,6 +122,7 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     if (url.searchParams.get('per_page') !== '100') throw new Error('activity asked without per_page=100');
     const repo = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\//)[1];
     const ref = url.searchParams.get('ref');
+    if (ref === failRef) throw new Error('activity failed');
     const events = (activity[repo] ?? []).filter((e) => ref === null || e.ref === ref);
     const page = Number(url.searchParams.get('page') ?? 1);
     const start = (page - 1) * pageSize;
@@ -259,8 +260,32 @@ test('at most 8 activity requests are in flight at once, and every head branch i
 
   await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
 
-  assert.equal(api.log.restPaths.length, 10);
+  const expected = nodes.map((n) => activityPath('acme/rocket', n.headRefName)).sort();
+  assert.deepEqual(api.log.restPaths.slice().sort(), expected);
   assert.equal(api.log.maxInFlight, 8);
+});
+
+test('after one activity request fails, no other branch starts and no next page is read, and the error waits for the rest', async () => {
+  const heads = ['fail', ...Array.from({ length: 9 }, (_, i) => `b-${i + 1}`)];
+  const nodes = heads.map((name, i) => ({
+    ...toNode(fixture.prs[0]),
+    id: `PR_${i}`,
+    number: 400 + i,
+    headRefName: name,
+    createdAt: '2026-12-14T09:00:00Z',
+  }));
+  const events = heads.slice(1).flatMap((name) => Array.from({ length: 10 }, () => push(name, '2026-12-15T10:00:00Z')));
+  const api = fakeGithub({ nodes, pageSize: 2, failRef: 'refs/heads/fail', activity: { 'acme/rocket': events } });
+
+  await assert.rejects(fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest }), /activity failed/);
+
+  assert.equal(api.log.inFlight, 0);
+  const atReject = api.log.restPaths.length;
+  await delay(30);
+  assert.equal(api.log.restPaths.length, atReject);
+  assert.equal(atReject, 8, 'the first eight branches, one request each');
+  assert.ok(!api.log.restPaths.some((p) => /[?&]page=/.test(p)), 'no next page was read');
+  assert.ok(!api.log.restPaths.some((p) => p.includes('b-8') || p.includes('b-9')), 'no new branch started');
 });
 
 test('a fork PR has no pushes, its head branch is never asked for, and its head does not cover a base branch', async () => {
@@ -278,6 +303,22 @@ test('a fork PR has no pushes, its head branch is never asked for, and its head 
   assert.deepEqual(forkPr.pushes, []);
   assert.deepEqual(api.log.restPaths, [activityPath('acme/rocket', 'other')]);
   assert.deepEqual(api.log.branchAsks, ['acme/rocket feat/y', 'acme/rocket feat/x']);
+});
+
+test('a fork PR and a local PR with the same head name: only the local PR gets the pushes', async () => {
+  const fork = { ...toNode(fixture.prs[0]), id: 'PR_fork', number: 500, headRefName: 'feat/x', baseRefName: 'feat/y', isCrossRepository: true, createdAt: '2026-12-10T09:00:00Z' };
+  const local = { ...toNode(fixture.prs[0]), id: 'PR_local', number: 501, headRefName: 'feat/x', baseRefName: 'main', createdAt: '2026-12-12T09:00:00Z' };
+  const api = fakeGithub({
+    nodes: [fork, local],
+    activity: { 'acme/rocket': [push('feat/x', '2026-12-16T10:00:00Z')] },
+  });
+
+  const snapshot = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  const pushesOf = (number) => snapshot.prs.find((p) => p.number === number).pushes;
+  assert.deepEqual(pushesOf(500), []);
+  assert.deepEqual(pushesOf(501), ['2026-12-16T10:00:00Z']);
+  assert.deepEqual(api.log.restPaths, [activityPath('acme/rocket', 'feat/x')]);
 });
 
 test('a timeline and a stack longer than one page are read to the end, with each page asked for by its cursor', async () => {

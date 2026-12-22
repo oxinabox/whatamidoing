@@ -116,34 +116,36 @@ async function prOf(graphql, node, pushes) {
   };
 }
 
-// Runs fn over items, with at most `limit` calls in flight. Stops starting new ones after a failure.
+// Runs fn over items, with at most `limit` calls in flight. After one call fails, no new item starts, and fn
+// gets `stopped()` returning true so it can take no next page. Rejects only once every call in flight has settled.
 async function mapLimit(items, limit, fn) {
   const out = new Array(items.length);
   let next = 0;
-  let failed = false;
+  let failure = null;
+  const stopped = () => failure !== null;
   const worker = async () => {
-    while (!failed && next < items.length) {
+    while (!stopped() && next < items.length) {
       const i = next;
       next += 1;
       try {
-        out[i] = await fn(items[i]);
+        out[i] = await fn(items[i], stopped);
       } catch (err) {
-        failed = true;
-        throw err;
+        failure ??= { err };
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  if (failure) throw failure.err;
   return out;
 }
 
 // Pushes to one head branch. The activity API filters by ref, so only that branch's events come back.
 // Reads back only to `since`, the createdAt of the oldest open PR with this head.
-async function pushTimesOf(rest, { repo, name, since }) {
+async function pushTimesOf(rest, { repo, name, since }, stopped) {
   const full = `refs/heads/${name}`;
   let url = `/repos/${repo}/activity?per_page=100&ref=${encodeURIComponent(full)}`;
   const times = [];
-  while (url) {
+  while (url && !stopped()) {
     const page = await rest(url);
     for (const event of page.data) {
       if (PUSH_TYPES.has(event.activity_type) && event.ref === full && Date.parse(event.timestamp) >= since) {
@@ -168,7 +170,7 @@ async function pushesByBranch(rest, prs) {
     if (head) head.since = Math.min(head.since, since);
     else heads.set(k, { repo, name: pr.headRefName, since });
   }
-  const results = await mapLimit([...heads], MAX_IN_FLIGHT, async ([k, head]) => [k, await pushTimesOf(rest, head)]);
+  const results = await mapLimit([...heads], MAX_IN_FLIGHT, async ([k, head], stopped) => [k, await pushTimesOf(rest, head, stopped)]);
   return new Map(results);
 }
 
