@@ -84,6 +84,7 @@ A branch is a candidate when it is the `baseRefName` of an open PR, has no open 
 | `data.viewer` | `{ id, name }` | no | `name` is `Me`. |
 | `data.cycle` | `{ id, name, number, startsAt, endsAt }` | no | The current cycle. |
 | `data.issues.nodes` | array of Issue | no | The tickets of the current cycle. |
+| `notice` | string | yes | Present only when Linear answered with nothing to show, now "no active cycle". The snapshot then has no `data`, and `fetchedAt` is when Linear answered. Left out otherwise. |
 
 Issue:
 
@@ -114,7 +115,7 @@ Issue:
 | Field | Type | Null? | Meaning |
 |---|---|---|---|
 | `builtAt` | string | no | Equal to `now`. |
-| `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. |
+| `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error, notice? }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. `notice` is a string, left out when the source has nothing to say (see the Linear snapshot). |
 
 | `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review". |
 | `nodes` | array | no | Each item appears once. |
@@ -122,7 +123,8 @@ Issue:
 
 Source failures. A source module throws an `Error` whose message a person can read. The server keeps the last good snapshot for each source. `buildBoard` receives a snapshot or null for each source, plus `errors`, which holds a message or null for each source.
 
-- A null snapshot gives no nodes from that source. The board still builds.
+- A null snapshot, or one with no `data`, gives no nodes from that source. The board still builds.
+- A snapshot with a `notice` shows it on its source line, with no nodes from it and no error. If a later load fails, the store drops the notice and keeps the time, so the page shows the error and no notice.
 - A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
 
 Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for an extra node), `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).
@@ -285,7 +287,7 @@ Names and arguments only.
 - `src/sources/linear.js`: `readLinear({ path })`, returns the Linear snapshot. Throws an `Error` with a readable message on failure.
 - `src/model/turn.js`: `prTurn(pr)`, returns `{ turn, approved, reviews }`.
 - `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids. Matches within one repository only.
-- `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
+- `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null; a snapshot with no `data` gives no nodes. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
 - `src/server.js`: `startServer({ port, store, webDir })`, serves the files of `webDir`, `GET /api/board` and `POST /api/refresh`. `POST /api/refresh` answers 500 with `{ error }` when the board cannot be built, and `GET /api/board` keeps the last good board. The last good snapshot per source is kept by `createStore` in `src/store.js`.
 
 ## Fixture cases

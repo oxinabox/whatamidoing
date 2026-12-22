@@ -100,11 +100,49 @@ test('with no key, the loader reads the saved file and never calls Linear', asyn
   }
 });
 
-test('no active cycle resolves to empty with the message, not a failure', async () => {
+test('no active cycle resolves to a notice with no data, dated when Linear answered, not a failure', async () => {
   const fake = fakeLinear();
   fake.mode = 'nocycle';
-  const load = createLinearLoader({ apiKey: KEY, staticPath: fixturePath, fetch: fake.fetch });
-  assert.deepEqual(await load(), { empty: 'Linear has no active cycle right now.' });
+  const clock = Date.UTC(2026, 11, 22, 9, 10, 0);
+  const load = createLinearLoader({ apiKey: KEY, staticPath: fixturePath, fetch: fake.fetch, now: () => clock });
+  assert.deepEqual(await load(), {
+    fetchedAt: '2026-12-22T09:10:00.000Z',
+    source: 'linear-api',
+    notice: 'Linear has no active cycle right now.',
+  });
+});
+
+test('a notice goes away when a cycle starts, and a network failure after it shows the error with no notice', async () => {
+  const fake = fakeLinear();
+  let githubCalls = 0;
+  const inputs = [];
+  const store = createStore({
+    loadGithub: async () => ({ fetchedAt: `2026-12-22T09:0${++githubCalls}:00.000Z`, viewer: { login: 'me-user' }, prs: [], branches: [] }),
+    loadLinear: createLinearLoader({ apiKey: KEY, staticPath: fixturePath, fetch: fake.fetch }),
+    build: (input) => {
+      inputs.push(input);
+      return {};
+    },
+  });
+  fake.mode = 'nocycle';
+  await store.refresh();
+  assert.equal(inputs[0].linear.notice, 'Linear has no active cycle right now.');
+  assert.equal(inputs[0].errors.linear, null);
+  const noCycleTime = inputs[0].linear.fetchedAt;
+
+  fake.mode = 'down';
+  await store.refresh();
+  assert.equal(inputs[1].linear.notice, undefined);
+  assert.equal(inputs[1].linear.fetchedAt, noCycleTime);
+  assert.match(inputs[1].errors.linear, /could not be reached/);
+  assert.equal(inputs[1].github.fetchedAt, '2026-12-22T09:02:00.000Z');
+
+  fake.mode = 'ok';
+  await store.refresh();
+  assert.equal(inputs[2].linear.notice, undefined);
+  assert.equal(inputs[2].linear.source, 'linear-api');
+  assert.equal(inputs[2].errors.linear, null);
+  store.stop();
 });
 
 test('a live failure is thrown, and the saved file is never used in its place', async () => {

@@ -182,7 +182,7 @@ export async function fetchLinear({ apiKey, fetch = globalThis.fetch, now = Date
 
 // The loader for one run. With a key it reads Linear live, without one it reads the saved file. A live failure
 // is thrown and never replaced by the file, so the store keeps its last good data and shows the error.
-// No active cycle is not a failure: it resolves to { empty } with the message, and the store drops the old tickets.
+// No active cycle is not a failure: it resolves to a snapshot with a notice and no data, dated when Linear answered.
 // After a rate limit it does not ask Linear again until Retry-After has passed (five minutes when Linear sends none).
 export function createLinearLoader({ apiKey, staticPath, fetch = globalThis.fetch, now = Date.now }) {
   const key = apiKey?.trim();
@@ -195,7 +195,7 @@ export function createLinearLoader({ apiKey, staticPath, fetch = globalThis.fetc
     try {
       return await fetchLinear({ apiKey: key, fetch, now });
     } catch (err) {
-      if (err.code === 'no-active-cycle') return { empty: err.message };
+      if (err.code === 'no-active-cycle') return { fetchedAt: new Date(now()).toISOString(), source: 'linear-api', notice: err.message };
       if (err.code === 'rate-limited') retryAt = now() + err.retryAfterSeconds * 1000;
       throw err;
     }

@@ -12,16 +12,14 @@ export function createStore({ loadGithub, loadLinear, build, intervalMs }) {
 
   async function load(name, loader) {
     try {
-      const got = await loader();
-      // { empty: message } is an answer with no data: the old data goes, and the message is shown.
-      if (got?.empty !== undefined) {
-        snapshots[name] = null;
-        errors[name] = got.empty;
-      } else {
-        snapshots[name] = got;
-        errors[name] = null;
-      }
+      snapshots[name] = await loader();
+      errors[name] = null;
     } catch (error) {
+      // A failure keeps the last data and its time, but not a notice: the error is what the page should say.
+      if (snapshots[name]?.notice !== undefined) {
+        snapshots[name] = { ...snapshots[name] };
+        delete snapshots[name].notice;
+      }
       errors[name] = error instanceof Error ? error.message : String(error);
     }
   }
