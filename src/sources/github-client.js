@@ -6,15 +6,24 @@ const ORIGIN = 'https://api.github.com';
 const RETRY_WAITS_MS = [100, 200, 400];
 
 const nextLink = (link) => link?.match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null;
+const parse = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null; // a 5xx HTML page, for example
+  }
+};
 
 export function createGithubClient({ token, fetch = globalThis.fetch }) {
   // Every error message passes through here, so the token never leaves in one.
   const scrub = (text) => (token ? String(text).replaceAll(token, '[token]') : String(text));
 
+  // The body is read inside the retry, so a connection that drops mid-body is a network failure too.
   async function send(url, init) {
     for (let attempt = 0; ; attempt += 1) {
       const canRetry = attempt < RETRY_WAITS_MS.length;
       let res;
+      let text;
       try {
         res = await fetch(url, {
           ...init,
@@ -25,6 +34,7 @@ export function createGithubClient({ token, fetch = globalThis.fetch }) {
             Authorization: `Bearer ${token}`,
           },
         });
+        text = await res.text();
       } catch (err) {
         if (!canRetry) throw new Error(scrub(`GitHub could not be reached: ${err.message}`));
         await wait(RETRY_WAITS_MS[attempt]);
@@ -34,13 +44,13 @@ export function createGithubClient({ token, fetch = globalThis.fetch }) {
         await wait(RETRY_WAITS_MS[attempt]);
         continue;
       }
-      return res;
+      return { res, text };
     }
   }
 
   async function call(url, init) {
-    const res = await send(url, init);
-    const body = await res.json().catch(() => null);
+    const { res, text } = await send(url, init);
+    const body = parse(text);
     if (!res.ok) throw new Error(scrub(`GitHub answered ${res.status}${body?.message ? `: ${body.message}` : ''}`));
     return { body, res };
   }

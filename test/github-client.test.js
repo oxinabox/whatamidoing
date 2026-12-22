@@ -21,7 +21,14 @@ const json = (status, body, headers = {}) => ({
   status,
   ok: status >= 200 && status < 300,
   headers: { get: (name) => headers[name.toLowerCase()] ?? null },
-  json: async () => body,
+  text: async () => JSON.stringify(body),
+});
+// Headers arrive, then the connection drops while the body is read.
+const dropped = () => ({
+  status: 200,
+  ok: true,
+  headers: { get: () => null },
+  text: async () => { throw new TypeError('terminated'); },
 });
 
 test('graphql posts the query and returns its data, with the token in the header only', async () => {
@@ -72,6 +79,14 @@ test('a network failure is retried', async () => {
 
   assert.deepEqual(await graphql('query { ok }'), { ok: true });
   assert.equal(calls.length, 3);
+});
+
+test('a connection that drops while the body is read is retried', async () => {
+  const { fetch, calls } = fakeFetch([dropped(), json(200, { data: { ok: true } })]);
+  const { graphql } = createGithubClient({ token: TOKEN, fetch });
+
+  assert.deepEqual(await graphql('query { ok }'), { ok: true });
+  assert.equal(calls.length, 2);
 });
 
 test('a 4xx is not retried and reports GitHub\'s message', async () => {
