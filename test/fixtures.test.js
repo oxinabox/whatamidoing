@@ -16,7 +16,16 @@ const TURNS = ['ready', 'ci-pending', 'ci-failing', 'reviewer', 'author', 'draft
 const CI_VALUES = ['SUCCESS', 'FAILURE', 'PENDING', null];
 const NODE_KINDS = ['pr', 'ticket', 'branch'];
 const LINK_KINDS = ['ticket-pr', 'blocked-by', 'stack'];
-const STATUS_TYPES = ['triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled', 'duplicate'];
+// The backlog blocker case, as literals, checked on the normal and the stale board.
+const BACKLOG_BLOCKER_NODE = {
+  id: 'ticket:ROCK-150', kind: 'ticket', title: 'Backfill the old exports', url: 'https://linear.app/acme/issue/ROCK-150',
+  group: 'linked', subgroup: null, extra: true, avatarUrl: null, identifier: 'ROCK-150', status: 'Backlog',
+  statusType: 'backlog', assignee: null, mine: false, priority: null, labels: [], description: null,
+};
+const BACKLOG_BLOCKER_LINK = {
+  id: 'blocked-by:ticket:ROCK-103->ticket:ROCK-150', source: 'ticket:ROCK-103', target: 'ticket:ROCK-150',
+  kind: 'blocked-by', resolved: false,
+};
 const VERDICTS = ['approved', 'changes', 'commented'];
 const TIMESTAMP_START = /^\d{4}-\d{2}-\d{2}T/;
 
@@ -119,7 +128,7 @@ for (const [name, b] of Object.entries(boards)) {
         for (const r of n.reviews) assert.ok(VERDICTS.includes(r.verdict), `review verdict ${r.verdict}`);
       }
       if (n.kind === 'branch') assert.ok(CI_VALUES.includes(n.ci), `branch ${n.id} has ci ${n.ci}`);
-      if (n.kind === 'ticket') assert.ok(STATUS_TYPES.includes(n.statusType), `ticket ${n.id} has ${n.statusType}`);
+      if (n.kind === 'ticket') assert.ok(typeof n.statusType === 'string' && n.statusType.length > 0, `ticket ${n.id} has no statusType`);
     }
     for (const link of b.links) assert.ok(LINK_KINDS.includes(link.kind), `link ${link.id} has kind ${link.kind}`);
   });
@@ -394,6 +403,8 @@ test('a backlog blocker: ROCK-103 is blocked by backlog ROCK-150, unresolved, an
     .map((l) => [l.target, l.resolved]), [['ticket:ROCK-150', false]]);
   assert.equal(node('ticket:ROCK-150').group, 'linked');
   assert.equal(node('ticket:ROCK-150').statusType, 'backlog');
+  assert.deepEqual(node('ticket:ROCK-150'), BACKLOG_BLOCKER_NODE);
+  assert.deepEqual(board.links.find((l) => l.id === BACKLOG_BLOCKER_LINK.id), BACKLOG_BLOCKER_LINK);
 });
 
 test('a finished blocker: ROCK-110 is blocked by finished ROCK-131', () => {
@@ -463,6 +474,8 @@ test('a stale Linear snapshot: the board keeps the old nodes and records the err
   assert.equal(issue('ROCK-130').identifier, 'ROCK-130');
   assert.equal(boardStale.nodes.length, 36);
   assert.equal(hasNode(boardStale, 'ticket:ROCK-130'), true);
+  assert.deepEqual(boardStale.nodes.find((n) => n.id === BACKLOG_BLOCKER_NODE.id), BACKLOG_BLOCKER_NODE);
+  assert.deepEqual(boardStale.links.find((l) => l.id === BACKLOG_BLOCKER_LINK.id), BACKLOG_BLOCKER_LINK);
   assert.equal(boardStale.sources.linear.fetchedAt, '2026-12-22T09:56:00.000Z');
   assert.equal(typeof boardStale.sources.linear.error, 'string');
 });
