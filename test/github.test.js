@@ -433,3 +433,116 @@ test('the body is cut between characters, so an emoji is never split', async () 
 
   assert.equal(prs[0].bodyText, `${'a'.repeat(239)}😀`);
 });
+
+// Wraps a fake so every call takes ms(kind, index) to answer. It records each start and end in order, and
+// how many calls are in flight. Kinds: 'search', 'pr' (a timeline page), 'branch' (a base branch), 'push' (an activity page).
+function timed(api, ms) {
+  const log = { inFlight: 0, maxInFlight: 0, events: [], finished: [] };
+  let calls = 0;
+  const wrap = (kindOf, call) => async (...args) => {
+    const index = calls;
+    calls += 1;
+    const kind = kindOf(...args);
+    log.inFlight += 1;
+    log.maxInFlight = Math.max(log.maxInFlight, log.inFlight);
+    log.events.push(`start ${kind}`);
+    try {
+      await delay(ms(kind, index));
+      return await call(...args);
+    } finally {
+      log.inFlight -= 1;
+      log.events.push(`end ${kind}`);
+      log.finished.push(index);
+    }
+  };
+  const graphql = wrap((q) => {
+    if (q.includes('search(')) return 'search';
+    return q.includes('ref(qualifiedName') ? 'branch' : 'pr';
+  }, api.graphql);
+  const rest = wrap(() => 'push', api.rest);
+  return { graphql, rest, log };
+}
+
+// `count` open PRs, each with a second timeline page, over 10 base branches, each head with one push.
+// Returns a function that builds a new fake: each fake uses up its page queues, so each run needs its own.
+function busyRepo(count = 20) {
+  const nodes = Array.from({ length: count }, (_, i) => ({
+    ...toNode(fixture.prs[0]),
+    id: `PR_${i}`,
+    number: 600 + i,
+    headRefName: `feat-${i}`,
+    baseRefName: `base-${i % 10}`,
+    createdAt: '2026-12-14T09:00:00Z',
+    timelineItems: { pageInfo: { hasNextPage: true, endCursor: 't1' }, nodes: [] },
+  }));
+  const activity = { 'acme/rocket': nodes.map((n) => push(n.headRefName, '2026-12-16T10:00:00Z')) };
+  const branches = Array.from({ length: 10 }, (_, k) => ({
+    repository: fixture.prs[0].repository,
+    name: `base-${k}`,
+    headCommit: { message: 'm', author: { name: 'a', login: null, avatarUrl: null }, committedDate: '2026-12-15T00:00:00Z' },
+    ci: 'SUCCESS',
+    mergedPr: null,
+  }));
+  return () => fakeGithub({
+    nodes,
+    activity,
+    branches,
+    more: {
+      stacks: {},
+      timelines: Object.fromEntries(nodes.map((n) => [n.id, [{ after: 't1', page: { pageInfo: NO_MORE, nodes: [] } }]])),
+    },
+  });
+}
+
+test('no more than 8 requests are in flight at once, across the PR, branch and push steps', async () => {
+  const t = timed(busyRepo()(), () => 10);
+
+  const { prs, branches } = await fetchGithub({ org: 'acme', graphql: t.graphql, rest: t.rest });
+
+  assert.equal(prs.length, 20);
+  assert.equal(branches.length, 10);
+  assert.equal(t.log.maxInFlight, 8);
+});
+
+test('PR requests and base-branch requests overlap: a PR page and a branch are in flight at the same time', async () => {
+  const t = timed(busyRepo(4)(), () => 20);
+
+  await fetchGithub({ org: 'acme', graphql: t.graphql, rest: t.rest });
+
+  const open = { pr: 0, branch: 0 };
+  let both = false;
+  for (const event of t.log.events) {
+    const [what, kind] = event.split(' ');
+    if (kind in open) open[kind] += what === 'start' ? 1 : -1;
+    if (open.pr > 0 && open.branch > 0) both = true;
+  }
+  assert.ok(both, `events: ${t.log.events.join(', ')}`);
+});
+
+test('answers that arrive in reverse order give the same snapshot, in the same order', async () => {
+  const build = busyRepo(12);
+  const fast = timed(build(), () => 0);
+  const first = await fetchGithub({ org: 'acme', graphql: fast.graphql, rest: fast.rest });
+  const slow = timed(build(), (kind, index) => Math.max(0, 40 - index * 3));
+
+  const second = await fetchGithub({ org: 'acme', graphql: slow.graphql, rest: slow.rest });
+
+  const inOrder = [...slow.log.finished].sort((a, b) => a - b);
+  assert.notDeepEqual(slow.log.finished, inOrder, 'answers really came out of order');
+  assert.deepEqual({ ...second, fetchedAt: null }, { ...first, fetchedAt: null });
+});
+
+test('after one PR request fails, no request of any step starts, and the error waits for the rest', async () => {
+  const t = timed(busyRepo(20)(), () => 10);
+  const graphql = (query, vars) => {
+    if (vars.id === 'PR_0' && query.includes('timelineItems(first: 100, after')) throw new Error('timeline failed');
+    return t.graphql(query, vars);
+  };
+
+  await assert.rejects(fetchGithub({ org: 'acme', graphql, rest: t.rest }), /timeline failed/);
+
+  assert.equal(t.log.inFlight, 0);
+  const atReject = t.log.events.length;
+  await delay(50);
+  assert.equal(t.log.events.length, atReject, 'nothing started after the failure');
+});

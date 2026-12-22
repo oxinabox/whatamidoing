@@ -95,7 +95,8 @@ async function stackOf(graphql, node) {
   };
 }
 
-async function prOf(graphql, node, pushes) {
+// Filled in by fetchGithub once the pushes step is done, so PR requests need not wait for it.
+async function prOf(graphql, node) {
   const timelineNodes = await allNodes(graphql, TIMELINE_PAGE, node.id, node.timelineItems, (d) => d.node.timelineItems);
   return {
     number: node.number,
@@ -116,20 +117,46 @@ async function prOf(graphql, node, pushes) {
     repository: node.repository,
     ci: ciOf(node.commits.nodes[0]?.commit.statusCheckRollup),
     timelineItems: { nodes: timelineNodes },
-    // A fork's head branch lives in the fork, so the base repo's pushes to that name are not its pushes.
-    pushes: node.isCrossRepository ? [] : [...(pushes.get(key(node.repository.nameWithOwner, node.headRefName)) ?? [])]
-      .sort((a, b) => Date.parse(a) - Date.parse(b)),
+    pushes: [],
     stack: node.stack && await stackOf(graphql, node),
   };
 }
 
-// Runs fn over items, with at most `limit` calls in flight. After one call fails, no new item starts, and fn
-// gets `stopped()` returning true so it can take no next page. Rejects only once every call in flight has settled.
-async function mapLimit(items, limit, fn) {
+// A fork's head branch lives in the fork, so the base repo's pushes to that name are not its pushes.
+function pushesOf(node, pushes) {
+  return node.isCrossRepository ? [] : [...(pushes.get(key(node.repository.nameWithOwner, node.headRefName)) ?? [])]
+    .sort((a, b) => Date.parse(a) - Date.parse(b));
+}
+
+// The requests of one fetch, shared by all its steps: at most MAX_IN_FLIGHT run at once. The first failure is
+// kept in `halt`. After it, no request starts and no item of any step starts.
+function runner() {
+  const halt = { failure: null };
+  let free = MAX_IN_FLIGHT;
+  const queue = [];
+  async function turn(fn) {
+    if (free > 0) free -= 1;
+    else await new Promise((resolve) => queue.push(resolve));
+    try {
+      if (halt.failure) throw halt.failure.err;
+      return await fn();
+    } catch (err) {
+      halt.failure ??= { err };
+      throw err;
+    } finally {
+      if (queue.length > 0) queue.shift()(); // the slot goes straight to the next waiter
+      else free += 1;
+    }
+  }
+  return { halt, turn };
+}
+
+// Runs fn over items, a few at a time. After one fails, no new item starts, and fn gets `stopped()` returning
+// true so it can take no next page. Rejects only once every call in flight has settled.
+async function mapAll(items, halt, fn) {
   const out = new Array(items.length);
   let next = 0;
-  let failure = null;
-  const stopped = () => failure !== null;
+  const stopped = () => halt.failure !== null;
   const worker = async () => {
     while (!stopped() && next < items.length) {
       const i = next;
@@ -137,12 +164,12 @@ async function mapLimit(items, limit, fn) {
       try {
         out[i] = await fn(items[i], stopped);
       } catch (err) {
-        failure ??= { err };
+        halt.failure ??= { err };
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  if (failure) throw failure.err;
+  await Promise.all(Array.from({ length: Math.min(MAX_IN_FLIGHT, items.length) }, worker));
+  if (halt.failure) throw halt.failure.err;
   return out;
 }
 
@@ -165,8 +192,8 @@ async function pushTimesOf(rest, { repo, name, since }, stopped) {
   return times;
 }
 
-// One request per head branch that an open PR (not a fork) has, at most MAX_IN_FLIGHT at a time.
-async function pushesByBranch(rest, prs) {
+// One request per head branch that an open PR (not a fork) has.
+async function pushesByBranch(rest, prs, halt) {
   const heads = new Map();
   for (const pr of prs) {
     if (pr.isCrossRepository) continue;
@@ -177,46 +204,56 @@ async function pushesByBranch(rest, prs) {
     if (head) head.since = Math.min(head.since, since);
     else heads.set(k, { repo, name: pr.headRefName, since });
   }
-  const results = await mapLimit([...heads], MAX_IN_FLIGHT, async ([k, head], stopped) => [k, await pushTimesOf(rest, head, stopped)]);
+  const results = await mapAll([...heads], halt, async ([k, head], stopped) => [k, await pushTimesOf(rest, head, stopped)]);
   return new Map(results);
 }
 
+// One base branch: its head commit and CI, and its newest merged PR. Null when the branch does not exist.
+async function baseBranchOf(graphql, pr) {
+  const { repository: repo } = pr;
+  const [owner, name] = repo.nameWithOwner.split('/');
+  const found = await graphql(BRANCH, { owner, name, qualified: `refs/heads/${pr.baseRefName}`, branch: pr.baseRefName });
+  const commit = found.repository.ref?.target;
+  if (!commit) return null;
+  return {
+    repository: repo,
+    name: pr.baseRefName,
+    headCommit: {
+      message: commit.message,
+      author: {
+        name: commit.author?.name ?? null,
+        login: commit.author?.user?.login ?? null,
+        avatarUrl: commit.author?.user?.avatarUrl ?? null,
+      },
+      committedDate: commit.committedDate,
+    },
+    ci: ciOf(commit.statusCheckRollup),
+    mergedPr: mergedPrOf(found.repository.pullRequests.nodes),
+  };
+}
+
 // A base branch is a candidate when an open PR merges into it, no open PR has it as head, and it is not the default branch.
-async function baseBranches(graphql, prs) {
+async function baseBranches(graphql, prs, halt) {
   const openHeads = new Set(prs
     .filter((pr) => !pr.isCrossRepository)
     .map((pr) => key(pr.repository.nameWithOwner, pr.headRefName)));
   const seen = new Set();
-  const branches = [];
+  const candidates = [];
   for (const pr of prs) {
     const { repository: repo } = pr;
     const k = key(repo.nameWithOwner, pr.baseRefName);
     if (seen.has(k) || openHeads.has(k) || repo.defaultBranchRef?.name === pr.baseRefName) continue;
     seen.add(k);
-    const [owner, name] = repo.nameWithOwner.split('/');
-    const found = await graphql(BRANCH, { owner, name, qualified: `refs/heads/${pr.baseRefName}`, branch: pr.baseRefName });
-    const commit = found.repository.ref?.target;
-    if (!commit) continue;
-    branches.push({
-      repository: repo,
-      name: pr.baseRefName,
-      headCommit: {
-        message: commit.message,
-        author: {
-          name: commit.author?.name ?? null,
-          login: commit.author?.user?.login ?? null,
-          avatarUrl: commit.author?.user?.avatarUrl ?? null,
-        },
-        committedDate: commit.committedDate,
-      },
-      ci: ciOf(commit.statusCheckRollup),
-      mergedPr: mergedPrOf(found.repository.pullRequests.nodes),
-    });
+    candidates.push(pr);
   }
-  return branches;
+  const found = await mapAll(candidates, halt, (pr) => baseBranchOf(graphql, pr));
+  return found.filter((branch) => branch !== null);
 }
 
-export async function fetchGithub({ org, graphql, rest }) {
+export async function fetchGithub({ org, graphql: send, rest: sendRest }) {
+  const { halt, turn } = runner();
+  const graphql = (query, variables) => turn(() => send(query, variables));
+  const rest = (path) => turn(() => sendRest(path));
   const nodes = [];
   let cursor = null;
   let viewer = null;
@@ -231,10 +268,16 @@ export async function fetchGithub({ org, graphql, rest }) {
     cursor = data.search.pageInfo.endCursor;
   }
 
-  const pushes = await pushesByBranch(rest, nodes);
-  const prs = [];
-  for (const node of nodes) prs.push(await prOf(graphql, node, pushes));
-  const branches = await baseBranches(graphql, nodes);
+  // The pushes, the PRs and the base branches need only the search, so they run side by side.
+  // Every request they make shares the one limit. A failure is the first one in time, reported once all have settled.
+  const settled = await Promise.allSettled([
+    pushesByBranch(rest, nodes, halt),
+    mapAll(nodes, halt, (node) => prOf(graphql, node)),
+    baseBranches(graphql, nodes, halt),
+  ]);
+  for (const result of settled) if (result.status === 'rejected') throw result.reason;
+  const [pushes, prs, branches] = settled.map((result) => result.value);
+  prs.forEach((pr, i) => { pr.pushes = pushesOf(nodes[i], pushes); });
 
   return {
     fetchedAt: new Date().toISOString(),
