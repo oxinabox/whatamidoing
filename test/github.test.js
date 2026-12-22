@@ -14,6 +14,7 @@ const ORIGIN = 'https://api.github.com';
 // shortcut: the fixture has no isCrossRepository yet, so it defaults to false here. Drop this once the fixture has it.
 const toNode = (pr) => ({
   id: `PR_${pr.repository.nameWithOwner}#${pr.number}`,
+  state: 'OPEN',
   number: pr.number,
   title: pr.title,
   url: pr.url,
@@ -63,7 +64,7 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
       if (!query.includes('after: $cursor')) throw new Error('search query does not use its cursor');
       const first = Number(query.match(/search\([^)]*first: (\d+)/)[1]);
       log.searchFirst.push(first);
-      if (first > 20) throw new Error(`search asked for ${first} PRs in one page`);
+      if (first > 100) throw new Error(`search asked for ${first} PRs in one page`);
       if (vars.cursor !== searchExpect) throw new Error(`search asked with cursor ${vars.cursor}, expected ${searchExpect}`);
       const start = Number(vars.cursor ?? 0);
       const end = Math.min(start + first, nodes.length);
@@ -82,6 +83,10 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
           }),
         },
       };
+    }
+    if (query.includes('nodes(ids')) {
+      // A PR id the fake does not have answers null, as GitHub does for one that is gone.
+      return { nodes: vars.ids.map((id) => { const n = nodes.find((x) => x.id === id); return n ? { ...n } : null; }) };
     }
     if (query.includes('ref(qualifiedName')) {
       const repo = `${vars.owner}/${vars.name}`;
@@ -163,7 +168,7 @@ const nextOf = (path, page) => {
   return url.href;
 };
 
-test('the snapshot built from the fixture data equals the fixture, and search pages are asked for 20', async () => {
+test('the snapshot built from the fixture data equals the fixture, and the list is asked for 100 at a time', async () => {
   const api = fakeGithub({
     nodes: fixture.prs.map(toNode),
     branches: fixture.branches,
@@ -182,7 +187,7 @@ test('the snapshot built from the fixture data equals the fixture, and search pa
     fetchedAt: null,
     prs: fixture.prs.map((pr) => ({ isCrossRepository: false, ...pr })),
   });
-  assert.deepEqual(api.log.searchFirst, [20, 20]);
+  assert.deepEqual(api.log.searchFirst, [100]);
 });
 
 test('a branch is asked for only when no open PR has it as head, and not for the default branch', async () => {
@@ -410,7 +415,7 @@ test('more than 1000 open PRs is a failure, not a partial list', async () => {
 });
 
 test('CI states map to SUCCESS, FAILURE, PENDING or null', async () => {
-  const withRollup = (state) => ({ ...toNode(fixture.prs[0]), commits: { nodes: [{ commit: { statusCheckRollup: state === null ? null : { state } } }] } });
+  const withRollup = (state, i) => ({ ...toNode(fixture.prs[0]), id: `PR_ci_${i}`, commits: { nodes: [{ commit: { statusCheckRollup: state === null ? null : { state } } }] } });
   const api = fakeGithub({ nodes: ['SUCCESS', 'ERROR', 'FAILURE', 'EXPECTED', 'PENDING', null].map(withRollup) });
 
   const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
@@ -434,8 +439,9 @@ test('the body is cut between characters, so an emoji is never split', async () 
   assert.equal(prs[0].bodyText, `${'a'.repeat(239)}😀`);
 });
 
-// Wraps a fake so every call takes ms(kind, index) to answer. It records each start and end in order, and
-// how many calls are in flight. Kinds: 'search', 'pr' (a timeline page), 'branch' (a base branch), 'push' (an activity page).
+// Wraps a fake so each call takes ms(kind, index, args) to answer. It records each start and end in order, and how
+// many calls are in flight. Kinds: 'search', 'detail' (a group of PR details), 'pr' (a timeline or stack page),
+// 'branch' (a base branch) and 'push' (an activity page).
 function timed(api, ms) {
   const log = { inFlight: 0, maxInFlight: 0, events: [], finished: [] };
   let calls = 0;
@@ -447,7 +453,7 @@ function timed(api, ms) {
     log.maxInFlight = Math.max(log.maxInFlight, log.inFlight);
     log.events.push(`start ${kind}`);
     try {
-      await delay(ms(kind, index));
+      await delay(ms(kind, index, args));
       return await call(...args);
     } finally {
       log.inFlight -= 1;
@@ -457,6 +463,7 @@ function timed(api, ms) {
   };
   const graphql = wrap((q) => {
     if (q.includes('search(')) return 'search';
+    if (q.includes('nodes(ids')) return 'detail';
     return q.includes('ref(qualifiedName') ? 'branch' : 'pr';
   }, api.graphql);
   const rest = wrap(() => 'push', api.rest);
@@ -494,7 +501,59 @@ function busyRepo(count = 20) {
   });
 }
 
-test('no more than 8 requests are in flight at once, across the PR, branch and push steps', async () => {
+const review = (login) => ({ __typename: 'PullRequestReview', submittedAt: '2026-12-18T11:00:00Z', state: 'APPROVED', author: { __typename: 'User', login, avatarUrl: null } });
+
+// Three open PRs with their own heads, bases, pushes and timeline pages, so no two answers look alike.
+// PR 801 and 803 merge into b-1, PR 802 into b-2. Returns the fake's options and the expected values.
+function threePrs() {
+  const pr = (number, head, base, createdAt, logins) => ({
+    ...toNode(fixture.prs[0]),
+    id: `PR_${number}`,
+    number,
+    headRefName: head,
+    baseRefName: base,
+    createdAt,
+    timelineItems: { pageInfo: { hasNextPage: true, endCursor: 't1' }, nodes: [review(logins[0])] },
+  });
+  const nodes = [
+    pr(801, 'h-a', 'b-1', '2026-12-10T09:00:00Z', ['alex', 'sam']),
+    pr(802, 'h-b', 'b-2', '2026-12-11T09:00:00Z', ['kim', 'lee']),
+    pr(803, 'h-c', 'b-1', '2026-12-12T09:00:00Z', ['ana', 'bo']),
+  ];
+  const secondReviewer = ['sam', 'lee', 'bo'];
+  const more = {
+    stacks: {},
+    timelines: Object.fromEntries(nodes.map((n, i) => [n.id, [{ after: 't1', page: { pageInfo: NO_MORE, nodes: [review(secondReviewer[i])] } }]])),
+  };
+  const branches = [
+    {
+      repository: fixture.prs[0].repository,
+      name: 'b-1',
+      headCommit: { message: 'first', author: { name: 'Ann', login: 'ann', avatarUrl: 'https://avatars.example.com/u/ann' }, committedDate: '2026-12-14T08:00:00Z' },
+      ci: 'FAILURE',
+      mergedPr: { number: 700, url: 'https://github.com/acme/rocket/pull/700' },
+    },
+    {
+      repository: fixture.prs[0].repository,
+      name: 'b-2',
+      headCommit: { message: 'second', author: { name: 'Ben', login: null, avatarUrl: null }, committedDate: '2026-12-14T09:00:00Z' },
+      ci: null,
+      mergedPr: null,
+    },
+  ];
+  const activity = {
+    'acme/rocket': [
+      push('h-a', '2026-12-15T10:00:00Z'),
+      push('h-a', '2026-12-16T10:00:00Z'),
+      push('h-b', '2026-12-17T09:00:00Z'),
+      push('h-c', '2026-12-13T10:00:00Z'),
+      push('h-c', '2026-12-01T10:00:00Z'), // before the oldest PR with this head, so not read
+    ],
+  };
+  return { fake: () => fakeGithub({ nodes, more, branches, activity }) };
+}
+
+test('no more than 8 requests are in flight at once, across the details, pushes and branches', async () => {
   const t = timed(busyRepo()(), () => 10);
 
   const { prs, branches } = await fetchGithub({ org: 'acme', graphql: t.graphql, rest: t.rest });
@@ -504,19 +563,19 @@ test('no more than 8 requests are in flight at once, across the PR, branch and p
   assert.equal(t.log.maxInFlight, 8);
 });
 
-test('PR requests and base-branch requests overlap: a PR page and a branch are in flight at the same time', async () => {
-  const t = timed(busyRepo(4)(), () => 20);
+test('the details, the pushes and the base branches are all in flight at the same time', async () => {
+  const t = timed(threePrs().fake(), () => 20);
 
   await fetchGithub({ org: 'acme', graphql: t.graphql, rest: t.rest });
 
-  const open = { pr: 0, branch: 0 };
-  let both = false;
+  const open = { detail: 0, push: 0, branch: 0 };
+  let all = false;
   for (const event of t.log.events) {
     const [what, kind] = event.split(' ');
     if (kind in open) open[kind] += what === 'start' ? 1 : -1;
-    if (open.pr > 0 && open.branch > 0) both = true;
+    if (open.detail > 0 && open.push > 0 && open.branch > 0) all = true;
   }
-  assert.ok(both, `events: ${t.log.events.join(', ')}`);
+  assert.ok(all, `events: ${t.log.events.join(', ')}`);
 });
 
 test('answers that arrive in reverse order give the same snapshot, in the same order', async () => {
@@ -532,17 +591,89 @@ test('answers that arrive in reverse order give the same snapshot, in the same o
   assert.deepEqual({ ...second, fetchedAt: null }, { ...first, fetchedAt: null });
 });
 
+test('answers that arrive out of order within each kind still give each PR its own pushes and timeline', async () => {
+  // Later answers come first within each kind: PR 803 and head h-c, and PR 801 and head h-a, finish last.
+  const delays = (kind, index, [a, b]) => {
+    if (kind === 'push') return a.includes('h-a') ? 60 : a.includes('h-b') ? 40 : 20;
+    if (kind === 'branch') return b.branch === 'b-1' ? 60 : 20;
+    if (kind === 'pr') return b.id === 'PR_801' ? 60 : b.id === 'PR_802' ? 40 : 20;
+    return 0;
+  };
+  const t = timed(threePrs().fake(), delays);
+
+  const snapshot = await fetchGithub({ org: 'acme', graphql: t.graphql, rest: t.rest });
+
+  assert.deepEqual(snapshot.prs.map((p) => p.number), [801, 802, 803]);
+  assert.deepEqual(snapshot.prs.map((p) => p.pushes), [
+    ['2026-12-15T10:00:00Z', '2026-12-16T10:00:00Z'],
+    ['2026-12-17T09:00:00Z'],
+    ['2026-12-13T10:00:00Z'],
+  ]);
+  assert.deepEqual(snapshot.prs.map((p) => p.timelineItems.nodes.map((n) => n.author.login)), [
+    ['alex', 'sam'],
+    ['kim', 'lee'],
+    ['ana', 'bo'],
+  ]);
+  assert.deepEqual(snapshot.branches.map((b) => b.name), ['b-1', 'b-2']);
+  assert.deepEqual(snapshot.branches.map((b) => b.headCommit.message), ['first', 'second']);
+  assert.deepEqual(snapshot.branches[0].mergedPr, { number: 700, url: 'https://github.com/acme/rocket/pull/700' });
+});
+
+test('a PR page whose answer cannot be read starts no request after the bad answer', async () => {
+  const t = timed(busyRepo(20)(), () => 10);
+  const graphql = async (query, vars) => {
+    const data = await t.graphql(query, vars);
+    if (query.includes('timelineItems(first: 100, after') && vars.id === 'PR_0') {
+      t.log.events.push('bad answer');
+      return { node: null };
+    }
+    return data;
+  };
+
+  await assert.rejects(fetchGithub({ org: 'acme', graphql, rest: t.rest }));
+
+  const at = t.log.events.indexOf('bad answer');
+  assert.notEqual(at, -1);
+  assert.deepEqual(t.log.events.slice(at).filter((e) => e.startsWith('start')), [], 'nothing started after the bad answer');
+  assert.equal(t.log.inFlight, 0);
+});
+
 test('after one PR request fails, no request of any step starts, and the error waits for the rest', async () => {
   const t = timed(busyRepo(20)(), () => 10);
-  const graphql = (query, vars) => {
-    if (vars.id === 'PR_0' && query.includes('timelineItems(first: 100, after')) throw new Error('timeline failed');
+  const graphql = async (query, vars) => {
+    if (query.includes('timelineItems(first: 100, after') && vars.id === 'PR_0') {
+      t.log.events.push('fail');
+      throw new Error('timeline failed');
+    }
     return t.graphql(query, vars);
   };
 
   await assert.rejects(fetchGithub({ org: 'acme', graphql, rest: t.rest }), /timeline failed/);
 
   assert.equal(t.log.inFlight, 0);
-  const atReject = t.log.events.length;
+  const at = t.log.events.indexOf('fail');
+  assert.notEqual(at, -1);
   await delay(50);
-  assert.equal(t.log.events.length, atReject, 'nothing started after the failure');
+  assert.deepEqual(t.log.events.slice(at).filter((e) => e.startsWith('start')), [], 'nothing started after the failure');
+});
+
+test('a PR closed after the list, or gone by the details, is left out of the snapshot', async () => {
+  const { fake } = threePrs();
+  const api = fake();
+  const graphql = async (query, vars) => {
+    const data = await api.graphql(query, vars);
+    if (query.includes('nodes(ids')) {
+      data.nodes = data.nodes.map((n) => {
+        if (n?.id === 'PR_802') return { ...n, state: 'MERGED' };
+        if (n?.id === 'PR_803') return null;
+        return n;
+      });
+    }
+    return data;
+  };
+
+  const snapshot = await fetchGithub({ org: 'acme', graphql, rest: api.rest });
+
+  assert.deepEqual(snapshot.prs.map((p) => p.number), [801]);
+  assert.equal(snapshot.prs[0].state, undefined);
 });
