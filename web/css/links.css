@@ -45,18 +45,19 @@
 /* The layers themselves never take the pointer, so cards under them stay clickable. */
 .links-under, .links-front { pointer-events: none; }
 
-/* Blobs: soft outlines, never boxes. They sit under the cards and take no pointer. */
-.blob { pointer-events: none; }
-.blob.is-empty { display: none; }
-.blob .shape { stroke: var(--outline); stroke-width: 4px; stroke-linejoin: round; }
-.blob[data-group="my-prs"] .shape { fill: var(--group-my-prs-bg); }
-.blob[data-group="could-review"] .shape { fill: var(--group-could-review-bg); }
-.blob[data-group="my-tasks"] .shape { fill: var(--group-my-tasks-bg); }
-.blob[data-group="open-todos"] .shape { fill: var(--group-open-todos-bg); }
-.blob[data-group="in-review"] .shape { fill: var(--group-in-review-bg); }
-.blob[data-group="linked"] .shape { fill: var(--group-linked-bg); }
-/* A subgroup sits inside its group's colour, with a dashed edge. */
-.blob[data-sub="yes"] .shape { fill: none; stroke-width: 3px; stroke-dasharray: 10 7; }
+/* Blobs and tether arms: soft outlines, never boxes. They sit under the cards and take no pointer.
+   A rim is drawn under its paint, so only the part past the edge shows: the edge reads as one outline, and an arm joins
+   its cloud with no seam. A group's rim and arms sit under every body. A subgroup's body is its group's colour, and its
+   dashed rim sits over the group, under its own arms. Stroke widths are in world units. */
+.blob-rim, .arm-rim { fill: none; stroke: var(--outline); stroke-linejoin: round; stroke-width: 8px; pointer-events: none; }
+.blob-rim[data-sub="yes"] { stroke-width: 3px; stroke-dasharray: 10 7; }
+.arm-rim[data-sub="yes"] { stroke-width: 6px; stroke-dasharray: 10 7; }
+.paint { stroke: none; pointer-events: none; }
+.paint[data-group="my-prs"] { fill: var(--group-my-prs-bg); }
+.paint[data-group="could-review"] { fill: var(--group-could-review-bg); }
+.paint[data-group="my-tasks"] { fill: var(--group-my-tasks-bg); }
+.paint[data-group="open-todos"] { fill: var(--group-open-todos-bg); }
+.paint[data-group="in-review"] { fill: var(--group-in-review-bg); }
 
 /* Titles: candy pills on the outline's top. A group's is yellow, a subgroup's is a small white pill. */
 .blob-title { pointer-events: none; }
@@ -65,8 +66,6 @@
 .blob-title .blob-text { fill: var(--button-ink); font-family: var(--font-head); font-weight: 800; text-anchor: middle; dominant-baseline: central; }
 .blob-title[data-sub="yes"] .pill { fill: var(--card-ticket-bg); stroke: var(--ink); stroke-width: 2px; }
 .blob-title[data-sub="yes"] .blob-text { fill: var(--ink); }
-
-.tether { fill: none; stroke: var(--outline); stroke-width: 2px; stroke-dasharray: 6 4; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .link .label, .link.is-dim { transition: none; }

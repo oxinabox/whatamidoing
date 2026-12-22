@@ -3,6 +3,7 @@
 // scallops that bulge outward. So it holds every card and has no long straight side.
 // The title sits on the outline's top, at the middle of the cards. It is a candy pill sized in screen pixels:
 // update(blobs, scale) gets the zoom. A subgroup's title hides when it would touch its group's title.
+// A card outside the group is joined by a tether arm: a fluffy arm of the same outline, growing out of the cloud.
 
 const NS = 'http://www.w3.org/2000/svg';
 // Room between a group's outline and its cards, and the same for a subgroup.
@@ -23,7 +24,9 @@ const SUB_TITLE_MIN_SCALE = 0.5; // subgroup titles hide below this zoom
 // by up to a quarter of their chord. The height comes from the plain outline, so scallops never move it.
 const TITLE_LIFT = 14;
 const CROWD_GAP = 4; // screen px a subgroup title keeps clear of its group's title
-const f = (v) => Math.round(v * 10) / 10;
+// A tether arm is a capsule of this radius, from a card of the group to the far card, with a small cloud round the far card.
+const ARM_PAD = 30;
+const f =(v) => Math.round(v * 10) / 10;
 const add = (p, v, s) => [p[0] + v[0] * s, p[1] + v[1] * s];
 const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
 
@@ -231,8 +234,8 @@ export function crowded(a, b, scale) {
   return dx < (a.box[0] + b.box[0]) / 2 + CROWD_GAP && dy < (a.box[1] + b.box[1]) / 2 + CROWD_GAP;
 }
 
-// Path from the nearest card of the blob to the nearest point of a far card.
-export function tetherPath(ownRects, far) {
+// The centre of the own card nearest the far card. A tether arm starts there, inside the group's cloud.
+export function nearestCentre(ownRects, far) {
   const fc = [far.x + far.width / 2, far.y + far.height / 2];
   let from = null;
   let best = Infinity;
@@ -244,10 +247,16 @@ export function tetherPath(ownRects, far) {
       from = c;
     }
   }
-  if (!from) return '';
-  const tx = Math.min(Math.max(from[0], far.x), far.x + far.width);
-  const ty = Math.min(Math.max(from[1], far.y), far.y + far.height);
-  return `M${f(from[0])} ${f(from[1])} L${f(tx)} ${f(ty)}`;
+  return from;
+}
+
+// A tether arm as one outline: the capsule from its start to the far card, and a small cloud round the far card.
+// Both are in one d, so the arm and the cloud fill as one shape. prev is [capsule, cloud] counts, as for a blob.
+export function armShape(from, far, prev = null) {
+  const point = (p) => ({ x: p[0], y: p[1], width: 0, height: 0 });
+  const capsule = blobShape([point(from), point([far.x + far.width / 2, far.y + far.height / 2])], ARM_PAD, prev ? prev[0] : null);
+  const cloud = blobShape([far], SUB_PAD, prev ? prev[1] : null);
+  return { d: `${capsule.d} ${cloud.d}`, counts: [capsule.counts, cloud.counts] };
 }
 
 // Whether the rects and the padding are the ones an entry was last drawn with. Allocates nothing.
@@ -280,19 +289,24 @@ function el(doc, tag, attrs = {}, children = []) {
   return node;
 }
 
-// svg holds the outlines, under the links. titles is a second svg, placed by the caller between the links and
-// the cards: the titles sit above the links and below the cards. It takes no pointer, so clicks pass through.
+// svg holds the outlines and the arms, under the links. Bottom to top: the group rims and arms, the group bodies,
+// then each subgroup's body and dashed rim, and the subgroup arms. A group's arms sit under every body, so they pass
+// behind other clouds. A subgroup's arms sit over the group bodies, because its dashed rim must show above them.
+// titles is a second svg, placed by the caller between the links and the cards: the titles sit above the links and
+// below the cards. It takes no pointer, so clicks pass through.
 export function createBlobs(svg, { titles } = {}) {
   if (!titles) throw new TypeError('createBlobs needs { titles }: the svg for the titles, above the links');
   const doc = svg.ownerDocument;
   svg.style.pointerEvents = 'none';
   titles.style.pointerEvents = 'none';
+  const rimLayer = el(doc, 'g', { class: 'blobs-rims' });
+  const groupArmLayer = el(doc, 'g', { class: 'blobs-group-arms' });
   const groupLayer = el(doc, 'g', { class: 'blobs-groups' });
   const subLayer = el(doc, 'g', { class: 'blobs-subs' });
-  const tetherLayer = el(doc, 'g', { class: 'blobs-tethers' });
+  const subArmLayer = el(doc, 'g', { class: 'blobs-sub-arms' });
   const groupTitles = el(doc, 'g', { class: 'blobs-group-titles' });
   const subTitles = el(doc, 'g', { class: 'blobs-sub-titles' });
-  svg.append(groupLayer, subLayer, tetherLayer);
+  svg.append(rimLayer, groupArmLayer, groupLayer, subLayer, subArmLayer);
   titles.append(groupTitles, subTitles);
   const entries = new Map();
   let frame = 0;
@@ -300,14 +314,38 @@ export function createBlobs(svg, { titles } = {}) {
   function build(blob) {
     const sub = blob.parent !== null;
     const size = TITLE[sub ? 'sub' : 'group'];
-    const path = el(doc, 'path', { class: 'shape' });
+    const body = el(doc, 'path', { class: 'paint', 'data-group': blob.group });
+    const rim = el(doc, 'path', { class: 'blob-rim', 'data-sub': sub ? 'yes' : 'no' });
     const pill = el(doc, 'rect', { class: 'pill', y: -size.height / 2, height: size.height });
     const text = el(doc, 'text', { class: 'blob-text', 'font-size': size.size });
     const title = el(doc, 'g', { class: 'blob-title', 'data-sub': sub ? 'yes' : 'no' }, [pill, text]);
-    const g = el(doc, 'g', { class: 'blob', 'data-group': blob.group, 'data-sub': sub ? 'yes' : 'no' }, [path]);
-    (sub ? subLayer : groupLayer).append(g);
+    if (sub) {
+      subLayer.append(body, rim);
+    } else {
+      groupLayer.append(body);
+      rimLayer.append(rim);
+    }
     (sub ? subTitles : groupTitles).append(title);
-    return { g, path, title, pill, text, size, tethers: [], key: null, geom: null, counts: null, scale: 0, crest: null, box: [0, 0], seen: 0 };
+    return { body, rim, title, pill, text, size, arms: [], key: null, geom: null, counts: null, scale: 0, crest: null, box: [0, 0], seen: 0 };
+  }
+
+  // An arm is a rim, under the bodies, and a paint, at its own level. The rim is what shows past the arm's edge.
+  function newArm(sub, group) {
+    const rim = el(doc, 'path', { class: 'arm-rim', 'data-sub': sub ? 'yes' : 'no' });
+    const paint = el(doc, 'path', { class: 'paint', 'data-group': group });
+    rimLayer.append(rim);
+    (sub ? subArmLayer : groupArmLayer).append(paint);
+    return { rim, paint, key: null, counts: null };
+  }
+
+  function removeArm(arm) {
+    arm.rim.remove();
+    arm.paint.remove();
+  }
+
+  // Whether an arm was last drawn from this start to this far card. Allocates nothing.
+  function sameArm(key, from, far) {
+    return key !== null && key[0] === from[0] && key[1] === from[1] && key[2] === far.x && key[3] === far.y && key[4] === far.width && key[5] === far.height;
   }
 
   // Redraws only what changed: the outline when the cards move, the title's transform when the zoom does.
@@ -320,9 +358,10 @@ export function createBlobs(svg, { titles } = {}) {
       entry.geom = blobShape(blob.rects, pad, entry.counts);
       entry.counts = entry.geom ? entry.geom.counts : null;
       entry.crest = entry.geom ? entry.geom.crest : null;
-      entry.g.classList.toggle('is-empty', entry.geom === null);
+      const d = entry.geom ? entry.geom.d : '';
+      entry.body.setAttribute('d', d);
+      entry.rim.setAttribute('d', d);
       entry.title.classList.toggle('is-empty', entry.geom === null);
-      if (entry.geom) entry.path.setAttribute('d', entry.geom.d);
     }
     // The title is drawn at 1 / scale, so it keeps its size on screen.
     if (entry.geom && (moved || entry.scale !== scale)) {
@@ -338,14 +377,20 @@ export function createBlobs(svg, { titles } = {}) {
       entry.box = [width, entry.size.height];
     }
 
-    const far = blob.tethers ?? [];
-    while (entry.tethers.length < far.length) {
-      const path = el(doc, 'path', { class: 'tether' });
-      tetherLayer.append(path);
-      entry.tethers.push(path);
-    }
-    while (entry.tethers.length > far.length) entry.tethers.pop().remove();
-    far.forEach((rect, i) => entry.tethers[i].setAttribute('d', tetherPath(blob.rects, rect)));
+    // An arm needs a card to start from, so a blob with no shape has none.
+    const far = (entry.geom && blob.tethers) || [];
+    while (entry.arms.length > far.length) removeArm(entry.arms.pop());
+    while (entry.arms.length < far.length) entry.arms.push(newArm(blob.parent !== null, blob.group));
+    far.forEach((rect, i) => {
+      const arm = entry.arms[i];
+      const from = nearestCentre(blob.rects, rect);
+      if (sameArm(arm.key, from, rect)) return;
+      arm.key = Float64Array.of(from[0], from[1], rect.x, rect.y, rect.width, rect.height);
+      const shape = armShape(from, rect, arm.counts);
+      arm.counts = shape.counts;
+      arm.rim.setAttribute('d', shape.d);
+      arm.paint.setAttribute('d', shape.d);
+    });
   }
 
   function update(blobs, scale) {
@@ -370,9 +415,10 @@ export function createBlobs(svg, { titles } = {}) {
     }
     for (const [id, entry] of entries) {
       if (entry.seen === frame) continue;
-      entry.g.remove();
+      entry.body.remove();
+      entry.rim.remove();
       entry.title.remove();
-      for (const t of entry.tethers) t.remove();
+      for (const arm of entry.arms) removeArm(arm);
       entries.delete(id);
     }
   }

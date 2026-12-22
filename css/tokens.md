@@ -60,13 +60,12 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 | `--link-blocked-by` | colour | a blocked-by link line whose blocker is unfinished |
 | `--link-blocker-done` | colour | a blocked-by link line whose blocker is finished |
 | `--link-stack` | colour | a stack link line |
-| `--outline` | colour | the edge of a group or subgroup blob (subgroups dashed), and the tethers to far cards. Non-text: at least 3:1 against the page and every group background |
+| `--outline` | colour | the edge of a group or subgroup blob and of its tether arms (subgroups dashed). Non-text: at least 3:1 against the page and every group background |
 | `--group-my-prs-bg` | colour | background of the `my-prs` group frame |
 | `--group-could-review-bg` | colour | background of the `could-review` group frame |
 | `--group-my-tasks-bg` | colour | background of the `my-tasks` group frame |
 | `--group-open-todos-bg` | colour | background of the `open-todos` group frame |
 | `--group-in-review-bg` | colour | background of the `in-review` group frame |
-| `--group-linked-bg` | colour | background of the `linked` group frame |
 
 ## Hue rules
 

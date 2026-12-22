@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hull, blobShape, tetherPath, createBlobs, crowded } from '../../web/blobs.js';
+import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
+import { hull, blobShape, nearestCentre, armShape, createBlobs, crowded } from '../../web/blobs.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const corners = (r) => [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]];
@@ -244,7 +246,48 @@ test('a group with no cards has no shape', () => {
   assert.equal(blobShape([]), null);
 });
 
-test('a tether runs from the nearest card of the group to the nearest edge of the far card', () => {
+test('a tether starts at the centre of the nearest card of the group', () => {
   const own = [rect(0, 0, 200, 100), rect(300, 0, 200, 100)];
-  assert.equal(tetherPath(own, rect(900, 400, 200, 100)), 'M400 50 L900 400');
+  assert.deepEqual(nearestCentre(own, rect(900, 400, 200, 100)), [400, 50]);
+});
+
+// The arm's d is two closed subpaths, the capsule and the far cloud. The fill is their union, so a point is drawn
+// if it is inside either one.
+const subpaths = (d) => d.split(/ (?=M)/).map((p) => drawnOutline(p));
+const inUnion = (p, parts) => parts.some((poly) => inside(p, poly));
+
+test('a tether arm is a thick cloud: its middle is filled, and the far card sits in the far cloud', () => {
+  const far = rect(900, 400, 200, 100);
+  const parts = subpaths(armShape([0, 0], far).d);
+  assert.equal(parts.length, 2);
+  // The arm runs from (0, 0) to the far card's centre (1000, 450). Half its width off the line, it is still filled.
+  for (const side of [-1, 1]) assert.ok(inUnion([450, 202.5 + side * 15], parts), `side ${side}`);
+  for (const c of corners(far)) assert.ok(inUnion(c, parts), `far corner ${c}`);
+});
+
+test('a group arm is a solid edge, never dashed like a link: only a subgroup arm is dashed', () => {
+  const css = readFileSync(new URL('../../web/css/links.css', import.meta.url), 'utf8');
+  const solid = css.match(/\.arm-rim \{[^}]*\}/)[0];
+  assert.doesNotMatch(solid, /dasharray/);
+  assert.match(css, /\.arm-rim\[data-sub="yes"\] \{[^}]*dasharray/);
+});
+
+test('the arm and its far cloud turn the same way, so the fill is their union', () => {
+  const [capsule, cloud] = subpaths(armShape([0, 0], rect(900, 400, 200, 100)).d);
+  const area = (poly) => poly.reduce((s, [x, y], i) => {
+    const [x2, y2] = poly[(i + 1) % poly.length];
+    return s + (x * y2 - x2 * y);
+  }, 0);
+  assert.equal(Math.sign(area(capsule)), Math.sign(area(cloud)));
+});
+
+test('a tether arm keeps its scallop counts while the far card moves in small steps', () => {
+  let prev = null;
+  const counts = [];
+  for (let step = 0; step <= 40; step += 1) {
+    const shape = armShape([0, 0], rect(900 + step * 0.5, 400, 200, 100), prev);
+    prev = shape.counts;
+    counts.push(JSON.stringify(shape.counts.map((m) => [...m.entries()])));
+  }
+  assert.equal(new Set(counts).size, 1, 'the counts never change over a 20 px move');
 });
