@@ -162,6 +162,15 @@ test('the dev cards use no group the board no longer builds', async () => {
   assert.doesNotMatch(devCases, /group: 'linked'/);
 });
 
+test('every dev card that is not in the fixture says so in its note', async () => {
+  const { cases } = await import('../web/dev/cards-cases.js');
+  for (const { note, node } of cases) {
+    if (!board.nodes.some((item) => item.id === node.id)) {
+      assert.match(note, /not in the fixture/, node.id);
+    }
+  }
+});
+
 test('every reviewer is shown, with no count, however many there are', () => {
   const reviews = Array.from({ length: 7 }, (_, i) => ({ login: `dev${i}`, avatarUrl: null, verdict: 'commented', isBot: false }));
   const card = renderCard({ ...byId('pr:acme/rocket#101'), reviews });
