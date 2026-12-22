@@ -45,7 +45,8 @@ function makeCanvas(storage, { reduced = false } = {}) {
     reduced,
   });
   const world = root.children[0];
-  return { canvas, root, seen, world, cards: world.children[2], controls: root.children[1] };
+  const cards = world.children.find((c) => c.className === 'canvas-cards');
+  return { canvas, root, seen, world, cards, controls: root.children[1] };
 }
 
 const slotOf = (cards, id) => cards.children.find((s) => s.firstChild.textContent === id);

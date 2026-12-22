@@ -48,11 +48,11 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   };
   const world = document.createElement('div');
   world.className = 'canvas-world';
-  // Stacking, bottom to top: blobs, links, cards, then the front copies of active links.
-  const blobLayer = svgLayer(), lineLayer = svgLayer(), frontLayer = svgLayer();
+  // Stacking, bottom to top: blobs, links, blob titles, cards, then the front copies of active links.
+  const blobLayer = svgLayer(), lineLayer = svgLayer(), titleLayer = svgLayer(), frontLayer = svgLayer();
   const cardsLayer = document.createElement('div');
   cardsLayer.className = 'canvas-cards';
-  world.append(blobLayer, lineLayer, cardsLayer, frontLayer);
+  world.append(blobLayer, lineLayer, titleLayer, cardsLayer, frontLayer);
   const controls = document.createElement('div');
   controls.className = 'canvas-controls';
   const bar = document.createElement('div');
@@ -60,7 +60,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   root.append(world, controls);
 
   const layout = createLayout({ reduced, onEnd: persist });
-  const blobs = createBlobs(blobLayer);
+  const blobs = createBlobs(blobLayer, { titles: titleLayer });
   const lines = createLinks(lineLayer, { onFollow: followLink, front: frontLayer });
   const minimap = createMinimap(controls, { onMove: centreAt });
 
@@ -132,8 +132,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       rects.set(node.id, rectOf(node));
     }
     blobList = blobsFor(nodes, groups);
-    blobs.update(blobList);
-    lines.update({ links, rects, activeId: activeId() });
+    blobs.update(blobList, view.k);
+    lines.update({ links, rects, activeId: activeId(), scale: view.k });
     minimap.cards([...items.values()].map(({ node }) => ({ rect: rectOf(node), group: node.group })), view, size());
   }
 
