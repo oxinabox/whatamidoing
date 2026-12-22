@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-look="brightflow">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cards: every fixture case</title>
+  <link rel="stylesheet" href="../css/themes/brightflow.css">
+  <link rel="stylesheet" href="../css/cards.css">
+  <style>
+    body { margin: 0; padding: 24px; background: var(--page-bg); color: var(--page-ink); font-family: var(--font-text); }
+    h1, h2 { font-family: var(--font-head); }
+    .scheme { padding: 16px 20px 24px; border: var(--border); border-radius: var(--radius); background: var(--page-bg); color: var(--page-ink); }
+    .scheme.dark { color-scheme: dark; }
+    .cases { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; margin: 0; padding: 0; list-style: none; }
+    .case { margin: 0; width: 240px; }
+    .note { margin: 8px 0 0; color: var(--page-ink-soft); font-size: 12px; overflow-wrap: anywhere; }
+    .note code { font-family: var(--font-code); }
+  </style>
+</head>
+<body>
+  <h1>Cards</h1>
+  <p>Every card case from the fixture board, light and dark.</p>
+  <h2>Light</h2>
+  <section class="scheme"><ul class="cases" id="light"></ul></section>
+  <h2>Dark</h2>
+  <section class="scheme dark"><ul class="cases" id="dark"></ul></section>
+  <script type="module" src="./cards-dev.js"></script>
+</body>
+</html>
