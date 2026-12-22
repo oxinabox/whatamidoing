@@ -157,12 +157,10 @@ test('a notice goes away when a cycle starts, and a network failure after it sho
   await store.refresh();
   assert.equal(inputs[0].linear.notice, 'Linear has no active cycle right now.');
   assert.equal(inputs[0].errors.linear, null);
-  const noCycleTime = inputs[0].linear.fetchedAt;
 
   fake.mode = 'down';
   await store.refresh();
-  assert.equal(inputs[1].linear.notice, undefined);
-  assert.equal(inputs[1].linear.fetchedAt, noCycleTime);
+  assert.equal(inputs[1].linear, null);
   assert.match(inputs[1].errors.linear, /could not be reached/);
   assert.equal(inputs[1].github.fetchedAt, '2026-12-22T09:02:00.000Z');
 

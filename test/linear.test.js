@@ -98,6 +98,23 @@ test('a file holding null says the file should be an object, in those words', as
   await assert.rejects(readLinear({ path }), (err) => err.message === `Linear file ${path} has the wrong shape: the file should be an object`);
 });
 
+test('a saved file with a notice and no data is valid, as Linear\'s no-active-cycle answer is', async () => {
+  const notice = { fetchedAt: '2026-12-22T09:10:00.000Z', source: 'linear-api', notice: 'Linear has no active cycle right now.' };
+  const path = await writeTemp('notice.json', JSON.stringify(notice));
+  assert.deepEqual(await readLinear({ path }), notice);
+});
+
+test('a notice that is not a string throws and says which field', async () => {
+  const notice = { fetchedAt: '2026-12-22T09:10:00.000Z', source: 'linear-api', notice: null };
+  const path = await writeTemp('notice-null.json', JSON.stringify(notice));
+  await assert.rejects(readLinear({ path }), (err) => err.message === `Linear file ${path} has the wrong shape: notice is missing or has the wrong type`);
+});
+
+test('a file with neither data nor notice still throws and says the data is missing', async () => {
+  const path = await writeTemp('neither.json', JSON.stringify({ fetchedAt: '2026-12-22T09:10:00.000Z', source: 'linear-api' }));
+  await assert.rejects(readLinear({ path }), (err) => err.message.includes('data'));
+});
+
 test('a JSON array at the top level throws', async () => {
   const path = await writeTemp('array.json', '[]');
   await assert.rejects(readLinear({ path }), (err) => err instanceof Error

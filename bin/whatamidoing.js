@@ -20,7 +20,8 @@ const refreshMs = 5 * 60 * 1000;
 async function githubToken() {
   if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;
   try {
-    const { stdout } = await promisify(execFile)('gh', ['auth', 'token']);
+    // A time limit, so a stuck gh cannot hang the start.
+    const { stdout } = await promisify(execFile)('gh', ['auth', 'token'], { timeout: 10_000 });
     if (stdout.trim()) return stdout.trim();
   } catch {
     // Fall through to the message below. gh's own error is not shown, so no token can leak.

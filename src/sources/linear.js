@@ -45,6 +45,14 @@ export const schema = {
   },
 };
 
+// A snapshot that says Linear had nothing to show: a notice and no data.
+const noticeSchema = { fetchedAt: date, source: str, notice: str };
+
+// The one check for a Linear snapshot, from a saved file or from Linear. One with a notice is checked as a notice.
+export function checkSnapshot(source, value, top = 'the top level') {
+  check(source, value, value?.notice === undefined ? schema : noticeSchema, '', top);
+}
+
 // The paging fields of one connection, as Linear's answers give them.
 export const pageRule = { nodes: list(obj), pageInfo: { hasNextPage: bool, endCursor: nullable(str) } };
 
@@ -113,6 +121,6 @@ export async function readLinear({ path }) {
     // Not err.message: Node quotes pieces of the file in it, and the file is private.
     throw new Error(`Linear file ${path} is not valid JSON`);
   }
-  checkShape(`Linear file ${path}`, snapshot, schema, '', 'the file');
+  checkSnapshot(`Linear file ${path}`, snapshot, 'the file');
   return snapshot;
 }

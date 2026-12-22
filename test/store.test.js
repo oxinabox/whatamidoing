@@ -204,8 +204,7 @@ test('a notice is passed on with no error, goes away when a cycle starts, and a 
 
   answer = new Error('Linear could not be reached: socket hang up');
   await store.refresh();
-  assert.equal(input.linear.notice, undefined);
-  assert.equal(input.linear.fetchedAt, noCycle.fetchedAt);
+  assert.equal(input.linear, null);
   assert.equal(input.errors.linear, 'Linear could not be reached: socket hang up');
   assert.equal(noCycle.notice, 'Linear has no active cycle right now.');
 
