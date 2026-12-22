@@ -114,7 +114,7 @@ test('a PR that starts as a draft ignores an approval until it is marked ready',
   assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.reviewer);
 });
 
-test('a PR that went to draft after being ready starts with the reviewer', () => {
+test('a PR that goes to draft and back to ready is approved by an approval after that', () => {
   const result = prTurn(pr({ timeline: [convert(1), ready(2), review(3, 'APPROVED')] }));
   assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.approved);
 });
@@ -178,6 +178,11 @@ test('a bot changes request does not take back an approval', () => {
   assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.approved);
 });
 
+test('the author\'s own approval does not approve a PR that nobody else reviewed', () => {
+  const result = prTurn(pr({ timeline: [review(4, 'APPROVED', user('me-user'))] }));
+  assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.reviewer);
+});
+
 test('a deleted account, a pending review, a dismissed review and the author\'s own review do not count in the replay', () => {
   const ghost = { author: null, state: 'CHANGES_REQUESTED', submittedAt: t(2), __typename: 'PullRequestReview' };
   const pending = { __typename: 'PullRequestReview', submittedAt: null, state: 'PENDING', author: user('sam') };
@@ -196,8 +201,8 @@ test('reviews list: one entry per person, the latest counted review, bots and gh
       review(2, 'COMMENTED', bot),
       ghost,
       { __typename: 'PullRequestReview', submittedAt: null, state: 'PENDING', author: user('sam') },
-      review(5, 'APPROVED'),
       review(6, 'CHANGES_REQUESTED'),
+      review(5, 'APPROVED'),
     ],
   }));
   assert.deepEqual(result.reviews, [
