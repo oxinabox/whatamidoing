@@ -12,6 +12,16 @@ const reply = (status, body, headers = {}) => ({
   text: async () => JSON.stringify(body),
 });
 const data = (d) => reply(200, { data: d });
+// The key written with a JSON escape in the response text: "\u006b" is "k". JSON decodes it back to the key.
+const ESCAPED_KEY = KEY.replace('k', '\\u006b');
+// Response text, by hand, with the key spelled with that escape.
+const escapedText = (obj) => JSON.stringify(obj).replaceAll(KEY, ESCAPED_KEY);
+const textReply = (status, text, headers = {}) => ({
+  status,
+  ok: status >= 200 && status < 300,
+  headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+  text: async () => text,
+});
 // A response whose body cannot be read, as when the connection drops while it is read.
 const unreadable = (status, headers = {}) => ({
   status,
@@ -359,6 +369,42 @@ test('a key used as a property name is removed, and relations, which we never as
   const snapshot = await fetchLinear({ apiKey: KEY, fetch });
   assert.ok(!('relations' in snapshot.data.issues.nodes[0]));
   assert.ok(!JSON.stringify(snapshot).includes(KEY));
+});
+
+test('a key written with a JSON escape in a title is removed from the snapshot', async () => {
+  const title = `Ticket ${KEY}`;
+  const issues = escapedText({ data: { issues: conn([issueNode(1, { title })]) } });
+  assert.ok(!issues.includes(KEY), 'the response text should spell the key with an escape');
+  const { fetch } = scripted([cyclesAnswer(), textReply(200, issues)]);
+  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
+  assert.equal(snapshot.data.issues.nodes[0].title, 'Ticket [key]');
+  assert.ok(!JSON.stringify(snapshot).includes(KEY));
+});
+
+test('a key written with a JSON escape that crosses the 240-character cut is removed before the cut', async () => {
+  const description = `${'x'.repeat(230)}${KEY}`;
+  const issues = escapedText({ data: { issues: conn([issueNode(1, { description })]) } });
+  const { fetch } = scripted([cyclesAnswer(), textReply(200, issues)]);
+  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
+  assert.equal(snapshot.data.issues.nodes[0].description, `${'x'.repeat(230)}[key]`);
+  assert.ok(!JSON.stringify(snapshot).includes(KEY));
+});
+
+test('a key written with a JSON escape used as a property name is removed', async () => {
+  const issues = escapedText({ data: { issues: conn([issueNode(1, { relations: { nodes: [{ [KEY]: true }] } })]) } });
+  const { fetch } = scripted([cyclesAnswer(), textReply(200, issues)]);
+  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
+  assert.ok(!('relations' in snapshot.data.issues.nodes[0]));
+  assert.ok(!JSON.stringify(snapshot).includes(KEY));
+});
+
+test('a body that is not JSON gives the same errors as before, and never the key', async () => {
+  const { fetch } = scripted([textReply(400, `oops ${KEY}`)]);
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch }), (err) => assertNoKey(err)
+    && /Linear answered 400/.test(err.message));
+  const plain = scripted([textReply(200, `not json ${KEY}`)]);
+  await assert.rejects(fetchLinear({ apiKey: KEY, fetch: plain.fetch }), (err) => assertNoKey(err)
+    && /Linear answer had no data/.test(err.message));
 });
 
 test('the key echoed in a nested-page error is removed from the message', async () => {

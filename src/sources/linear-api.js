@@ -47,9 +47,11 @@ const rateLimited = (retryAfter) => {
   });
 };
 
-const parse = (text) => {
+// Decodes the JSON first, so a key spelled with JSON escapes is found, then removes the key from every
+// value, property name and text. A body that is not JSON gives null, as it always has.
+const parse = (text, key) => {
   try {
-    return JSON.parse(text);
+    return JSON.parse(JSON.stringify(JSON.parse(text)).replaceAll(key, '[key]'));
   } catch {
     return null; // an HTML error page, for example
   }
@@ -103,8 +105,7 @@ async function readSnapshot(apiKey, fetch) {
           body: JSON.stringify({ query, variables }),
           signal: globalThis.AbortSignal.timeout(TIMEOUT_MS),
         });
-        // The key is taken out of the raw text before anything parses it, so no later step can hold it.
-        if (!BY_STATUS.has(res.status)) text = (await res.text()).replaceAll(apiKey, '[key]');
+        if (!BY_STATUS.has(res.status)) text = await res.text();
       } catch (err) {
         if (!canRetry) throw new Error(`Linear could not be reached: ${err.message}`);
         await wait(RETRY_WAITS_MS[attempt]);
@@ -114,7 +115,7 @@ async function readSnapshot(apiKey, fetch) {
         await wait(RETRY_WAITS_MS[attempt]);
         continue;
       }
-      return { res, body: parse(text) };
+      return { res, body: parse(text, apiKey) };
     }
   }
 
