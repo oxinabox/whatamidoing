@@ -37,8 +37,8 @@
 .link[data-kind="ticket-pr"] .pill { stroke: var(--link-ticket-pr); }
 .link .label-text { fill: var(--ink); font-family: var(--font-text); font-size: 13px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
 
-/* Active card: its links are at the front, take no pointer, and the others dim. */
-.link.is-active, .link.is-active .hit, .link.is-clone { pointer-events: none; }
+/* Active card: its links are copied to the front and the copy takes no pointer, so the link under it stays clickable. The others dim. */
+.link.is-clone { pointer-events: none; }
 .link.is-dim { opacity: 0.3; transition: opacity 0.2s; }
 .link.is-missing { display: none; }
 
