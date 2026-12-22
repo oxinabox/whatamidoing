@@ -30,6 +30,7 @@
   --ink-soft: light-dark(#36435f, #c0cce6);
   --focus: light-dark(#4b1fb8, #ffd23f);
   --focus-halo: light-dark(#ffffff, #000000);
+  --outline: light-dark(#14213d, #9cc5ff);
 
   --button-bg: #ffd23f;
   --button-ink: light-dark(#14213d, #14213d);
