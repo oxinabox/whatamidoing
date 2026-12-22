@@ -26,9 +26,8 @@ export async function startServer({ port, store, webDir }) {
     server.listen(port, '127.0.0.1', resolveListen);
   });
 
-  const bound = server.address().port;
+  const { address, port: bound } = server.address();
   const hosts = new Set([`localhost:${bound}`, `127.0.0.1:${bound}`]);
-  const origins = new Set([...hosts].map((host) => `http://${host}`));
 
   async function handle(req, res) {
     if (!hosts.has(req.headers.host)) return send(res, 403, 'text/plain; charset=utf-8', 'Forbidden host');
@@ -40,7 +39,7 @@ export async function startServer({ port, store, webDir }) {
     }
     if (pathname === '/api/refresh') {
       if (req.method !== 'POST') return send(res, 405, 'text/plain; charset=utf-8', 'Method not allowed');
-      if (req.headers.origin !== undefined && !origins.has(req.headers.origin)) {
+      if (req.headers.origin !== undefined && req.headers.origin !== `http://${req.headers.host}`) {
         return send(res, 403, 'text/plain; charset=utf-8', 'Forbidden origin');
       }
       await store.refresh();
@@ -63,6 +62,7 @@ export async function startServer({ port, store, webDir }) {
   }
 
   return {
+    address,
     port: bound,
     url: `http://127.0.0.1:${bound}`,
     close: () =>

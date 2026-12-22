@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createStore } from '../src/store.js';
 
@@ -69,15 +70,17 @@ test('both sources are requested before either one finishes', async () => {
   store.stop();
 });
 
-test('a failed source keeps its last good snapshot and reports the error', async () => {
+test('a failed source keeps its last good snapshot while the other shows its new one', async () => {
+  const linearNew = { ...linear, fetchedAt: '2026-12-22T09:45:00.000Z' };
   let githubDown = false;
+  let linearNow = linear;
   const seen = [];
   const store = createStore({
     loadGithub: async () => {
       if (githubDown) throw new Error('GitHub is down');
       return github;
     },
-    loadLinear: async () => linear,
+    loadLinear: async () => linearNow,
     build: (input) => {
       seen.push(input);
       return {};
@@ -85,12 +88,44 @@ test('a failed source keeps its last good snapshot and reports the error', async
   });
   await store.refresh();
   githubDown = true;
+  linearNow = linearNew;
   await store.refresh();
   assert.equal(seen[1].github, github);
   assert.equal(seen[1].errors.github, 'GitHub is down');
-  assert.equal(seen[1].linear, linear);
+  assert.equal(seen[1].linear, linearNew);
   assert.equal(seen[1].errors.linear, null);
   store.stop();
+});
+
+test('a build that throws keeps the last good board, logs one line, and tries again next time', async (t) => {
+  const first = { built: 1 };
+  const second = { built: 2 };
+  let mode = 'ok';
+  const write = t.mock.method(process.stderr, 'write', () => true);
+  const store = createStore({
+    loadGithub: async () => github,
+    loadLinear: async () => linear,
+    build: () => {
+      if (mode === 'fail') throw new TypeError('private-token-xyz and board data');
+      return mode === 'ok' ? first : second;
+    },
+  });
+  t.after(() => store.stop());
+  await store.refresh();
+  assert.equal(store.getBoard(), first);
+
+  mode = 'fail';
+  await store.refresh();
+  assert.equal(store.getBoard(), first);
+  assert.equal(write.mock.callCount(), 1);
+  const line = String(write.mock.calls[0].arguments[0]);
+  assert.match(line, /TypeError/);
+  assert.doesNotMatch(line, /private-token-xyz/);
+  assert.equal(line.split('\n').length, 2);
+
+  mode = 'retry';
+  await store.refresh();
+  assert.equal(store.getBoard(), second);
 });
 
 test('a source that fails before any good snapshot gives null and its error', async () => {

@@ -63,10 +63,16 @@ async function main() {
     if (error.code !== 'EADDRINUSE') throw error;
     throw new Error(`Port ${port} is already in use. Pass --port with another number.`);
   });
-  console.log(`Loading the board for ${org}...`);
-  await store.refresh();
-  console.log(`Board at ${server.url}. It refreshes every 5 minutes. Press Ctrl+C to stop.`);
-  if (!values['no-open']) openBrowser(server.url);
+  try {
+    console.log(`Loading the board for ${org}...`);
+    await store.refresh();
+    if (store.getBoard() === null) throw new Error('The first board could not be built. See the message above.');
+    console.log(`Board at ${server.url}. It refreshes every 5 minutes. Press Ctrl+C to stop.`);
+    if (!values['no-open']) openBrowser(server.url);
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
 }
 
 main().catch((error) => {

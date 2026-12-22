@@ -1,7 +1,9 @@
 import { clearInterval, setInterval } from 'node:timers';
+import process from 'node:process';
 
 // Holds the latest board. Each source keeps its last good snapshot when a load
-// throws, and a refresh that starts while another is running joins it.
+// throws, and a refresh that starts while another is running joins it. A build
+// that throws keeps the last good board and logs one line without private data.
 export function createStore({ loadGithub, loadLinear, build, intervalMs }) {
   let board = null;
   const snapshots = { github: null, linear: null };
@@ -21,12 +23,17 @@ export function createStore({ loadGithub, loadLinear, build, intervalMs }) {
     if (!inFlight) {
       inFlight = (async () => {
         await Promise.all([load('github', loadGithub), load('linear', loadLinear)]);
-        board = build({
-          github: snapshots.github,
-          linear: snapshots.linear,
-          errors: { ...errors },
-          now: new Date().toISOString(),
-        });
+        try {
+          board = build({
+            github: snapshots.github,
+            linear: snapshots.linear,
+            errors: { ...errors },
+            now: new Date().toISOString(),
+          });
+        } catch (error) {
+          // Only the error name: the message can carry board data.
+          process.stderr.write(`Could not build the board (${error?.name ?? 'unknown error'}). Showing the last good one.\n`);
+        }
       })().finally(() => {
         inFlight = null;
       });

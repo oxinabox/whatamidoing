@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,7 +36,7 @@ function request(port, { method = 'GET', path = '/', headers = {} } = {}) {
   });
 }
 
-async function setup(t, { current = board } = {}) {
+async function setup(t, { current = board, store: givenStore } = {}) {
   const base = await mkdtemp(join(tmpdir(), 'whatamidoing-server-'));
   const webDir = join(base, 'web');
   await mkdir(webDir);
@@ -44,11 +45,10 @@ async function setup(t, { current = board } = {}) {
   await writeFile(join(base, 'secret.txt'), 'outside-the-web-folder');
 
   const calls = { refresh: 0 };
-  const store = {
+  const store = givenStore ?? {
     getBoard: () => current,
     refresh: async () => {
       calls.refresh += 1;
-      return current;
     },
   };
   const server = await startServer({ port: 0, store, webDir });
@@ -59,8 +59,9 @@ async function setup(t, { current = board } = {}) {
   return { server, port: server.port, calls, webDir, base };
 }
 
-test('listens on 127.0.0.1 only, not on the IPv6 loopback', async (t) => {
-  const { port } = await setup(t);
+test('binds to 127.0.0.1 only, not to 0.0.0.0 or the IPv6 loopback', async (t) => {
+  const { server, port } = await setup(t);
+  assert.equal(server.address, '127.0.0.1');
   await assert.rejects(
     new Promise((resolve, reject) => {
       const sock = net.connect({ host: '::1', port }, () => {
@@ -151,13 +152,34 @@ test('POST /api/refresh from another Origin is refused and does not refresh', as
   assert.equal(calls.refresh, 0);
 });
 
-test('POST /api/refresh from this page\'s own Origin is allowed', async (t) => {
+test('POST /api/refresh is allowed only when Origin is the Host it was sent to', async (t) => {
   const { port, calls } = await setup(t);
-  for (const origin of [`http://127.0.0.1:${port}`, `http://localhost:${port}`]) {
-    const res = await request(port, { method: 'POST', path: '/api/refresh', headers: { Origin: origin } });
-    assert.equal(res.status, 200, origin);
+  for (const host of [`127.0.0.1:${port}`, `localhost:${port}`]) {
+    const res = await request(port, { method: 'POST', path: '/api/refresh', headers: { Host: host, Origin: `http://${host}` } });
+    assert.equal(res.status, 200, host);
   }
+  const otherName = await request(port, {
+    method: 'POST',
+    path: '/api/refresh',
+    headers: { Host: `127.0.0.1:${port}`, Origin: `http://localhost:${port}` },
+  });
+  assert.equal(otherName.status, 403);
   assert.equal(calls.refresh, 2);
+});
+
+test('POST /api/refresh answers with the board the refresh built, not the one before', async (t) => {
+  const fresh = { builtAt: '2026-12-22T10:05:00Z', groups: [], nodes: [], links: [] };
+  let current = board;
+  const store = {
+    getBoard: () => current,
+    refresh: async () => {
+      await sleep(30);
+      current = fresh;
+    },
+  };
+  const { port } = await setup(t, { store });
+  const res = await request(port, { method: 'POST', path: '/api/refresh' });
+  assert.deepEqual(JSON.parse(res.body), fresh);
 });
 
 test('other method and path combinations are 405', async (t) => {
