@@ -202,7 +202,7 @@ A `ticket-pr` link exists when a ticket's attachments include the PR's url and b
    - `ReviewRequestedEvent`, `ReadyForReviewEvent` and `ConvertToDraftEvent`.
    - each push to the head branch.
 
-   Times are compared as parsed dates, so `10:05:00Z` and `10:05:00.000Z` are the same instant. Events at the same instant are ordered by kind name: approval, convert to draft, push, ready for review, review, review requested. So a push and a review in the same second end on `author`, and a review and a new review request end on `reviewer`.
+   Times are compared as parsed dates, so `10:05:00Z` and `10:05:00.000Z` are the same instant, and `10:05:00.500Z` is after `10:05:00Z`. Events at the same instant are ordered by kind name: approval, convert to draft, push, ready for review, review, review requested. So a push and a review at the same instant end on `author`, and a review and a new review request at the same instant end on `reviewer`. A review at `10:05:00Z` followed by a push at `10:05:00.500Z` ends on `reviewer`.
 3. Start in `draft` if the first of `ReadyForReviewEvent` and `ConvertToDraftEvent` is a ready event, otherwise start in `reviewer`.
 4. Apply each event:
 

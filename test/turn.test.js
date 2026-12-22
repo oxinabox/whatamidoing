@@ -114,7 +114,7 @@ test('a PR that starts as a draft ignores an approval until it is marked ready',
   assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.reviewer);
 });
 
-test('a PR whose first draft toggle is a convert starts with the reviewer', () => {
+test('a PR that goes to draft and back to ready is approved by an approval after that', () => {
   const result = prTurn(pr({ timeline: [convert(1), ready(2), review(3, 'APPROVED')] }));
   assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.approved);
 });
