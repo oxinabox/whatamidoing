@@ -20,13 +20,22 @@ const HINT = { inset: 0, height: 24, char: 6.4, pad: 16 }; // edge hints: flush 
 const CONTROL = 'button, input, textarea, select, .canvas-controls';
 const TYPING = /^(input|textarea|select)$/i;
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A three-way merge of lists of keys: `base` with both what `theirs` and what `mine` added to it or took from it.
+const mergeKeys = (base, theirs, mine) => [...new Set([
+  ...theirs.filter((key) => mine.includes(key) || !base.includes(key)),
+  ...mine.filter((key) => !base.includes(key)),
+])];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 
 export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null }) {
   const store = createPositionStore(storage);
   const saved = store.load();
-  let known = saved.nodes ?? {};
+  // Open tabs share one saved layout. `known` is each card's record as this tab has it, so it can tell what it has
+  // changed itself. `seen` is what storage last showed this tab, so it can tell what another tab has changed.
+  const known = { ...saved.nodes }, seen = { ...saved.nodes };
+  let knownView = saved.view ? { ...saved.view } : null;
+  let knownAway = saved.away ?? [], seenAway = knownAway;
   let view = saved.view ?? { x: 0, y: 0, k: 1 }; // until a start view is chosen, it is the default
   let viewSet = saved.view !== null && saved.view !== undefined;
   const back = [];
@@ -217,21 +226,54 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     }
   }
 
-  // A card whose source failed is not gone: its saved place is kept until a good answer comes without it.
-  const failed = (id) => {
-    const source = sources[id.startsWith('ticket:') ? 'linear' : 'github'];
-    return !!source && (!!source.error || !source.fetchedAt);
-  };
-
   // The view is saved after a short pause, so a drag does not write on every move.
   // Never saves a drag in progress (the drop or cancel saves what it settles on), a board still being placed, or
-  // anything before the first board.
+  // anything before the first board. Only what this tab has changed is written, into what is stored at that moment.
+  // Only a board with every source good may forget a card: one of either kind may be missing because a source failed.
   function persist() {
-    if (dragging || placing || !sources) return;
-    const kept = Object.entries(known).filter(([id]) => !items.has(id) && failed(id));
-    const nodes = savedOf([...items.values()].map(({ node }) => layout.placeOf(node))); // where a drop is easing to
-    known = { ...Object.fromEntries(kept), ...nodes };
-    if (viewSet) store.save({ view, nodes: known, away: layout.away() });
+    if (dragging || placing || !sources || !viewSet) return;
+    const now = savedOf([...items.values()].map(({ node }) => layout.placeOf(node))); // where a drop is easing to
+    const changed = Object.entries(now).filter(([id, record]) => !sameJson(known[id], record));
+    const failed = Object.values(sources).some((s) => s.error || !s.fetchedAt);
+    const gone = failed ? [] : Object.keys(known).filter((id) => !items.has(id));
+    const away = layout.away();
+    const viewChanged = !sameJson(view, knownView);
+    if (!changed.length && !gone.length && !viewChanged && sameJson(away, knownAway)) return;
+    const stored = store.load();
+    const nodes = { ...stored.nodes, ...Object.fromEntries(changed) };
+    for (const id of gone) {
+      delete nodes[id];
+      delete known[id];
+    }
+    const wrote = store.save({
+      view: viewChanged || !stored.view ? view : stored.view,
+      nodes,
+      away: mergeKeys(knownAway, stored.away ?? [], away),
+    });
+    Object.assign(known, Object.fromEntries(changed));
+    if (wrote) { // only what this tab wrote: the rest of what is stored it has not taken over yet
+      Object.assign(seen, Object.fromEntries(changed));
+      for (const id of gone) delete seen[id];
+      seenAway = mergeKeys(knownAway, seenAway, away);
+    }
+    knownView = { ...view };
+    knownAway = away;
+  }
+  // Takes over what another tab has changed since this one last saw the saved layout. The view stays this tab's own.
+  // A write of this tab's own that failed is not such a change: storage then still shows what was seen.
+  function takeOver() {
+    const stored = store.load();
+    const ids = new Set();
+    for (const [id, record] of Object.entries(stored.nodes ?? {})) {
+      if (sameJson(record, seen[id])) continue;
+      seen[id] = known[id] = record;
+      ids.add(id);
+    }
+    const theirs = stored.away ?? [];
+    const away = mergeKeys(seenAway, theirs, layout.away());
+    knownAway = mergeKeys(seenAway, theirs, knownAway);
+    seenAway = theirs;
+    return { ids, away };
   }
   // The layout has come to rest, after a first placement or a drop. A placed board is drawn and shown by the next
   // frame, and a board with no stored view starts on the centre group, which is only known now.
@@ -654,6 +696,25 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     return slot;
   }
 
+  // Places the queued cards one at a time, each against the cards that have a place: a card still waiting is not a
+  // neighbour. Yields after each card.
+  function* placeWaiting(nodes, queue) {
+    const waiting = new Set(queue);
+    const placed = new Set(nodes.filter((n) => !waiting.has(n)).map((n) => n.id));
+    while (queue.length) {
+      const node = takeNext(queue, placed, links);
+      const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, links, new Set(layout.away()));
+      node.x = spot.x;
+      node.y = spot.y;
+      node.tether = spot.tether;
+      waiting.delete(node);
+      placed.add(node.id);
+      items.get(node.id).slot.classList.add('arriving');
+      yield;
+    }
+    layout.separate(); // only now that every card has a place, so every card counts when a cloud's body is chosen
+  }
+
   // The board in: keeps every card whose data has not changed, adds new cards, removes gone ones.
   // Saved positions come back exactly. A board with nothing saved is placed from nothing, hidden until it is done.
   // Otherwise a new card goes to the free space nearest its repo, a card that changed its group or subgroup goes to its
@@ -670,13 +731,11 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       items.delete(id);
     }
     const added = [];
-    const homes = new Map(); // node -> the group and subgroup it was in before this board
     for (const data of board.nodes) {
       const item = items.get(data.id);
       if (item) {
         if (sameJson(item.data, data)) continue;
         const { node } = item;
-        homes.set(node, homeOf(node));
         const focused = item.slot.firstChild === document.activeElement;
         item.slot.firstChild.replaceWith(renderCard(data));
         if (focused) refocus(item.slot.firstChild);
@@ -700,40 +759,32 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       syncStops(item);
     }
 
-    const fresh = [];
-    for (const node of added) {
+    layout.settle(); // a drop still easing goes where it was going first, so it cannot undo what is taken over
+    const theirs = takeOver(); // never under a drag: the board waits for the drop
+    for (const node of [...added, ...nodes.filter((n) => theirs.ids.has(n.id))]) {
       const pos = known[node.id];
-      if (!pos) { fresh.push(node); continue; }
-      [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
-      if (pos[4] !== undefined) homes.set(node, pos[4]); // a save from before homes were kept counts as unchanged
+      if (pos) [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
     }
-    // A board still being placed places every card itself.
-    const rehomed = placing ? [] : nodes.filter((n) => homes.has(n) && homes.get(n) !== homeOf(n));
-    // A card in a new home is placed like a new one. One the person pulled out on a tether (dropped there, so pinned)
-    // stays, and only its arm goes to the new cloud.
-    const moved = new Set(rehomed.filter((n) => !(n.tether && n.pinned && n.group != null)));
+    // The saved group is the one baseline: a card now in another group or subgroup is placed there like a new one.
+    // One the person pulled out on a tether (dropped there, so pinned) stays, and only its arm goes to the new cloud.
+    const moved = new Set(nodes.filter((n) => {
+      const home = known[n.id]?.[4]; // none: a new card, or an older save, which counts as unchanged
+      return home !== undefined && home !== homeOf(n) && !(n.tether && n.pinned && n.group != null);
+    }));
     for (const node of moved) Object.assign(node, { pinned: false, tether: 0 });
-    layout.setGraph(nodes, links, groups);
-    // A board that comes during the first placing starts the placing again, with that board.
-    if (placing || (fresh.length && !nodes.some((n) => known[n.id]))) {
+    layout.setGraph(nodes, links, groups, theirs.away);
+    // A board with no saved place at all is placed from nothing, and again if a newer board comes meanwhile. A card
+    // with a saved place always gets it: then only the others are placed.
+    if (!nodes.some((n) => known[n.id]) && (placing || nodes.length)) {
       for (const { slot } of items.values()) slot.classList.add('placing');
       placing = true;
       layout.placeAll(nodes);
     } else {
-      // One at a time, each against the cards that have a place: a card still waiting is not a neighbour.
-      const waiting = new Set([...moved, ...fresh]), queue = nodes.filter((n) => waiting.has(n));
-      const placed = new Set(nodes.filter((n) => !waiting.has(n)).map((n) => n.id));
-      while (queue.length) {
-        const node = takeNext(queue, placed, links);
-        const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, links, new Set(layout.away()));
-        node.x = spot.x;
-        node.y = spot.y;
-        node.tether = spot.tether;
-        waiting.delete(node);
-        placed.add(node.id);
-        items.get(node.id).slot.classList.add('arriving');
-      }
-      layout.separate(); // only now that every card has a place, so every card counts when a cloud's body is chosen
+      const work = placeWaiting(nodes, nodes.filter((n) => moved.has(n) || !known[n.id]));
+      // A first placing that this board ends goes on hidden, a slice a frame: all at once would hold the page for a
+      // second or more. Any other board is placed at once.
+      if (placing) layout.run(work);
+      else Array.from(work);
     }
     if (!layout.busy()) startView();
     persist(); // every board is saved as soon as it is placed: an older save learns its groups at its first opening

@@ -967,6 +967,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     setGraph(nextNodes, nextLinks, nextGroups, nextAway) {
       if (cloud) layout.cancelBlob(); // a refresh ends a cloud drag that has not been dropped: the cards go back
       else if (!held) settleAtGoals(); // a drop whose drawing is still easing is where it was going
+      job = null; // a placement still running is for the old graph
       nodes = nextNodes;
       links = nextLinks;
       groups = nextGroups;
@@ -986,6 +987,8 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       }
       if (held && !byId.has(held.id)) { backToStarts(); held = null; followers = []; pending = false; }
     },
+    // Ends a drop's easing: every card is where it was going.
+    settle: settleAtGoals,
     // The away subgroups, as "group/sub", for saving.
     away() {
       return [...away];
@@ -993,6 +996,10 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     // Job A: place the cards from nothing. Runs in slices from step(), and the cards are not seen until it is done.
     placeAll(list = nodes) {
       job = placeBoard(list, links, groups);
+    },
+    // Job A with the caller's own placing: a generator, run in slices from step() in the same way.
+    run(next) {
+      job = next;
     },
     // Job B: a drag starts. The card's direct links that are not dropped follow it. Every card's start is kept.
     hold(n) {
@@ -1197,7 +1204,8 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
   return spots;
 }
 
-// The place a stored view and card positions live: {view, nodes: {id: [x, y, pinned, tether]}, away: ["group/sub"]}.
+// The place a stored view and card positions live:
+// {view, nodes: {id: [x, y, pinned, tether, "group/subgroup"]}, away: ["group/sub"]}.
 export function createPositionStore(storage, key = 'whatamidoing.canvas.2') {
   const empty = () => ({ view: null, nodes: {}, away: [] });
   return {
@@ -1209,7 +1217,12 @@ export function createPositionStore(storage, key = 'whatamidoing.canvas.2') {
       }
     },
     save(state) {
-      storage.setItem(key, JSON.stringify(state));
+      try {
+        storage.setItem(key, JSON.stringify(state));
+        return true;
+      } catch {
+        return false; // storage is full or blocked: the board works on, unsaved
+      }
     },
   };
 }

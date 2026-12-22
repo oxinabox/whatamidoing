@@ -50,6 +50,10 @@ class FakeElement extends FakeTarget {
     this.size = null; // a measured size, for a card's box
   }
 
+  get ownerDocument() {
+    return globalThis.document;
+  }
+
   get className() {
     return this.attributes.class ?? '';
   }
