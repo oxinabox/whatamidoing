@@ -16,6 +16,9 @@ const TITLE = {
   sub: { size: 12, height: 22, pad: 10 },
 };
 const SUB_TITLE_MIN_SCALE = 0.5; // subgroup titles hide below this zoom
+// The title sits this far above the plain padded outline, about the middle of the scallops, which bulge out
+// by up to a quarter of their chord. The height comes from the plain outline, so scallops never move it.
+const TITLE_LIFT = 14;
 const CROWD_GAP = 4; // screen px a subgroup title keeps clear of its group's title
 const f = (v) => Math.round(v * 10) / 10;
 const add = (p, v, s) => [p[0] + v[0] * s, p[1] + v[1] * s];
@@ -64,49 +67,98 @@ function bump(p, q, nrm) {
   return arcPiece(c, R, p, q, 2 * x);
 }
 
-// The outline as cubic pieces from its start point, all turning the same way. Corners are arcs of radius r
-// about each hull point. Each hull edge is offset by r and cut into scallops.
-function outline(pts, r) {
-  if (pts.length === 1) {
-    const [x, y] = pts[0];
-    const ring = [[x + r, y], [x, y + r], [x - r, y], [x, y - r]];
-    return { start: ring[0], pieces: ring.map((p, i) => arcPiece([x, y], r, p, ring[(i + 1) % 4], Math.PI / 2)) };
-  }
+// The outward unit normal of each hull edge, which leaves from that hull point.
+function outwardNormals(pts) {
   const n = pts.length;
-  const normals = pts.map((p, i) => {
+  return pts.map((p, i) => {
     const q = pts[(i + 1) % n];
     const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
     return [(q[1] - p[1]) / len, -(q[0] - p[0]) / len];
   });
+}
+
+// The positive turn from one edge's normal to the next, which is how far the corner arc sweeps.
+function cornerTurn(a, b) {
+  return Math.atan2(Math.abs(a[0] * b[1] - a[1] * b[0]), a[0] * b[0] + a[1] * b[1]);
+}
+
+// The scallop count of one hull edge. It is kept from the last draw while the ideal count stays within 1 of it,
+// so a drag does not make the whole edge pop each time the count would round the other way.
+function scallopCount(ideal, kept) {
+  if (kept !== undefined && Math.abs(ideal - kept) <= 1) return kept;
+  return Math.max(1, Math.round(ideal));
+}
+
+// The outline as cubic pieces from its start point, all turning the same way. Corners are arcs of radius r
+// about each hull point. Each hull edge is offset by r and cut into scallops. idOf maps a hull point to its
+// index among the cards' corners, so each edge keeps its count by its start point; prev holds the last counts.
+function outline(pts, r, idOf, prev) {
+  if (pts.length === 1) {
+    const [x, y] = pts[0];
+    const ring = [[x + r, y], [x, y + r], [x - r, y], [x, y - r]];
+    return { start: ring[0], pieces: ring.map((p, i) => arcPiece([x, y], r, p, ring[(i + 1) % 4], Math.PI / 2)), counts: new Map() };
+  }
+  const n = pts.length;
+  const normals = outwardNormals(pts);
   const start = add(pts[0], normals[0], r);
   const pieces = [];
+  const counts = new Map();
   for (let i = 0; i < n; i++) {
     const next = (i + 1) % n;
     const from = add(pts[i], normals[i], r);
     const to = add(pts[next], normals[i], r);
-    const count = Math.max(1, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / SCALLOP));
+    const key = idOf.get(pts[i]);
+    const count = scallopCount(Math.hypot(to[0] - from[0], to[1] - from[1]) / SCALLOP, prev?.get(key));
+    counts.set(key, count);
     for (let j = 0; j < count; j++) pieces.push(bump(lerp(from, to, j / count), lerp(from, to, (j + 1) / count), normals[i]));
-    const [a, b] = [normals[i], normals[next]];
-    const turn = Math.atan2(Math.abs(a[0] * b[1] - a[1] * b[0]), a[0] * b[0] + a[1] * b[1]);
-    pieces.push(arcPiece(pts[next], r, to, add(pts[next], b, r), turn));
+    pieces.push(arcPiece(pts[next], r, to, add(pts[next], normals[next], r), cornerTurn(normals[i], normals[next])));
   }
-  return { start, pieces };
+  return { start, pieces, counts };
 }
 
-// One pass over the outline, in plain numbers so it allocates nothing. Gives the bounds, and the height of
-// the top edge at x = cx: the highest crossing of the vertical line through cx.
-function scan(start, pieces, cx) {
+// The top of the plain padded outline at x = cx, before any scallops: the highest crossing of the vertical line
+// through cx with the offset edges and the corner arcs. It is continuous as the cards move.
+function plainTop(pts, r, cx) {
+  if (pts.length === 1) return pts[0][1] - r; // all the cards share one corner point, so cx is its x
+  const n = pts.length;
+  const normals = outwardNormals(pts);
+  let best = Infinity;
+  const crossing = (ax, ay, bx, by) => {
+    if ((ax - cx) * (bx - cx) <= 0) best = Math.min(best, ax === bx ? Math.min(ay, by) : ay + ((cx - ax) * (by - ay)) / (bx - ax));
+  };
+  for (let i = 0; i < n; i++) {
+    const next = (i + 1) % n;
+    const a = add(pts[i], normals[i], r);
+    const b = add(pts[next], normals[i], r);
+    crossing(a[0], a[1], b[0], b[1]);
+    // The corner arc at pts[next], sampled as the outline draws it.
+    const turn = cornerTurn(normals[i], normals[next]);
+    const [c1, c2, e] = arcPiece(pts[next], r, b, add(pts[next], normals[next], r), turn);
+    let ax = b[0];
+    let ay = b[1];
+    for (let s = 1; s <= SAMPLES; s++) {
+      const t = s / SAMPLES;
+      const u = 1 - t;
+      const x = u * u * u * b[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * e[0];
+      const y = u * u * u * b[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * e[1];
+      crossing(ax, ay, x, y);
+      ax = x;
+      ay = y;
+    }
+  }
+  return best;
+}
+
+// One pass over the outline, in plain numbers so it allocates nothing. Gives the bounds.
+function scan(start, pieces) {
   let left = start[0];
   let right = start[0];
   let top = start[1];
   let bottom = start[1];
-  let topAtX = Infinity;
   let x0 = start[0];
   let y0 = start[1];
   for (const piece of pieces) {
     const [c1, c2, p1] = piece;
-    let ax = x0;
-    let ay = y0;
     for (let s = 1; s <= SAMPLES; s++) {
       const t = s / SAMPLES;
       const u = 1 - t;
@@ -120,17 +172,11 @@ function scan(start, pieces, cx) {
       right = Math.max(right, x);
       top = Math.min(top, y);
       bottom = Math.max(bottom, y);
-      if ((ax - cx) * (x - cx) <= 0) {
-        const yc = ax === x ? Math.min(ay, y) : ay + ((cx - ax) * (y - ay)) / (x - ax);
-        topAtX = Math.min(topAtX, yc);
-      }
-      ax = x;
-      ay = y;
     }
     x0 = p1[0];
     y0 = p1[1];
   }
-  return { left, right, top, bottom, topAtX: topAtX === Infinity ? top : topAtX };
+  return { left, right, top, bottom };
 }
 
 function toPath(start, pieces) {
@@ -140,10 +186,12 @@ function toPath(start, pieces) {
 }
 
 // Shape of one blob from its cards, or null when it has none. d is the outline, left/right/top/bottom its
-// bounds, and crest the title's point: the middle of the cards, on the outline's top there.
-export function blobShape(rects, pad = GROUP_PAD) {
+// bounds, and crest the title's point: the middle of the cards, TITLE_LIFT above the plain outline's top there.
+// prev is the counts from the last draw (see scallopCount); counts is what this draw used.
+export function blobShape(rects, pad = GROUP_PAD, prev = null) {
   if (rects.length === 0) return null;
   const centres = [];
+  const idOf = new Map();
   let reach = 0;
   let minX = Infinity;
   let maxX = -Infinity;
@@ -156,12 +204,18 @@ export function blobShape(rects, pad = GROUP_PAD) {
     const x1 = r.x + r.width - q;
     const y0 = r.y + q;
     const y1 = r.y + r.height - q;
-    centres.push([x0, y0], [x1, y0], [x0, y1], [x1, y1]);
+    for (const p of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
+      idOf.set(p, centres.length);
+      centres.push(p);
+    }
   }
-  const { start, pieces } = outline(hull(centres), reach + pad);
+  const pts = hull(centres);
+  const radius = reach + pad;
+  const { start, pieces, counts } = outline(pts, radius, idOf, prev);
   const cx = (minX + maxX) / 2;
-  const s = scan(start, pieces, cx);
-  return { d: toPath(start, pieces), left: s.left, right: s.right, top: s.top, bottom: s.bottom, crest: [cx, s.topAtX] };
+  const s = scan(start, pieces);
+  const crestY = plainTop(pts, radius, cx) - TITLE_LIFT;
+  return { d: toPath(start, pieces), left: s.left, right: s.right, top: s.top, bottom: s.bottom, crest: [cx, crestY], counts };
 }
 
 // Whether a subgroup's title would touch its group's title on screen. a and b have crest (world) and box
@@ -248,7 +302,7 @@ export function createBlobs(svg, { titles } = {}) {
     const g = el(doc, 'g', { class: 'blob', 'data-group': blob.group, 'data-sub': sub ? 'yes' : 'no' }, [path]);
     (sub ? subLayer : groupLayer).append(g);
     (sub ? subTitles : groupTitles).append(title);
-    return { g, path, title, pill, text, size, tethers: [], key: null, geom: null, scale: 0, crest: null, box: [0, 0], seen: 0 };
+    return { g, path, title, pill, text, size, tethers: [], key: null, geom: null, counts: null, scale: 0, crest: null, box: [0, 0], seen: 0 };
   }
 
   // Redraws only what changed: the outline when the cards move, the title's transform when the zoom does.
@@ -258,7 +312,8 @@ export function createBlobs(svg, { titles } = {}) {
     if (!sameRects(entry.key, blob.rects, pad)) {
       moved = true;
       entry.key = rectsKey(blob.rects, pad);
-      entry.geom = blobShape(blob.rects, pad);
+      entry.geom = blobShape(blob.rects, pad, entry.counts);
+      entry.counts = entry.geom ? entry.geom.counts : null;
       entry.crest = entry.geom ? entry.geom.crest : null;
       entry.g.classList.toggle('is-empty', entry.geom === null);
       entry.title.classList.toggle('is-empty', entry.geom === null);

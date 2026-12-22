@@ -85,7 +85,9 @@ test('two cards on one spot give the same blob as one card', () => {
   const single = blobShape([rect(0, 0, 200, 100)]);
   const double = blobShape([rect(0, 0, 200, 100), rect(0, 0, 200, 100)]);
   assert.doesNotMatch(double.d, /NaN/);
-  assert.deepEqual(double, single);
+  // The scallop counts are keyed by corner, so they can differ in key while the shape is the same.
+  assert.equal(double.d, single.d);
+  assert.deepEqual(double.crest, single.crest);
 });
 
 test('the outline is cloud-like: scallops along the long edges, not one straight line', () => {
@@ -110,9 +112,55 @@ test('the title sits on the top of the drawn outline, at the middle of the cards
   const cards = [rect(0, 0, 240, 100), rect(300, 260, 200, 200), rect(40, 560, 260, 110)];
   const s = blobShape(cards, 44);
   assert.equal(s.crest[0], (0 + 500) / 2, 'the middle of the cards across');
-  assert.ok(Math.abs(s.crest[1] - topAt(drawnOutline(s.d), s.crest[0])) < 0.5, 'on the outline there');
-  assert.ok(s.crest[1] >= s.top, 'never above the highest point of the outline');
+  // The scallops bulge out by at most about a quarter of their chord, so the title is near the drawn top.
+  assert.ok(Math.abs(s.crest[1] - topAt(drawnOutline(s.d), s.crest[0])) <= 25, 'on the outline there');
   assert.ok(s.crest[1] < Math.min(...cards.map((c) => c.y)), 'the title is above every card');
+});
+
+test('the title height comes from the plain padded outline, 14 px above it', () => {
+  // One 240x110 card: its core is 55 down from the top, and the padded radius is 55 * sqrt(2) + 44.
+  const r = 55 * Math.SQRT2 + 44;
+  assert.ok(Math.abs(blobShape([rect(0, 0, 240, 110)], 44).crest[1] - (55 - r - 14)) < 1e-9);
+});
+
+// The moving card of a sweep, beside a fixed card of the same height.
+const fixed = rect(0, 0, 240, 110);
+const moving = (axis, p) => (axis === 'x' ? rect(p, 0, 240, 110) : rect(0, p, 240, 110));
+
+// The largest move of the title between two steps of a sweep, carrying the scallop counts through the sweep.
+function largestHop(axis, positions) {
+  let counts = null;
+  let last = null;
+  let worst = 0;
+  for (const p of positions) {
+    const s = blobShape([fixed, moving(axis, p)], 44, counts);
+    counts = s.counts;
+    if (last) worst = Math.max(worst, Math.hypot(s.crest[0] - last[0], s.crest[1] - last[1]));
+    last = s.crest;
+  }
+  return worst;
+}
+
+test('the title never hops while a card is dragged 1500 px, either way and on either axis', () => {
+  const up = Array.from({ length: 3001 }, (_, i) => i * 0.5);
+  const down = up.toReversed();
+  for (const axis of ['x', 'y']) {
+    for (const path of [up, down]) {
+      assert.ok(largestHop(axis, path) <= 2, `a hop on the ${axis} axis going ${path[0] === 0 ? 'out' : 'back'}`);
+    }
+  }
+});
+
+test('a scallop count does not flip back and forth at a rounding boundary', () => {
+  // The top and bottom edges are 130 + p long: 1.495 and 1.505 scallops of ideal count, either side of 1.5.
+  let counts = null;
+  const pieces = [];
+  for (const p of [34.5, 35.5, 34.5, 35.5, 34.5]) {
+    const s = blobShape([fixed, moving('x', p)], 44, counts);
+    counts = s.counts;
+    pieces.push(s.d.match(/C/g).length);
+  }
+  assert.ok(pieces.every((n) => n === pieces[0]), `the count changed: ${pieces}`);
 });
 
 test('a small move of a card moves the title a little, with no jump', () => {
