@@ -17,7 +17,7 @@ const isOwn = (pr, review) => review.author !== null && review.author.login === 
 const counts = (pr, review) => VERDICTS[review.state] !== undefined && !!review.submittedAt && !isOwn(pr, review);
 
 // The events that move the turn, in time order. Pushes come from the pushes list.
-// Events at the same instant are ordered by kind name, as in Tracking's review_wait.py. The docs do not say so.
+// Same instant: ordered by kind name, as Tracking's review_wait.py does (see docs/data-shapes.md, Turn step 2).
 function replayEvents(pr) {
   const events = [];
   for (const node of pr.timelineItems.nodes) {

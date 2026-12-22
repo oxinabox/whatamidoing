@@ -134,9 +134,24 @@ test('events are replayed in time order, not in list order', () => {
   assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.approved);
 });
 
-test('at the same instant a push counts before a review (kind name order, as in Tracking)', () => {
+test('at the same instant a push counts before a review, so the PR ends with the author', () => {
   const result = prTurn(pr({ timeline: [review(5, 'COMMENTED')], pushes: [t(5)] }));
   assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.author);
+});
+
+test('at the same instant a review counts before a new review request, so the PR ends with the reviewer', () => {
+  // Listed request first: only the time-and-kind order gives reviewer; list order would give author.
+  const result = prTurn(pr({ timeline: [requested(5), review(5, 'COMMENTED')] }));
+  assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.reviewer);
+});
+
+test('times are compared as dates, so a push half a second after a review is after it, with or without milliseconds', () => {
+  // As strings, "10:05:00.500Z" sorts before "10:05:00Z" and would wrongly put the push first.
+  const result = prTurn(pr({
+    timeline: [{ __typename: 'PullRequestReview', submittedAt: '2026-01-01T10:05:00Z', state: 'COMMENTED', author: user('sam') }],
+    pushes: ['2026-01-01T10:05:00.500Z'],
+  }));
+  assert.deepEqual({ turn: result.turn, approved: result.approved }, SHOWN.reviewer);
 });
 
 // ---- CI on an approved PR ----

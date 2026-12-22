@@ -201,6 +201,8 @@ A `ticket-pr` link exists when a ticket's attachments include the PR's url and b
    - human reviews: `APPROVED` is an approval, `CHANGES_REQUESTED` or `COMMENTED` is a review. Bot reviews, deleted-account reviews, the author's own reviews, and `PENDING` or `DISMISSED` reviews are ignored.
    - `ReviewRequestedEvent`, `ReadyForReviewEvent` and `ConvertToDraftEvent`.
    - each push to the head branch.
+
+   Times are compared as parsed dates, so `10:05:00Z` and `10:05:00.000Z` are the same instant. Events at the same instant are ordered by kind name: approval, convert to draft, push, ready for review, review, review requested. So a push and a review in the same second end on `author`, and a review and a new review request end on `reviewer`.
 3. Start in `draft` if the first of `ReadyForReviewEvent` and `ConvertToDraftEvent` is a ready event, otherwise start in `reviewer`.
 4. Apply each event:
 
