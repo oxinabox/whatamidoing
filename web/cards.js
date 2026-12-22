@@ -246,10 +246,8 @@ export function renderCard(node) {
   card.draggable = false;
   card.setAttribute('aria-label', cardName(node));
 
-  const detail = el('span', 'sr-only', cardDetail(node));
-  detail.id = `card-detail-${++detailSeq}`;
-  card.setAttribute('aria-describedby', detail.id);
-
+  // The description is only there when it has something in it, so a screen reader never announces an empty one.
+  const detailText = cardDetail(node);
   const url = safeUrl(node.url);
   if (url) {
     card.href = url;
@@ -264,6 +262,11 @@ export function renderCard(node) {
   if (node.kind === 'pr') fillPr(card, node);
   else if (node.kind === 'ticket') fillTicket(card, node);
   else fillBranch(card, node);
-  card.append(detail);
+  if (detailText) {
+    const detail = el('span', 'sr-only', detailText);
+    detail.id = `card-detail-${++detailSeq}`;
+    card.setAttribute('aria-describedby', detail.id);
+    card.append(detail);
+  }
   return card;
 }
