@@ -10,10 +10,33 @@ const RETRY_MS = 2_000; // a 503 means the first board is still being built: ask
 
 const pad = (n) => String(n).padStart(2, '0');
 
+const DAY = 86_400_000;
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 export function clockOf(iso) {
   const d = new Date(iso);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+const startOfDay = (ms) => {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+
+// When a time was, for a person: "14:05" today, "yesterday 14:05", "Monday 14:05" within a week, else "14 Dec 14:05".
+export function whenOf(iso, now) {
+  const days = Math.round((startOfDay(now) - startOfDay(Date.parse(iso))) / DAY);
+  const hm = clockOf(iso);
+  if (days <= 0) return hm;
+  if (days === 1) return `yesterday ${hm}`;
+  const d = new Date(iso);
+  if (days < 7) return `${WEEKDAYS[d.getDay()]} ${hm}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hm}`;
+}
+
+// The earliest of some ISO times.
+const earliest = (times) => times.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
 
 // The age of a time in short steps: "just now", "2 min ago", "3 h ago", "2 d ago".
 export function ago(iso, now) {
@@ -24,11 +47,18 @@ export function ago(iso, now) {
   return `${Math.floor(min / 1440)} d ago`;
 }
 
-// One sentence per failing source. When both fail, both are said.
-export function failures(sources) {
-  return SOURCES.filter((s) => sources[s].error).map((s) => {
+// The failure sentences. One failing source gets its own sentence. When both fail, one sentence says so, with the
+// older of the two times: everything shown is at least that old.
+export function failures(sources, now) {
+  const failing = SOURCES.filter((s) => sources[s].error);
+  if (failing.length === 2) {
+    const times = failing.map((s) => sources[s].fetchedAt).filter(Boolean);
+    if (!times.length) return ["GitHub and Linear aren't answering. Nothing to show yet."];
+    return [`GitHub and Linear aren't answering. Showing the board from ${whenOf(earliest(times), now)}.`];
+  }
+  return failing.map((s) => {
     const at = sources[s].fetchedAt;
-    const tail = at ? `Showing ${NOUNS[s]} from ${clockOf(at)}.` : `No ${NOUNS[s]} yet.`;
+    const tail = at ? `Showing ${NOUNS[s]} from ${whenOf(at, now)}.` : `No ${NOUNS[s]} yet.`;
     return `${NAMES[s]} isn't answering. ${tail}`;
   });
 }
@@ -36,7 +66,7 @@ export function failures(sources) {
 // The oldest snapshot time: everything on the board is at least this fresh.
 function oldestOf(board) {
   const times = SOURCES.map((s) => board.sources[s].fetchedAt).filter(Boolean);
-  return times.length ? times.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a)) : board.builtAt;
+  return times.length ? earliest(times) : board.builtAt;
 }
 
 function lineOf(name, source, now) {
@@ -48,7 +78,7 @@ function lineOf(name, source, now) {
 export function statusOf({ board, down = false, refreshError = null }, now) {
   if (!board) return { tone: down ? 'warn' : 'ok', text: down ? SERVER_DOWN : 'Building the board…', lines: [], errors: [], sky: null };
   const { sources } = board;
-  const problems = failures(sources);
+  const problems = failures(sources, now);
   if (refreshError) problems.push(`Refresh failed. ${refreshError}`);
   const notice = SOURCES.map((s) => sources[s].notice).find(Boolean) ?? '';
   const reason = problems.join(' ') || notice;
@@ -138,6 +168,7 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     }
     state.board = board;
     state.down = false;
+    state.refreshError = null; // a good board clears an old refresh failure, from either call
     render();
     onBoard(board);
   }

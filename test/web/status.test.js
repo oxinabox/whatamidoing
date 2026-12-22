@@ -5,10 +5,12 @@ import { URL } from 'node:url';
 import { installDom, FakeEvent } from '../canvas/fake-dom.js';
 import { ago, clockOf, createStatus, statusOf } from '../../web/status.js';
 
-// Every time in this file is made up and fixed: `now` is the fixture time, and the clock on the pill is local time.
-const NOW = Date.parse('2026-12-22T10:00:00Z');
+// Every time in this file is made up and fixed. The clock on the pill is local time, so `now` is 15:00 local on 22 Dec.
+const NOW = new Date(2026, 11, 22, 15, 0).getTime();
 const minsAgo = (min) => new Date(NOW - min * 60_000).toISOString();
 const localAt = (h, m) => new Date(2026, 11, 22, h, m).toISOString();
+const dayAt = (daysBefore, h, m) => new Date(2026, 11, 22 - daysBefore, h, m).toISOString();
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const fresh = (min) => ({ fetchedAt: minsAgo(min), error: null });
 const failing = (fetchedAt, error) => ({ fetchedAt, error });
 const boardOf = (sources, nodes = [{ id: 'pr:acme/rocket#101' }]) => ({ builtAt: minsAgo(0), sources, nodes, groups: [], links: [] });
@@ -74,14 +76,33 @@ test('a failing source is named in plain words, with the time of its last answer
   assert.deepEqual(s.errors, ['HTTP 503']);
 });
 
-test('when both sources fail, both are said', () => {
+test('when both sources fail, one sentence says so, with the older time', () => {
   const s = statusOf({ board: boardOf({ github: failing(localAt(13, 40), 'GitHub 500'), linear: failing(localAt(14, 5), 'Linear 500') }) }, NOW);
-  assert.equal(s.text, "GitHub isn't answering. Showing pull requests from 13:40. Linear isn't answering. Showing tickets from 14:05.");
+  assert.equal(s.text, "GitHub and Linear aren't answering. Showing the board from 13:40.");
+  assert.deepEqual(s.errors, ['GitHub 500', 'Linear 500'], 'the details still give each message');
+});
+
+test('when both fail and one never answered, the time is the one that did', () => {
+  const s = statusOf({ board: boardOf({ github: failing(null, 'GitHub 500'), linear: failing(localAt(14, 5), 'Linear 500') }) }, NOW);
+  assert.equal(s.text, "GitHub and Linear aren't answering. Showing the board from 14:05.");
+});
+
+test('when both fail and neither ever answered, there is nothing to show yet', () => {
+  const s = statusOf({ board: boardOf({ github: failing(null, 'GitHub 500'), linear: failing(null, 'Linear 500') }) }, NOW);
+  assert.equal(s.text, "GitHub and Linear aren't answering. Nothing to show yet.");
 });
 
 test('a source that never answered says so', () => {
   const s = statusOf({ board: boardOf({ github: fresh(2), linear: failing(null, 'Linear 500') }) }, NOW);
   assert.equal(s.text, "Linear isn't answering. No tickets yet.");
+});
+
+test('a time from another day says which day: yesterday, a weekday, or a date from a week back', () => {
+  const at = (daysBefore) => statusOf({ board: boardOf({ github: fresh(2), linear: failing(dayAt(daysBefore, 14, 5), 'HTTP 503') }) }, NOW).text;
+  assert.equal(at(0), "Linear isn't answering. Showing tickets from 14:05.");
+  assert.equal(at(1), "Linear isn't answering. Showing tickets from yesterday 14:05.");
+  assert.equal(at(3), `Linear isn't answering. Showing tickets from ${WEEKDAYS[new Date(2026, 11, 19).getDay()]} 14:05.`);
+  assert.equal(at(8), "Linear isn't answering. Showing tickets from 14 Dec 14:05.");
 });
 
 test('the pill shows the age of the older source, and each source has its own line', () => {
@@ -223,6 +244,36 @@ test('a refresh the server could not build says why, in the pill', async () => {
   await settle();
   assert.equal(t.box.dataset.tone, 'warn');
   assert.equal(t.text.textContent, 'Refresh failed. The board could not be built.');
+});
+
+test('a failed refresh stays until a good board comes from a later refresh', async () => {
+  let refreshOk = false;
+  const t = setup((url, init) => {
+    if (init?.method !== 'POST') return reply(boardOf({ github: fresh(2), linear: fresh(2) }));
+    return refreshOk ? reply(boardOf({ github: fresh(0), linear: fresh(0) })) : reply({ error: 'The board could not be built.' }, 500);
+  });
+  await t.api.load();
+  t.refresh.dispatchEvent(new FakeEvent('click'));
+  await settle();
+  assert.equal(t.text.textContent, 'Refresh failed. The board could not be built.');
+  refreshOk = true;
+  t.refresh.dispatchEvent(new FakeEvent('click'));
+  await settle();
+  assert.equal(t.box.dataset.tone, 'ok');
+  assert.equal(t.text.textContent, 'Updated just now');
+});
+
+test('a failed refresh is cleared by the next good board from a load, too', async () => {
+  const t = setup((url, init) => (init?.method === 'POST'
+    ? reply({ error: 'The board could not be built.' }, 500)
+    : reply(boardOf({ github: fresh(2), linear: fresh(2) }))));
+  await t.api.load();
+  t.refresh.dispatchEvent(new FakeEvent('click'));
+  await settle();
+  assert.equal(t.box.dataset.tone, 'warn');
+  await t.api.load();
+  assert.equal(t.box.dataset.tone, 'ok');
+  assert.equal(t.text.textContent, 'Updated 2 min ago');
 });
 
 test('an empty board gets a line in the sky with the reason, and a board with cards hides it', async () => {
