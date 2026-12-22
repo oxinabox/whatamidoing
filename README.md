@@ -49,7 +49,7 @@ LINEAR_API_KEY=your-read-only-key
 
 ## Status
 
-The pill at the top left says how old the board is. Hover it, or click it (or press Enter or Space on it), to see GitHub's and Linear's own ages; Escape closes it. When a source fails, the pill turns orange and says which one, and the details show the source's own message. If the server has stopped, the pill says so: start it again in your terminal, and the page catches up by itself. On a window 480 px wide or narrower, the pill moves to the bottom left.
+The pill at the top left says how old the board is. Hover it to see GitHub's and Linear's own ages. Click it (or press Enter or Space on it) to keep them open. Escape, or a second click, closes them, and hovering does not open them again until the pointer has left the pill and come back. When a source fails, the pill turns orange and says which one, and the details show the source's own message. If the server has stopped, the pill says so: start it again in your terminal, and the page catches up by itself. On a window 480 px wide or narrower, the pill moves to the bottom left.
 
 ## Test
 

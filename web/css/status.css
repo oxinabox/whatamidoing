@@ -57,8 +57,8 @@
 }
 @keyframes status-turn { to { transform: rotate(360deg); } }
 
-/* The details open on hover, or when the pill is clicked or opened from the keyboard (`.open`, set in status.js).
-   The bridge keeps the hover from breaking in the gap under the pill. */
+/* The details show when the `open` class is set (status.js: hover, click or Enter/Space, and not after Escape or a second
+   click until the pointer leaves). The bridge keeps the hover from breaking in the gap under the pill. */
 .status-details {
   display: none;
   position: absolute;
@@ -83,7 +83,6 @@
   top: -8px;
   height: 8px;
 }
-.board-status:hover .status-details,
 .board-status.open .status-details { display: block; }
 .status-details p { margin: 2px 0; font-size: 14px; line-height: 18px; }
 .status-details .status-error { color: var(--ink-soft); }

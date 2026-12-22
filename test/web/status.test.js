@@ -24,8 +24,9 @@ const reply = (body, status = 200) => ({ ok: status < 300, status, json: async (
 const unreadable = () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } });
 const deferred = () => {
   let done;
-  const promise = new Promise((resolve) => { done = resolve; });
-  return { promise, done };
+  let fail;
+  const promise = new Promise((resolve, reject) => { done = resolve; fail = reject; });
+  return { promise, done, fail };
 };
 
 afterEach(() => mock.timers.reset());
@@ -178,7 +179,8 @@ test('the pill counts its age on by itself, with no fetch', async () => {
 });
 
 test('the status asks for the board again every minute, on its own', async () => {
-  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })), { pollMs: 60_000 });
+  // pollMs is left out on purpose: this runs on the production default, so a changed default fails here.
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })), { pollMs: undefined });
   await t.api.load();
   mock.timers.tick(60_000);
   await settle();
@@ -252,12 +254,13 @@ test('a notice is in normal colour and is not announced', async () => {
 
 test('a stopped server keeps the old board, and the next load brings the page back with the new board', async () => {
   let up = true;
-  const next = boardOf({ github: fresh(2), linear: fresh(2) });
+  let board = boardOf({ github: fresh(2), linear: fresh(2) }, undefined, 60);
   const t = setup(() => {
     if (!up) throw new TypeError('fetch failed');
-    return reply(next);
+    return reply(board);
   });
   await t.api.load();
+  const first = board;
   up = false;
   await t.api.load();
   assert.equal(t.text.textContent, SERVER_DOWN);
@@ -265,10 +268,12 @@ test('a stopped server keeps the old board, and the next load brings the page ba
   assert.equal(t.live.textContent, SERVER_DOWN);
   assert.equal(t.onBoard.mock.callCount(), 1, 'the old board stays on screen');
   up = true;
+  board = boardOf({ github: fresh(0), linear: fresh(0) });
   await t.api.load();
   assert.equal(t.onBoard.mock.callCount(), 2);
-  assert.equal(t.onBoard.mock.calls.at(-1).arguments[0], next);
-  assert.equal(t.text.textContent, 'Updated 2 min ago');
+  assert.equal(t.onBoard.mock.calls.at(-1).arguments[0], board, 'the recovered board reaches the callback');
+  assert.notEqual(board, first);
+  assert.equal(t.text.textContent, 'Updated just now');
   assert.equal(t.live.textContent, 'Back to normal.');
 });
 
@@ -338,6 +343,109 @@ test('a load that finishes before a refresh is shown, and the refresh still wins
   assert.deepEqual(t.onBoard.mock.calls.map((c) => c.arguments[0]), [older, newer]);
   assert.equal(t.text.textContent, 'Updated just now');
 });
+
+// The look and aria-expanded are read together: a test fails if the page shows one thing and says another.
+const shown = (t) => {
+  const open = t.box.classList.contains('open');
+  assert.equal(t.pill.getAttribute('aria-expanded') === 'true', open, 'the look and aria-expanded agree');
+  return open;
+};
+const enter = (t) => t.box.dispatchEvent(new FakeEvent('pointerenter'));
+const leave = (t) => t.box.dispatchEvent(new FakeEvent('pointerleave'));
+const click = (t) => t.pill.dispatchEvent(new FakeEvent('click'));
+const escape = (t) => t.box.dispatchEvent(new FakeEvent('keydown', { key: 'Escape' }));
+
+test('hover opens the details, and leaving the pill closes them', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  enter(t);
+  assert.equal(shown(t), true);
+  leave(t);
+  assert.equal(shown(t), false);
+});
+
+test('a click that opens the details keeps them open after the pointer leaves, until Escape or a click', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  click(t);
+  leave(t);
+  assert.equal(shown(t), true);
+  escape(t);
+  assert.equal(shown(t), false);
+});
+
+test('a click while the pointer rests on the pill keeps the details open; a second click closes them until the pointer leaves and comes back', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  enter(t);
+  click(t);
+  assert.equal(shown(t), true, 'the click keeps the hover-open details open');
+  click(t);
+  assert.equal(shown(t), false, 'a second click closes them');
+  assert.equal(shown(t), false, 'the pointer still rests there, and hover does not reopen them');
+  leave(t);
+  assert.equal(shown(t), false);
+  enter(t);
+  assert.equal(shown(t), true, 'back once the pointer left and came back');
+});
+
+test('Escape closes the details even while the pointer rests on the pill, and hover does not reopen them', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  enter(t);
+  click(t);
+  escape(t);
+  assert.equal(shown(t), false);
+  assert.equal(t.pill.getAttribute('aria-expanded'), 'false');
+});
+
+// Every order a load and a refresh can start and end in, against each answer they can give. The one that started
+// later decides whether the server is down. A failed build stays on the pill, and a good refresh replaces the board.
+const LOAD_BOARD = boardOf({ github: fresh(2), linear: fresh(2) }, undefined, 60);
+const REFRESH_BOARD = boardOf({ github: fresh(0), linear: fresh(0) }, undefined, 0);
+for (const startFirst of ['load', 'refresh']) {
+  for (const endFirst of ['started first', 'started later']) {
+    for (const refreshOutcome of ['good', 'failed', 'stopped']) {
+      for (const loadOutcome of ['good', 'stopped']) {
+        test(`${startFirst} starts first, the ${endFirst} request ends first: refresh ${refreshOutcome}, load ${loadOutcome}`, async () => {
+          const later = startFirst === 'load' ? 'refresh' : 'load';
+          const pending = { load: deferred(), refresh: deferred() };
+          const outcome = { load: loadOutcome, refresh: refreshOutcome };
+          let gets = 0;
+          const t = setup((url, init) => (init?.method === 'POST' ? pending.refresh.promise : (++gets === 1 ? reply(LOAD_BOARD) : pending.load.promise)));
+          await t.api.load(); // the board on screen is LOAD_BOARD, built 60 min ago
+          for (const name of [startFirst, later]) {
+            if (name === 'load') t.api.load();
+            else t.refresh.dispatchEvent(new FakeEvent('click'));
+          }
+          const finish = (name) => {
+            const o = outcome[name];
+            if (o === 'stopped') pending[name].fail(new TypeError('fetch failed'));
+            else if (o === 'failed') pending[name].done(reply({ error: 'The board could not be built.' }, 500));
+            else pending[name].done(reply(name === 'load' ? LOAD_BOARD : REFRESH_BOARD));
+          };
+          const order = endFirst === 'started first' ? [startFirst, later] : [later, startFirst];
+          finish(order[0]);
+          await settle();
+          finish(order[1]);
+          await settle();
+
+          const down = outcome[later] === 'stopped';
+          const refreshFailed = outcome.refresh === 'failed';
+          assert.equal(t.box.dataset.tone, down || refreshFailed ? 'warn' : 'ok');
+          let expected;
+          if (down) expected = SERVER_DOWN;
+          else if (refreshFailed) expected = 'Refresh failed. The board could not be built.';
+          else expected = outcome.refresh === 'good' ? 'Updated just now' : 'Updated 2 min ago';
+          assert.equal(t.text.textContent, expected);
+          assert.equal(t.refresh.getAttribute('aria-disabled'), 'false', 'the button comes back');
+          assert.equal(t.box.classList.contains('busy'), false);
+          if (outcome.refresh === 'good') assert.equal(t.onBoard.mock.calls.at(-1).arguments[0], REFRESH_BOARD);
+        });
+      }
+    }
+  }
+}
 
 test('a refresh the server could not build says why, in the pill', async () => {
   const t = setup((url, init) => (init?.method === 'POST'

@@ -109,13 +109,19 @@ const checked = (board) => {
 // `onResize` is called when the pill's size changes, so the canvas can move its hints clear of the new size.
 // `pollMs` is how often the board is asked for again; 0 turns the poll off.
 export function createStatus({ doc = document, fetch: get = globalThis.fetch, onBoard, onResize = () => {}, pollMs = POLL_MS }) {
-  // boardSeq is the number of the request that made the board on screen. Requests are numbered as they are sent.
-  const state = { board: null, boardSeq: 0, down: false, busy: false, refreshError: null, errorAfter: null };
+  // decidedSeq is the number of the latest request that set `down`. Requests are numbered as they are sent.
+  // errorAfter is the board a refresh was judged against: a failed refresh clears only for a board newer than that.
+  const state = { board: null, decidedSeq: 0, down: false, busy: false, refreshError: null, errorAfter: null };
   let sent = 0;
   let retry = null;
   let announced = '';
   let size = null;
   let detailsKey = '';
+  // The details show while pinned (opened by click or key), or while the pointer rests on the pill and they were not
+  // closed by hand. Closing by hand holds until the pointer leaves.
+  let pinned = false;
+  let hovering = false;
+  let dismissed = false;
 
   const make = (tag, className) => {
     const node = doc.createElement(tag);
@@ -150,13 +156,31 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
   box.append(pill, refreshBtn, details, live);
   refreshBtn.addEventListener('click', refresh);
 
+  // The look, the `open` class and aria-expanded all come from `showing()`, so they cannot disagree.
   // Enter and Space on the pill send a click, so one handler covers the keyboard and the mouse.
-  const setOpen = (open) => {
+  const showing = () => pinned || (hovering && !dismissed);
+  const sync = () => {
+    const open = showing();
     box.classList.toggle('open', open);
     pill.setAttribute('aria-expanded', String(open));
   };
-  pill.addEventListener('click', () => setOpen(!box.classList.contains('open')));
-  box.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+  pill.addEventListener('click', () => {
+    pinned = !pinned;
+    dismissed = hovering && !pinned;
+    sync();
+  });
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    pinned = false;
+    dismissed = hovering;
+    sync();
+  });
+  box.addEventListener('pointerenter', () => { hovering = true; sync(); });
+  box.addEventListener('pointerleave', () => {
+    hovering = false;
+    dismissed = false;
+    sync();
+  });
 
   const sky = make('div', 'status-sky');
   const skyText = make('p', '');
@@ -207,49 +231,51 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     }
   }
 
-  // Both calls end here, so one rule judges every answer. An answer to a request sent before the board on screen was
-  // sent is old, and is dropped. A failed refresh stays until a board built after it, or until a refresh works.
-  function land(r, refreshing) {
-    if (r.id <= state.boardSeq) return false;
-    if (r.board) {
-      state.board = r.board;
-      state.boardSeq = r.id;
-      state.down = false;
-      const since = state.errorAfter ? Date.parse(state.errorAfter) : -Infinity;
-      if (refreshing || Date.parse(r.board.builtAt) > since) {
-        state.refreshError = null;
-        state.errorAfter = null;
-      }
-    } else if (r.building) {
-      state.down = false;
-    } else if (r.refused && refreshing) {
-      state.down = false;
-      state.refreshError = r.refused;
-      state.errorAfter = state.board?.builtAt ?? null;
-    } else {
-      state.down = true;
+  // Is this board built after `then` (a builtAt, or null for no board at all)?
+  const newerThan = (board, then) => !then || Date.parse(board.builtAt) > Date.parse(then);
+
+  // Both calls end here, so one rule judges every answer. Boards are judged by builtAt, so arrival order does not
+  // matter. The server's state is decided only by a request that started after the last one that decided it.
+  // `refresh` is null for a load, or { base } for a refresh, where base is the builtAt of the board it started on.
+  // Returns true when a board was taken.
+  function land(r, refresh) {
+    if (r.id > state.decidedSeq) {
+      state.decidedSeq = r.id;
+      state.down = Boolean(r.down) || (Boolean(r.refused) && !refresh);
     }
+    if (refresh && r.refused) {
+      state.refreshError = r.refused;
+      state.errorAfter = refresh.base;
+      if (state.board && newerThan(state.board, refresh.base)) state.refreshError = state.errorAfter = null;
+      return false;
+    }
+    if (!r.board) return false;
+    if (refresh) state.refreshError = state.errorAfter = null; // a refresh works
+    if (state.board && Date.parse(r.board.builtAt) < Date.parse(state.board.builtAt)) return false;
+    state.board = r.board;
+    if (state.refreshError && newerThan(r.board, state.errorAfter)) state.refreshError = state.errorAfter = null;
     return true;
   }
 
   async function load() {
     clearTimeout(retry);
     const r = await call('/api/board');
-    const landed = land(r, false);
-    if (landed && r.building) retry = setTimeout(load, RETRY_MS);
+    const taken = land(r, null);
+    if (r.building) retry = setTimeout(load, RETRY_MS);
     render();
-    if (landed && r.board) onBoard(r.board);
+    if (taken) onBoard(r.board);
   }
 
   async function refresh() {
     if (state.busy) return;
     state.busy = true;
+    const base = state.board?.builtAt ?? null;
     render();
     const r = await call('/api/refresh', { method: 'POST' });
     state.busy = false;
-    const landed = land(r, true);
+    const taken = land(r, { base });
     render();
-    if (landed && r.board) onBoard(r.board);
+    if (taken) onBoard(r.board);
   }
 
   // The pill's place on screen, so the canvas keeps its hints clear of it.
