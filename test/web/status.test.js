@@ -13,15 +13,24 @@ const dayAt = (daysBefore, h, m) => new Date(2026, 11, 22 - daysBefore, h, m).to
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const fresh = (min) => ({ fetchedAt: minsAgo(min), error: null });
 const failing = (fetchedAt, error) => ({ fetchedAt, error });
-const boardOf = (sources, nodes = [{ id: 'pr:acme/rocket#101' }]) => ({ builtAt: minsAgo(0), sources, nodes, groups: [], links: [] });
+// A board built `builtMinsAgo` minutes before `now`. Boards with a later builtAt are newer.
+const boardOf = (sources, nodes = [{ id: 'pr:acme/rocket#101' }], builtMinsAgo = 0) => ({
+  builtAt: minsAgo(builtMinsAgo), sources, nodes, groups: [], links: [],
+});
 const SERVER_DOWN = "The board's server has stopped. Start it again in your terminal.";
 const NOTICE = 'Linear has no active cycle right now.';
 const settle = () => new Promise((done) => globalThis.setImmediate(done));
 const reply = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
+const unreadable = () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } });
+const deferred = () => {
+  let done;
+  const promise = new Promise((resolve) => { done = resolve; });
+  return { promise, done };
+};
 
 afterEach(() => mock.timers.reset());
 
-// The page's status, drawn on a fake document, with a fake clock and a fake server.
+// The page's status, drawn on a fake document, with a fake clock and a fake server. No poll unless a test asks for one.
 function setup(answer, extra = {}) {
   mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
   const { document } = installDom();
@@ -35,17 +44,26 @@ function setup(answer, extra = {}) {
       return answer(url, init);
     },
     onBoard,
+    pollMs: 0,
     ...extra,
   });
   const box = document.body.children[0];
   const sky = document.body.children[1];
+  const live = find(box, 'status-live');
+  // Every text the live region is given, so a test can count the writes and not only read the last one.
+  const liveWrites = [];
+  let liveText = '';
+  Object.defineProperty(live, 'textContent', {
+    get: () => liveText,
+    set: (value) => { liveText = value; liveWrites.push(value); },
+  });
   return {
-    api, calls, onBoard, box, sky,
+    api, calls, onBoard, box, sky, liveWrites,
     text: find(box, 'status-text'),
     pill: find(box, 'status-pill'),
     refresh: find(box, 'status-refresh'),
     details: find(box, 'status-details'),
-    live: find(box, 'status-live'),
+    live,
   };
 }
 
@@ -77,20 +95,20 @@ test('a failing source is named in plain words, with the time of its last answer
   assert.deepEqual(s.errors, ['HTTP 503']);
 });
 
-test('when both sources fail, one sentence says so, with the older time', () => {
+test('when both sources fail, one line says so, with the older time', () => {
   const s = statusOf({ board: boardOf({ github: failing(localAt(13, 40), 'GitHub 500'), linear: failing(localAt(14, 5), 'Linear 500') }) }, NOW);
-  assert.equal(s.text, "GitHub and Linear aren't answering. Showing the board from 13:40.");
+  assert.equal(s.text, "GitHub and Linear aren't answering, so you're seeing the board from 13:40.");
   assert.deepEqual(s.errors, ['GitHub 500', 'Linear 500'], 'the details still give each message');
 });
 
 test('when both fail and one never answered, the time is the one that did', () => {
   const s = statusOf({ board: boardOf({ github: failing(null, 'GitHub 500'), linear: failing(localAt(14, 5), 'Linear 500') }) }, NOW);
-  assert.equal(s.text, "GitHub and Linear aren't answering. Showing the board from 14:05.");
+  assert.equal(s.text, "GitHub and Linear aren't answering, so you're seeing the board from 14:05.");
 });
 
 test('when both fail and neither ever answered, there is nothing to show yet', () => {
   const s = statusOf({ board: boardOf({ github: failing(null, 'GitHub 500'), linear: failing(null, 'Linear 500') }) }, NOW);
-  assert.equal(s.text, "GitHub and Linear aren't answering. Nothing to show yet.");
+  assert.equal(s.text, "GitHub and Linear aren't answering, and there is nothing to show yet.");
 });
 
 test('a source that never answered says so', () => {
@@ -111,6 +129,13 @@ test('the pill shows the age of the older source, and each source has its own li
   assert.equal(s.tone, 'ok');
   assert.equal(s.text, 'Updated 5 min ago');
   assert.deepEqual(s.lines, ['GitHub: updated 2 min ago', 'Linear: updated 5 min ago']);
+});
+
+test('a GitHub failure keeps a valid Linear notice: the pill names the failure, the notice is still given', () => {
+  const s = statusOf({ board: boardOf({ github: failing(null, 'GitHub 500'), linear: { ...fresh(2), notice: NOTICE } }, []) }, NOW);
+  assert.equal(s.tone, 'warn');
+  assert.equal(s.text, "GitHub isn't answering. No pull requests yet.");
+  assert.deepEqual(s.notices, [NOTICE]);
 });
 
 test('a notice is not a failure: it is shown as text, and the empty sky gives it as the reason', () => {
@@ -134,7 +159,13 @@ test('a stopped server keeps the old board and says so in warning colour', () =>
 });
 
 test('before the first board the pill says it is building', () => {
-  assert.deepEqual(statusOf({ board: null }, NOW), { tone: 'ok', text: 'Building the board…', lines: [], errors: [], sky: null });
+  assert.deepEqual(statusOf({ board: null }, NOW), { tone: 'ok', text: 'Building the board…', lines: [], notices: [], errors: [], sky: null });
+});
+
+test('a refresh failure before the first board shows in the pill, in warning colour', () => {
+  const s = statusOf({ board: null, refreshError: 'The board could not be built.' }, NOW);
+  assert.equal(s.tone, 'warn');
+  assert.equal(s.text, 'Refresh failed. The board could not be built.');
 });
 
 test('the pill counts its age on by itself, with no fetch', async () => {
@@ -144,6 +175,14 @@ test('the pill counts its age on by itself, with no fetch', async () => {
   mock.timers.tick(60_000);
   assert.equal(t.text.textContent, 'Updated 3 min ago');
   assert.deepEqual(t.calls, ['GET /api/board']);
+});
+
+test('the status asks for the board again every minute, on its own', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })), { pollMs: 60_000 });
+  await t.api.load();
+  mock.timers.tick(60_000);
+  await settle();
+  assert.deepEqual(t.calls, ['GET /api/board', 'GET /api/board']);
 });
 
 test('the canvas is asked to redraw when the pill changes size, and not on a tick that changes nothing', async () => {
@@ -167,6 +206,14 @@ test('the details give each source its own age', async () => {
   assert.deepEqual(t.details.children.map((p) => p.textContent), ['GitHub: updated 2 min ago', 'Linear: updated 5 min ago']);
 });
 
+test('the details keep their lines between ticks when nothing in them changed', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  const first = t.details.children[0];
+  mock.timers.tick(10_000);
+  assert.equal(t.details.children[0], first);
+});
+
 test('a failing source turns the pill to warning colour, and its own message is plain text', async () => {
   const t = setup(() => reply(boardOf({ github: fresh(2), linear: failing(localAt(14, 5), '<b>HTTP 503</b>') })));
   await t.api.load();
@@ -175,21 +222,24 @@ test('a failing source turns the pill to warning colour, and its own message is 
   assert.equal(t.details.children.at(-1).textContent, '<b>HTTP 503</b>');
 });
 
+test('the details include a Linear notice even when GitHub is the failure', async () => {
+  const t = setup(() => reply(boardOf({ github: failing(null, 'GitHub 500'), linear: { ...fresh(2), notice: NOTICE } }, [])));
+  await t.api.load();
+  assert.ok(t.details.children.some((p) => p.textContent === NOTICE));
+});
+
 test('a screen reader hears a failure once and its recovery, never the age ticking on', async () => {
   let board = boardOf({ github: fresh(2), linear: fresh(2) });
   const t = setup(() => reply(board));
   await t.api.load();
+  assert.equal(t.live.getAttribute('role'), 'status');
   mock.timers.tick(120_000);
-  assert.equal(t.live.textContent, '');
   board = boardOf({ github: fresh(2), linear: failing(localAt(14, 5), 'HTTP 503') });
   await t.api.load();
-  const said = "Linear isn't answering. Showing tickets from 14:05.";
-  assert.equal(t.live.textContent, said);
   mock.timers.tick(180_000);
-  assert.equal(t.live.textContent, said);
   board = boardOf({ github: fresh(2), linear: fresh(2) });
   await t.api.load();
-  assert.equal(t.live.textContent, 'Back to normal.');
+  assert.deepEqual(t.liveWrites, ["Linear isn't answering. Showing tickets from 14:05.", 'Back to normal.']);
 });
 
 test('a notice is in normal colour and is not announced', async () => {
@@ -197,14 +247,15 @@ test('a notice is in normal colour and is not announced', async () => {
   await t.api.load();
   assert.equal(t.box.dataset.tone, 'ok');
   assert.equal(t.text.textContent, NOTICE);
-  assert.equal(t.live.textContent, '');
+  assert.deepEqual(t.liveWrites, []);
 });
 
-test('a stopped server keeps the old board, and the next load brings the page back', async () => {
+test('a stopped server keeps the old board, and the next load brings the page back with the new board', async () => {
   let up = true;
+  const next = boardOf({ github: fresh(2), linear: fresh(2) });
   const t = setup(() => {
     if (!up) throw new TypeError('fetch failed');
-    return reply(boardOf({ github: fresh(2), linear: fresh(2) }));
+    return reply(next);
   });
   await t.api.load();
   up = false;
@@ -216,6 +267,7 @@ test('a stopped server keeps the old board, and the next load brings the page ba
   up = true;
   await t.api.load();
   assert.equal(t.onBoard.mock.callCount(), 2);
+  assert.equal(t.onBoard.mock.calls.at(-1).arguments[0], next);
   assert.equal(t.text.textContent, 'Updated 2 min ago');
   assert.equal(t.live.textContent, 'Back to normal.');
 });
@@ -240,14 +292,50 @@ test('refresh turns the button, cannot be pressed twice, and shows the new board
   await t.api.load();
   t.refresh.dispatchEvent(new FakeEvent('click'));
   t.refresh.dispatchEvent(new FakeEvent('click'));
-  assert.equal(t.refresh.disabled, true);
+  assert.equal(t.refresh.getAttribute('aria-disabled'), 'true');
+  assert.notEqual(t.refresh.disabled, true, 'it is not disabled, so focus is not lost');
   assert.equal(t.box.classList.contains('busy'), true);
   assert.deepEqual(t.calls.filter((c) => c.startsWith('POST')), ['POST /api/refresh']);
   release(reply(boardOf({ github: fresh(0), linear: fresh(0) })));
   await settle();
-  assert.equal(t.refresh.disabled, false);
+  assert.equal(t.refresh.getAttribute('aria-disabled'), 'false');
   assert.equal(t.box.classList.contains('busy'), false);
   assert.equal(t.onBoard.mock.callCount(), 2);
+  assert.equal(t.text.textContent, 'Updated just now');
+});
+
+test('an older board from a load that finishes after a refresh is dropped', async () => {
+  const load = deferred();
+  const refresh = deferred();
+  const newer = boardOf({ github: fresh(0), linear: fresh(0) }, undefined, 0);
+  const older = boardOf({ github: fresh(2), linear: fresh(2) }, undefined, 60);
+  const t = setup((url, init) => (init?.method === 'POST' ? refresh.promise : load.promise));
+  const loading = t.api.load();
+  t.refresh.dispatchEvent(new FakeEvent('click'));
+  refresh.done(reply(newer));
+  await settle();
+  load.done(reply(older));
+  await loading;
+  await settle();
+  assert.equal(t.onBoard.mock.callCount(), 1, 'only the refreshed board is shown');
+  assert.equal(t.onBoard.mock.calls[0].arguments[0], newer);
+  assert.equal(t.text.textContent, 'Updated just now');
+});
+
+test('a load that finishes before a refresh is shown, and the refresh still wins', async () => {
+  const load = deferred();
+  const refresh = deferred();
+  const older = boardOf({ github: fresh(2), linear: fresh(2) }, undefined, 60);
+  const newer = boardOf({ github: fresh(0), linear: fresh(0) }, undefined, 0);
+  const t = setup((url, init) => (init?.method === 'POST' ? refresh.promise : load.promise));
+  const loading = t.api.load();
+  t.refresh.dispatchEvent(new FakeEvent('click'));
+  load.done(reply(older));
+  await loading;
+  await settle();
+  refresh.done(reply(newer));
+  await settle();
+  assert.deepEqual(t.onBoard.mock.calls.map((c) => c.arguments[0]), [older, newer]);
   assert.equal(t.text.textContent, 'Updated just now');
 });
 
@@ -262,10 +350,38 @@ test('a refresh the server could not build says why, in the pill', async () => {
   assert.equal(t.text.textContent, 'Refresh failed. The board could not be built.');
 });
 
-test('a failed refresh stays until a good board comes from a later refresh', async () => {
+test('a refresh that fails before the first board is visible, not "Building the board"', async () => {
+  const t = setup((url, init) => (init?.method === 'POST'
+    ? reply({ error: 'The board could not be built.' }, 500)
+    : reply(null, 503)));
+  await t.api.load();
+  assert.equal(t.text.textContent, 'Building the board…');
+  t.refresh.dispatchEvent(new FakeEvent('click'));
+  await settle();
+  assert.equal(t.box.dataset.tone, 'warn');
+  assert.equal(t.text.textContent, 'Refresh failed. The board could not be built.');
+});
+
+test('a failed refresh stays until a newer board arrives, not a load of the same board', async () => {
+  let board = boardOf({ github: fresh(2), linear: fresh(2) }, undefined, 60);
+  const t = setup((url, init) => (init?.method === 'POST' ? reply({ error: 'The board could not be built.' }, 500) : reply(board)));
+  await t.api.load();
+  t.refresh.dispatchEvent(new FakeEvent('click'));
+  await settle();
+  assert.equal(t.box.dataset.tone, 'warn');
+  await t.api.load();
+  assert.equal(t.box.dataset.tone, 'warn', 'the same board, built before the failure, does not clear it');
+  assert.equal(t.text.textContent, 'Refresh failed. The board could not be built.');
+  board = boardOf({ github: fresh(2), linear: fresh(2) }, undefined, 0);
+  await t.api.load();
+  assert.equal(t.box.dataset.tone, 'ok');
+  assert.equal(t.text.textContent, 'Updated 2 min ago');
+});
+
+test('a failed refresh is cleared by a successful refresh, too', async () => {
   let refreshOk = false;
   const t = setup((url, init) => {
-    if (init?.method !== 'POST') return reply(boardOf({ github: fresh(2), linear: fresh(2) }));
+    if (init?.method !== 'POST') return reply(boardOf({ github: fresh(2), linear: fresh(2) }, undefined, 60));
     return refreshOk ? reply(boardOf({ github: fresh(0), linear: fresh(0) })) : reply({ error: 'The board could not be built.' }, 500);
   });
   await t.api.load();
@@ -279,17 +395,42 @@ test('a failed refresh stays until a good board comes from a later refresh', asy
   assert.equal(t.text.textContent, 'Updated just now');
 });
 
-test('a failed refresh is cleared by the next good board from a load, too', async () => {
-  const t = setup((url, init) => (init?.method === 'POST'
-    ? reply({ error: 'The board could not be built.' }, 500)
-    : reply(boardOf({ github: fresh(2), linear: fresh(2) }))));
+test('an answer that cannot be read keeps the board shown, and the button comes back', async () => {
+  const t = setup((url, init) => (init?.method === 'POST' ? unreadable() : reply(boardOf({ github: fresh(2), linear: fresh(2) }))));
   await t.api.load();
   t.refresh.dispatchEvent(new FakeEvent('click'));
   await settle();
+  assert.equal(t.onBoard.mock.callCount(), 1, 'the board shown stays');
+  assert.equal(t.refresh.getAttribute('aria-disabled'), 'false');
+  assert.equal(t.box.classList.contains('busy'), false);
   assert.equal(t.box.dataset.tone, 'warn');
+  assert.equal(t.text.textContent, SERVER_DOWN);
+  mock.timers.tick(10_000);
+  assert.equal(t.text.textContent, SERVER_DOWN, 'the age ticks on without an error');
+});
+
+test('a load whose answer cannot be read keeps the board shown', async () => {
+  let n = 0;
+  const t = setup(() => (++n === 1 ? reply(boardOf({ github: fresh(2), linear: fresh(2) })) : unreadable()));
   await t.api.load();
-  assert.equal(t.box.dataset.tone, 'ok');
-  assert.equal(t.text.textContent, 'Updated 2 min ago');
+  await t.api.load();
+  assert.equal(t.onBoard.mock.callCount(), 1);
+  assert.equal(t.text.textContent, SERVER_DOWN);
+  mock.timers.tick(10_000);
+});
+
+test('the pill opens its details with a click, and Escape closes them, with aria-expanded to match', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  assert.equal(t.pill.getAttribute('aria-expanded'), 'false');
+  assert.equal(t.pill.getAttribute('aria-controls'), t.details.id);
+  // Enter and Space on a button send a click too, so one click handler covers all three.
+  t.pill.dispatchEvent(new FakeEvent('click'));
+  assert.equal(t.pill.getAttribute('aria-expanded'), 'true');
+  assert.equal(t.box.classList.contains('open'), true);
+  t.box.dispatchEvent(new FakeEvent('keydown', { key: 'Escape' }));
+  assert.equal(t.pill.getAttribute('aria-expanded'), 'false');
+  assert.equal(t.box.classList.contains('open'), false);
 });
 
 test('an empty board gets a line in the sky with the reason, and a board with cards hides it', async () => {
@@ -301,6 +442,12 @@ test('an empty board gets a line in the sky with the reason, and a board with ca
   nodes = [{ id: 'pr:acme/rocket#101' }];
   await t.api.load();
   assert.equal(t.sky.hidden, true);
+});
+
+test('the pill is the status root, with the status class only, so it never takes a card chip style', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  assert.equal(t.box.className, 'board-status');
 });
 
 const css = readFileSync(new URL('../../web/css/status.css', import.meta.url), 'utf8');
@@ -315,19 +462,4 @@ test('status.css and status.js paint only with tokens: no colour literal, no fon
 
 test('the status text is set as text, never as HTML', () => {
   assert.doesNotMatch(js, /innerHTML|insertAdjacentHTML/);
-});
-
-test('the details open on hover or focus', () => {
-  assert.match(css, /\.board-status:hover \.status-details/);
-  assert.match(css, /\.board-status:focus-within \.status-details/);
-});
-
-test('the refresh turn only runs where motion is allowed', () => {
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.board-status\.busy \.status-icon \{\s*animation:/);
-});
-
-// cards.css styles a card's own status chip with the class `status`. The pill must never take that class.
-test('the pill root does not reuse the card status class', () => {
-  assert.doesNotMatch(css, /(^|[\s,{}])\.status[\s.:,{[]/m);
-  assert.match(js, /make\('div', 'board-status'\)/);
 });

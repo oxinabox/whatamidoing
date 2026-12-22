@@ -17,4 +17,3 @@ const canvas = createCanvas({
   reserved: () => status.rect(), // the status pill: hints keep clear of it
 });
 status.load();
-setInterval(status.load, 60_000);

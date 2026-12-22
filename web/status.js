@@ -1,12 +1,13 @@
-// The status pill, top left: how old the board is, and what is failing. It makes the page's calls to the board's
-// server and draws every message as text. A failure shows on the pill without a hover. A screen reader hears a change
-// to or from a failure, never the age counting on.
+// The status pill, top left (bottom left on a narrow window): how old the board is, and what is failing. It makes the
+// page's calls to the board's server and draws every message as text. A failure shows on the pill without a hover.
+// A screen reader hears a change to or from a failure, never the age counting on.
 const NAMES = { github: 'GitHub', linear: 'Linear' };
 const NOUNS = { github: 'pull requests', linear: 'tickets' };
 const SOURCES = ['github', 'linear'];
 const SERVER_DOWN = "The board's server has stopped. Start it again in your terminal.";
 const TICK_MS = 10_000; // the age text counts on this often, with no fetch
 const RETRY_MS = 2_000; // a 503 means the first board is still being built: ask again soon
+const POLL_MS = 60_000; // the board is asked for again this often
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -53,8 +54,8 @@ export function failures(sources, now) {
   const failing = SOURCES.filter((s) => sources[s].error);
   if (failing.length === 2) {
     const times = failing.map((s) => sources[s].fetchedAt).filter(Boolean);
-    if (!times.length) return ["GitHub and Linear aren't answering. Nothing to show yet."];
-    return [`GitHub and Linear aren't answering. Showing the board from ${whenOf(earliest(times), now)}.`];
+    if (!times.length) return ["GitHub and Linear aren't answering, and there is nothing to show yet."];
+    return [`GitHub and Linear aren't answering, so you're seeing the board from ${whenOf(earliest(times), now)}.`];
   }
   return failing.map((s) => {
     const at = sources[s].fetchedAt;
@@ -75,30 +76,46 @@ function lineOf(name, source, now) {
 
 // What the pill, its details and the sky say. Pure: the caller gives the state and the time.
 // A notice is something to say that is not a failure (such as "no active cycle"): shown as text in the normal colour.
+// A failure is what the pill names; a notice still shows in the details, even when another source is the failure.
 export function statusOf({ board, down = false, refreshError = null }, now) {
-  if (!board) return { tone: down ? 'warn' : 'ok', text: down ? SERVER_DOWN : 'Building the board…', lines: [], errors: [], sky: null };
-  const { sources } = board;
-  const problems = failures(sources, now);
+  const sources = board?.sources ?? {};
+  const problems = board ? failures(sources, now) : [];
   if (refreshError) problems.push(`Refresh failed. ${refreshError}`);
-  const notice = SOURCES.map((s) => sources[s].notice).find(Boolean) ?? '';
-  const reason = problems.join(' ') || notice;
-  const shown = problems.join(' ') || notice || `Updated ${ago(oldestOf(board), now)}`;
+  const notices = SOURCES.map((s) => sources[s]?.notice).filter(Boolean);
+  const errors = SOURCES.map((s) => sources[s]?.error).filter(Boolean);
+  let text;
+  if (down) text = SERVER_DOWN;
+  else if (problems.length) text = problems.join(' ');
+  else if (notices.length) text = notices.join(' ');
+  else text = board ? `Updated ${ago(oldestOf(board), now)}` : 'Building the board…';
+  const reason = problems.join(' ') || notices.join(' ');
   return {
     tone: down || problems.length ? 'warn' : 'ok',
-    text: down ? SERVER_DOWN : shown,
-    lines: SOURCES.map((s) => lineOf(s, sources[s], now)),
-    errors: SOURCES.map((s) => sources[s].error).filter(Boolean),
-    sky: board.nodes.length ? null : `All quiet here: nothing on the board right now.${reason ? ` ${reason}` : ''}`,
+    text,
+    lines: board ? SOURCES.map((s) => lineOf(s, sources[s], now)) : [],
+    notices,
+    errors,
+    sky: board && !board.nodes.length ? `All quiet here: nothing on the board right now.${reason ? ` ${reason}` : ''}` : null,
   };
 }
 
+// A board the page can show: a body that is cut short or is not a board is refused, so the old board stays.
+const checked = (board) => {
+  if (!board?.sources || !Array.isArray(board.nodes)) throw new TypeError('not a board');
+  return board;
+};
+
 // The page's status: the pill, the sky line and the calls to the board's server. `onBoard` gets every new board.
 // `onResize` is called when the pill's size changes, so the canvas can move its hints clear of the new size.
-export function createStatus({ doc = document, fetch: get = globalThis.fetch, onBoard, onResize = () => {} }) {
-  const state = { board: null, down: false, busy: false, refreshError: null };
+// `pollMs` is how often the board is asked for again; 0 turns the poll off.
+export function createStatus({ doc = document, fetch: get = globalThis.fetch, onBoard, onResize = () => {}, pollMs = POLL_MS }) {
+  // boardSeq is the number of the request that made the board on screen. Requests are numbered as they are sent.
+  const state = { board: null, boardSeq: 0, down: false, busy: false, refreshError: null, errorAfter: null };
+  let sent = 0;
   let retry = null;
   let announced = '';
   let size = null;
+  let detailsKey = '';
 
   const make = (tag, className) => {
     const node = doc.createElement(tag);
@@ -114,6 +131,8 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
   const box = make('div', 'board-status');
   const pill = make('button', 'status-pill');
   pill.type = 'button';
+  pill.setAttribute('aria-expanded', 'false');
+  pill.setAttribute('aria-controls', 'status-details');
   pill.setAttribute('aria-describedby', 'status-details');
   const text = make('span', 'status-text');
   pill.append(text);
@@ -131,6 +150,14 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
   box.append(pill, refreshBtn, details, live);
   refreshBtn.addEventListener('click', refresh);
 
+  // Enter and Space on the pill send a click, so one handler covers the keyboard and the mouse.
+  const setOpen = (open) => {
+    box.classList.toggle('open', open);
+    pill.setAttribute('aria-expanded', String(open));
+  };
+  pill.addEventListener('click', () => setOpen(!box.classList.contains('open')));
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+
   const sky = make('div', 'status-sky');
   const skyText = make('p', '');
   sky.append(skyText);
@@ -141,8 +168,18 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     box.dataset.tone = v.tone;
     box.classList.toggle('busy', state.busy);
     text.textContent = v.text;
-    refreshBtn.disabled = state.busy;
-    details.replaceChildren(...v.lines.map((s) => para(s, 'status-line')), ...v.errors.map((s) => para(s, 'status-error')));
+    refreshBtn.setAttribute('aria-disabled', String(state.busy)); // not `disabled`: a disabled button drops its focus
+    // The details are rebuilt only when their words change, so a tick does not touch them.
+    const rows = [
+      ...v.lines.map((s) => ['status-line', s]),
+      ...v.notices.map((s) => ['status-notice', s]),
+      ...v.errors.map((s) => ['status-error', s]),
+    ];
+    const key = JSON.stringify(rows);
+    if (key !== detailsKey) {
+      details.replaceChildren(...rows.map(([cls, s]) => para(s, cls)));
+      detailsKey = key;
+    }
     const said = v.tone === 'warn' ? v.text : '';
     if (said !== announced) live.textContent = said || 'Back to normal.';
     announced = said;
@@ -154,52 +191,65 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
   }
   render();
   setInterval(render, TICK_MS);
+  if (pollMs) setInterval(load, pollMs);
+
+  // One request: its number, and what came back.
+  async function call(path, init) {
+    const id = ++sent;
+    try {
+      const res = await get(path, init);
+      if (res.status === 503) return { id, building: true };
+      if (res.ok) return { id, board: checked(await res.json()) };
+      const body = await res.json().catch(() => ({}));
+      return { id, refused: body.error ?? 'The board could not be built.' };
+    } catch {
+      return { id, down: true };
+    }
+  }
+
+  // Both calls end here, so one rule judges every answer. An answer to a request sent before the board on screen was
+  // sent is old, and is dropped. A failed refresh stays until a board built after it, or until a refresh works.
+  function land(r, refreshing) {
+    if (r.id <= state.boardSeq) return false;
+    if (r.board) {
+      state.board = r.board;
+      state.boardSeq = r.id;
+      state.down = false;
+      const since = state.errorAfter ? Date.parse(state.errorAfter) : -Infinity;
+      if (refreshing || Date.parse(r.board.builtAt) > since) {
+        state.refreshError = null;
+        state.errorAfter = null;
+      }
+    } else if (r.building) {
+      state.down = false;
+    } else if (r.refused && refreshing) {
+      state.down = false;
+      state.refreshError = r.refused;
+      state.errorAfter = state.board?.builtAt ?? null;
+    } else {
+      state.down = true;
+    }
+    return true;
+  }
 
   async function load() {
     clearTimeout(retry);
-    let board;
-    try {
-      const res = await get('/api/board');
-      if (res.status === 503) {
-        state.down = false;
-        retry = setTimeout(load, RETRY_MS);
-        return render();
-      }
-      if (!res.ok) throw new Error(`board ${res.status}`);
-      board = await res.json();
-    } catch {
-      state.down = true;
-      return render();
-    }
-    state.board = board;
-    state.down = false;
-    state.refreshError = null; // a good board clears an old refresh failure, from either call
+    const r = await call('/api/board');
+    const landed = land(r, false);
+    if (landed && r.building) retry = setTimeout(load, RETRY_MS);
     render();
-    onBoard(board);
+    if (landed && r.board) onBoard(r.board);
   }
 
   async function refresh() {
     if (state.busy) return;
     state.busy = true;
     render();
-    let board = null;
-    try {
-      const res = await get('/api/refresh', { method: 'POST' });
-      const body = await res.json().catch(() => ({}));
-      state.down = false;
-      if (res.ok) {
-        board = body;
-        state.refreshError = null;
-      } else {
-        state.refreshError = body.error ?? 'The board could not be refreshed.';
-      }
-    } catch {
-      state.down = true;
-    }
+    const r = await call('/api/refresh', { method: 'POST' });
     state.busy = false;
-    if (board) state.board = board;
+    const landed = land(r, true);
     render();
-    if (board) onBoard(board);
+    if (landed && r.board) onBoard(r.board);
   }
 
   // The pill's place on screen, so the canvas keeps its hints clear of it.

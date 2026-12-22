@@ -31,6 +31,7 @@
 .board-status .status-pill {
   text-align: left;
   white-space: normal;
+  overflow-wrap: anywhere; /* a long message from a source wraps instead of running past the pill */
   min-width: 0;
 }
 .board-status[data-tone="warn"] .status-pill {
@@ -56,14 +57,17 @@
 }
 @keyframes status-turn { to { transform: rotate(360deg); } }
 
-/* The details open on hover or focus. The bridge keeps the hover from breaking in the gap under the pill. */
+/* The details open on hover, or when the pill is clicked or opened from the keyboard (`.open`, set in status.js).
+   The bridge keeps the hover from breaking in the gap under the pill. */
 .status-details {
   display: none;
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
+  box-sizing: border-box;
   width: max-content;
-  max-width: 320px;
+  max-width: min(320px, calc(100vw - 232px)); /* the same room the pill has: clear of the zoom buttons and minimap */
+  overflow-wrap: anywhere;
   padding: 8px 12px;
   color: var(--ink);
   background: var(--panel-bg);
@@ -80,9 +84,21 @@
   height: 8px;
 }
 .board-status:hover .status-details,
-.board-status:focus-within .status-details { display: block; }
+.board-status.open .status-details { display: block; }
 .status-details p { margin: 2px 0; font-size: 14px; line-height: 18px; }
 .status-details .status-error { color: var(--ink-soft); }
+
+/* A narrow window has no room beside the zoom buttons and the minimap, which stack at the top right. So the pill goes
+   to the bottom left, and its details open upward. Nothing else lives there. */
+@media (max-width: 480px) {
+  .board-status {
+    top: auto;
+    bottom: 12px;
+    max-width: calc(100vw - 24px);
+  }
+  .status-details { top: auto; bottom: calc(100% + 4px); max-width: calc(100vw - 24px); }
+  .status-details::before { top: auto; bottom: -8px; }
+}
 
 /* Read by a screen reader only: a change to or from a failure. */
 .status-live {

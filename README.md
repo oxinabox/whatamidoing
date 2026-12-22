@@ -5,9 +5,18 @@ It only reads from GitHub and Linear, and the page is served only to this machin
 
 ![The board, with made-up data](docs/board.png)
 
-## Start it
+## Before you start
 
 Requires Node 22 or newer.
+
+Connect GitHub first. The server will not start without it.
+
+- Set `WHATAMIDOING_ORG` to the GitHub organisation to watch, either in the environment or in `.env` at the top of the repo.
+- Either run `gh auth login` once (the page uses `gh auth token`), or set `GITHUB_TOKEN` to a token that can read the organisation's pull requests.
+
+Linear is optional. Without a key, the page shows the Linear data saved on this machine instead of asking Linear. To connect it, see below.
+
+## Start it
 
 ```sh
 npm ci
@@ -16,14 +25,9 @@ npm start
 
 The board opens at `http://127.0.0.1:8787`. Pass `-- --port 9000` to use another port, or `-- --no-open` to leave the browser alone. The board refreshes itself every five minutes. The Refresh button at the top left refreshes it now.
 
-## Connect GitHub
-
-- Set `WHATAMIDOING_ORG` to the GitHub organisation to watch, either in the environment or in `.env`.
-- Either run `gh auth login` once (the page uses `gh auth token`), or set `GITHUB_TOKEN` to a token that can read the organisation's pull requests.
-
 ## Connect Linear
 
-Make a read-only personal API key in Linear's account settings, and put it in `.env` at the top of the repo:
+Make a read-only personal API key in Linear's account settings, and add it to `.env` at the top of the repo, next to `WHATAMIDOING_ORG`:
 
 ```sh
 WHATAMIDOING_ORG=your-org
@@ -45,7 +49,7 @@ LINEAR_API_KEY=your-read-only-key
 
 ## Status
 
-The pill at the top left says how old the board is. Hover or focus it to see GitHub's and Linear's own ages. When a source fails, the pill turns orange and says which one, and the details show the source's own message. If the server has stopped, the pill says so: start it again in your terminal, and the page catches up by itself.
+The pill at the top left says how old the board is. Hover it, or click it (or press Enter or Space on it), to see GitHub's and Linear's own ages; Escape closes it. When a source fails, the pill turns orange and says which one, and the details show the source's own message. If the server has stopped, the pill says so: start it again in your terminal, and the page catches up by itself. On a window 480 px wide or narrower, the pill moves to the bottom left.
 
 ## Test
 
