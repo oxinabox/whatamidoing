@@ -23,7 +23,7 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 
-export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false }) {
+export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null }) {
   const store = createPositionStore(storage);
   const saved = store.load();
   let known = saved.nodes ?? {};
@@ -191,7 +191,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const spots = hintSpots(
       targets.map((t) => ({ id: t.id, x: t.x, y: t.y, w: HINT.pad + HINT.char * t.label.length })),
       s,
-      { avoid: CONTROLS, inset: HINT.inset, height: HINT.height, blocked: [...items.values()].map(({ node }) => screenOf(rectOf(node))) },
+      { avoid: CONTROLS, inset: HINT.inset, height: HINT.height, blocked: [...items.values()].map(({ node }) => screenOf(rectOf(node))), keep: [reserved()].filter(Boolean) },
     );
     runs = new Map(targets.map((t) => [t.id, t.run]));
     for (const t of targets) {

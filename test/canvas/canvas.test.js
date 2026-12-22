@@ -31,7 +31,7 @@ function storageOf(state = null) {
 }
 const saved = (storage) => JSON.parse(storage.map.get(KEY));
 
-function makeCanvas(storage, { reduced = false } = {}) {
+function makeCanvas(storage, { reduced = false, reserved } = {}) {
   const root = env.newRoot();
   const seen = { blobUpdates: 0, blobK: null, linkK: null, follow: null };
   const canvas = createCanvas({
@@ -44,6 +44,7 @@ function makeCanvas(storage, { reduced = false } = {}) {
     createBlobs: () => ({ update(list, k) { seen.blobUpdates += 1; seen.blobK = k; } }),
     storage,
     reduced,
+    reserved,
   });
   const world = root.children[0];
   const cards = world.children.find((c) => c.className === 'canvas-cards');
@@ -603,4 +604,21 @@ test('the middle button\'s auxclick over a card is swallowed too, so no link ope
   const aux = new FakeEvent('auxclick', { button: 1, target: link, timeStamp: 21 });
   root.dispatchEvent(aux);
   assert.equal(aux.defaultPrevented, true);
+});
+
+test('an edge hint stays clear of the reserved rectangle in the top left, read when hints are drawn', () => {
+  const storage = storageOf({
+    view: { x: 0, y: 0, k: 1 },
+    nodes: { a: [-300, -102, true, 2], b: [0, 0, false, 0] },
+  });
+  const pill = { x: 0, y: 0, width: 300, height: 120 };
+  const { canvas, root } = makeCanvas(storage, { reserved: () => pill });
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  const hint = root.children.find((c) => c.dataset?.key === 'card:a');
+  assert.ok(hint, 'the card off screen to the left has an edge hint');
+  const m = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(hint.style.transform);
+  const y = Number(m[2]);
+  const HINT_HEIGHT = 24; // HINT.height in canvas.js
+  assert.ok(y >= pill.y + pill.height || y + HINT_HEIGHT <= pill.y, `hint at y ${y} clears the rectangle`);
 });

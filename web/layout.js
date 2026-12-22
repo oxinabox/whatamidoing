@@ -1126,7 +1126,7 @@ export function frameBoth(a, b, size, minK, insets = INSETS) {
 // from the middle of the screen to its target meets the edge, and hints on one edge are spread out so none
 // covers another. Returns a Map of target id to the hint's top-left corner.
 // `avoid` is the top-right block the controls take: {right, top} in px. Hints keep out of it.
-export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avoid = { right: 0, top: 0 }, blocked = [] } = {}) {
+export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avoid = { right: 0, top: 0 }, blocked = [], keep = [] } = {}) {
   const cx = size.width / 2, cy = size.height / 2;
   const sides = { top: [], bottom: [], left: [], right: [] };
   for (const t of targets) {
@@ -1158,6 +1158,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
   const spots = new Map();
   const placed = [];
   const corner = { x: size.width - avoid.right, y: 0, width: avoid.right, height: avoid.top }; // the zoom buttons and minimap
+  const fixed = [corner, ...keep]; // never covered, unlike blocked, which gives way when a hint has no other place
   for (const [side, list] of Object.entries(sides)) {
     list.sort((a, b) => a.at - b.at);
     let prev = null;
@@ -1180,7 +1181,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
       const x = side === 'left' ? inset : side === 'right' ? size.width - inset - h.w : h.at - h.w / 2;
       const y = side === 'top' ? inset : side === 'bottom' ? size.height - inset - height : h.at - height / 2;
       // A hint covering a card is better than one covering a hint, so the cards are cleared first, then only the hints.
-      const p = findSpot(side, h.w, x, y, [...blocked, corner, ...placed]) ?? findSpot(side, h.w, x, y, [corner, ...placed]) ?? { x, y };
+      const p = findSpot(side, h.w, x, y, [...blocked, ...fixed, ...placed]) ?? findSpot(side, h.w, x, y, [...fixed, ...placed]) ?? { x, y };
       placed.push({ x: p.x - gap, y: p.y - gap, width: h.w + 2 * gap, height: height + 2 * gap });
       spots.set(h.id, p);
     }
