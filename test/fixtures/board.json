@@ -774,6 +774,12 @@
       "kind": "stack"
     },
     {
+      "id": "stack:pr:acme/rocket#151->pr:acme/rocket#150",
+      "source": "pr:acme/rocket#151",
+      "target": "pr:acme/rocket#150",
+      "kind": "stack"
+    },
+    {
       "id": "ticket-pr:ticket:ROCK-101->pr:acme/rocket#101",
       "source": "ticket:ROCK-101",
       "target": "pr:acme/rocket#101",
