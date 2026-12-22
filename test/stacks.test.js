@@ -49,6 +49,20 @@ test('a loop gives both links, a PR on its own head gives none, and a stack entr
   ]);
 });
 
+test('a stack entry below a PR that is not in the list gives no link', () => {
+  const stack = {
+    number: 10,
+    size: 2,
+    baseRefName: 'main',
+    entries: [
+      { position: 1, pullRequest: { number: 999 } },
+      { position: 2, pullRequest: { number: 5 } },
+    ],
+  };
+  const prs = [pr('acme/rocket', 5, 'main', 'five', stack)];
+  assert.deepEqual(findStacks(prs, []), []);
+});
+
 test('a base name in another repository is not a match', () => {
   const prs = [pr('acme/engine', 5, 'feat/x', 'a')];
   assert.deepEqual(findStacks(prs, [branch('acme/rocket', 'feat/x')]), []);
