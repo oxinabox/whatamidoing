@@ -7,7 +7,7 @@ import { nearestSide, linkCurve, nameOf, linkName, lineStyle, createLinks } from
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const ticket = { kind: 'ticket-pr', source: 'ticket:ROCK-102', target: 'pr:acme/rocket#102' };
 const stack = { kind: 'stack', source: 'pr:acme/rocket#120', target: 'pr:acme/rocket#121' };
-const done = { kind: 'blocked-by', source: 'ticket:ROCK-101', target: 'ticket:ROCK-120', resolved: true };
+const done = { kind: 'blocked-by', source: 'ticket:ROCK-101', target: 'ticket:ROCK-133', resolved: true };
 
 test('lines keep a minimum width on screen as the zoom drops', () => {
   assert.equal(lineStyle(ticket, 1).width, 2.5);
@@ -82,8 +82,8 @@ test('link names say what the link means', () => {
     'ROCK-101 is blocked by ROCK-130',
   );
   assert.equal(
-    linkName({ kind: 'blocked-by', source: 'ticket:ROCK-101', target: 'ticket:ROCK-120', resolved: true }),
-    'ROCK-101 is blocked by ROCK-120, which is finished',
+    linkName({ kind: 'blocked-by', source: 'ticket:ROCK-101', target: 'ticket:ROCK-133', resolved: true }),
+    'ROCK-101 is blocked by ROCK-133, which is finished',
   );
   assert.equal(
     linkName({ kind: 'stack', source: 'pr:acme/rocket#120', target: 'pr:acme/rocket#121' }),
