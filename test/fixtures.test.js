@@ -21,7 +21,7 @@ const FINISHED = ['completed', 'canceled', 'duplicate'];
 const BACKLOG_BLOCKER_NODE = {
   id: 'ticket:ROCK-150', kind: 'ticket', title: 'Backfill the old exports', url: 'https://linear.app/acme/issue/ROCK-150',
   group: null, subgroup: null, extra: true, avatarUrl: null, identifier: 'ROCK-150', status: 'Backlog',
-  statusType: 'backlog', assignee: null, mine: false, priority: null, labels: [], description: null,
+  statusType: 'backlog', mine: false, priority: null, labels: [], description: null,
 };
 const BACKLOG_BLOCKER_LINK = {
   id: 'blocked-by:ticket:ROCK-103->ticket:ROCK-150', source: 'ticket:ROCK-103', target: 'ticket:ROCK-150',

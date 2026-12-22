@@ -142,6 +142,35 @@ test('ticket and branch names and descriptions', () => {
     'Branch rocket feat/done-thing. Already merged. CI passing.');
 });
 
+test('a ticket with no assignee field is unknown, not unassigned; null still means nobody', () => {
+  const outside = {
+    id: 'ticket:ROCK-900', kind: 'ticket', title: 'Outside the cycle', url: 'https://linear.app/acme/issue/ROCK-900',
+    group: null, extra: true, avatarUrl: null, identifier: 'ROCK-900', status: 'Backlog', statusType: 'backlog',
+    mine: false, priority: null, labels: [], description: null,
+  };
+  const card = renderCard(outside);
+  assert.equal(withClass(card, 'login').length, 0, 'no name line');
+  assert.equal(withClass(card, 'avatar').length, 0, 'no avatar ring in its place');
+  assert.equal(withClass(card, 'card-meta').length, 0, 'no empty row either');
+  const spoken = card.getAttribute('aria-describedby') ? describedText(card) : '';
+  assert.doesNotMatch(card.textContent + spoken, /assignee|unassigned/i);
+  assert.equal(withClass(render('ticket:ROCK-110'), 'login')[0].textContent, 'Unassigned');
+});
+
+test('the dev cards use no group the board no longer builds', async () => {
+  const devCases = await readFile(new URL('../web/dev/cards-cases.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(devCases, /group: 'linked'/);
+});
+
+test('every dev card that is not in the fixture says so in its note', async () => {
+  const { cases } = await import('../web/dev/cards-cases.js');
+  for (const { note, node } of cases) {
+    if (!board.nodes.some((item) => item.id === node.id)) {
+      assert.match(note, /not in the fixture/, node.id);
+    }
+  }
+});
+
 test('every reviewer is shown, with no count, however many there are', () => {
   const reviews = Array.from({ length: 7 }, (_, i) => ({ login: `dev${i}`, avatarUrl: null, verdict: 'commented', isBot: false }));
   const card = renderCard({ ...byId('pr:acme/rocket#101'), reviews });
@@ -260,13 +289,24 @@ test('a hostile ticket shows its text as text, with no links, pictures or markup
   assert.equal(withClass(card, 'card-title')[0].textContent, node.title);
 });
 
-test('every fixture node renders a card with a name and a description', () => {
+test('every fixture card has a name; a description only when there is something to describe', () => {
   for (const node of board.nodes) {
     const card = renderCard(node);
     assert.equal(card.dataset.id, node.id);
     assert.ok(card.getAttribute('aria-label').length > 10, node.id);
-    assert.ok(describedText(card).length > 10, node.id);
+    if (card.getAttribute('aria-describedby')) {
+      assert.ok(describedText(card).length > 0, node.id);
+    } else {
+      assert.equal(withClass(card, 'sr-only').length, 0, node.id);
+    }
   }
+});
+
+test('a card with nothing to describe has no empty description, but still says what it is and its state', () => {
+  const card = render('ticket:ROCK-150');
+  assert.equal(card.getAttribute('aria-describedby'), null);
+  assert.equal(withClass(card, 'sr-only').length, 0);
+  assert.equal(card.getAttribute('aria-label'), 'Ticket ROCK-150, Backfill the old exports. Backlog.');
 });
 
 test('the card is 200 to 260 px wide', () => {

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { clearInterval, setInterval } from 'node:timers';
 import { createGithubClient } from '../src/sources/github-client.js';
 
 const TOKEN = 'tok-secret-123';
@@ -107,6 +108,48 @@ test('the token never appears in an error message', async () => {
     assert.ok(!err.message.includes(TOKEN), err.message);
     return true;
   });
+});
+
+// The time limit is the request's signal. A fake waits until that signal fires, and fails at once without one,
+// so a missing limit makes the test fail instead of hang.
+const stalledHeaders = () => async (url, init) => new Promise((_, reject) => {
+  if (!init.signal) throw new Error('no time limit on the request');
+  init.signal.addEventListener('abort', () => reject(init.signal.reason));
+});
+const stalledBody = () => async (url, init) => ({
+  status: 200,
+  ok: true,
+  headers: { get: () => null },
+  text: () => new Promise((_, reject) => {
+    if (!init.signal) throw new Error('no time limit on the request');
+    init.signal.addEventListener('abort', () => reject(init.signal.reason));
+  }),
+});
+
+// The time limit's timer does not keep Node running, but a real request keeps its socket open. The fake must do the same.
+function keepAlive(t) {
+  const handle = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(handle));
+}
+
+test('a request that gets no answer in time fails in plain words, and is not retried', async (t) => {
+  keepAlive(t);
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push(url);
+    return stalledHeaders()(url, init);
+  };
+  const { graphql } = createGithubClient({ token: TOKEN, fetch, timeoutMs: 20 });
+
+  await assert.rejects(graphql('query { ok }'), /GitHub did not answer in time\./);
+  assert.equal(calls.length, 1);
+});
+
+test('a body that stalls is cut off by the same time limit, and fails in plain words', async (t) => {
+  keepAlive(t);
+  const { graphql } = createGithubClient({ token: TOKEN, fetch: stalledBody(), timeoutMs: 20 });
+
+  await assert.rejects(graphql('query { ok }'), /GitHub did not answer in time\./);
 });
 
 test('rest returns the parsed body and the next page from the Link header', async () => {

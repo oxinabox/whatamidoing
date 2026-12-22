@@ -78,7 +78,9 @@ function cardDetail(node) {
     ].filter(Boolean).join(' ');
   }
   if (node.kind === 'ticket') {
-    const who = node.mine ? 'Assigned to you.' : node.assignee ? `Assigned to ${node.assignee}.` : 'Unassigned.';
+    const who = node.mine ? 'Assigned to you.'
+      : node.assignee ? `Assigned to ${node.assignee}.`
+        : node.assignee === null ? 'Unassigned.' : '';
     return [
       who,
       node.priority ? `Priority ${node.priority}.` : '',
@@ -208,16 +210,19 @@ function fillTicket(card, node) {
   const top = head('Ticket', null, node.identifier);
   top.append(el('span', 'status', node.status));
 
+  // null means nobody. A missing field means we do not know: then the card leaves the assignee out entirely.
   const meta = el('span', 'card-meta');
   if (node.assignee) {
     meta.append(avatar(node.assignee, node.avatarUrl), el('span', 'login', node.assignee));
-  } else {
+  } else if (node.assignee === null) {
     meta.append(el('span', 'avatar avatar--none'), el('span', 'login', 'Unassigned'));
   }
   if (node.priority) meta.append(el('span', 'stats', node.priority));
   if (node.labels.length) meta.append(labels(node.labels));
 
-  card.append(top, el('span', 'card-title', node.title), meta);
+  const parts = [top, el('span', 'card-title', node.title)];
+  if (meta.children.length) parts.push(meta);
+  card.append(...parts);
 }
 
 function fillBranch(card, node) {
@@ -241,10 +246,8 @@ export function renderCard(node) {
   card.draggable = false;
   card.setAttribute('aria-label', cardName(node));
 
-  const detail = el('span', 'sr-only', cardDetail(node));
-  detail.id = `card-detail-${++detailSeq}`;
-  card.setAttribute('aria-describedby', detail.id);
-
+  // The description is only there when it has something in it, so a screen reader never announces an empty one.
+  const detailText = cardDetail(node);
   const url = safeUrl(node.url);
   if (url) {
     card.href = url;
@@ -259,6 +262,11 @@ export function renderCard(node) {
   if (node.kind === 'pr') fillPr(card, node);
   else if (node.kind === 'ticket') fillTicket(card, node);
   else fillBranch(card, node);
-  card.append(detail);
+  if (detailText) {
+    const detail = el('span', 'sr-only', detailText);
+    detail.id = `card-detail-${++detailSeq}`;
+    card.setAttribute('aria-describedby', detail.id);
+    card.append(detail);
+  }
   return card;
 }
