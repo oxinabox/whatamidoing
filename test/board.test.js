@@ -43,6 +43,13 @@ test('with a stale Linear snapshot the board keeps the old data and shows the er
   assert.deepEqual(buildBoard({ github, linear, errors, now: NOW }), boardStale);
 });
 
+test('a blocker outside the cycle has no assignee field at all, so nobody is named and null still means nobody', () => {
+  const built = buildBoard({ github, linear, errors: { github: null, linear: null }, now: NOW });
+  const blocker = built.nodes.find((n) => n.id === 'ticket:ROCK-150');
+  assert.equal('assignee' in blocker, false);
+  assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-110').assignee, null);
+});
+
 test('a blocker outside the cycle is built from its relation, with the null fields', () => {
   const changed = JSON.parse(JSON.stringify(linear));
   const blocker = {
@@ -67,7 +74,6 @@ test('a blocker outside the cycle is built from its relation, with the null fiel
     identifier: 'ROCK-999',
     status: 'Todo',
     statusType: 'unstarted',
-    assignee: null,
     mine: false,
     priority: null,
     labels: [],
