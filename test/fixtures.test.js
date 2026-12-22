@@ -76,8 +76,12 @@ test('every timestamp starts like an ISO date and parses', () => {
   }
 });
 
-test('every GitHub PR has a boolean isCrossRepository', () => {
-  for (const p of prs) assert.equal(typeof p.isCrossRepository, 'boolean', `PR ${p.number}`);
+test('only #160 is cross-repository, and every fork PR has no pushes', () => {
+  for (const p of prs) {
+    const isFork = p.number === 160 && p.repository.nameWithOwner === 'acme/rocket';
+    assert.equal(p.isCrossRepository, isFork, `PR ${p.repository.nameWithOwner}#${p.number}`);
+    if (p.isCrossRepository) assert.deepEqual(p.pushes, [], `fork PR ${p.number} has pushes`);
+  }
 });
 
 test('every GitHub PR and branch CI value is allowed', () => {
