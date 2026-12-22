@@ -68,7 +68,6 @@ function outOfCycleNode(issue) {
     identifier: issue.identifier,
     status: issue.state.name,
     statusType: issue.state.type,
-    assignee: null,
     mine: false,
     priority: null,
     labels: [],
