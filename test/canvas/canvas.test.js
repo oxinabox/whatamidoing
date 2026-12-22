@@ -174,7 +174,7 @@ test('a card dropped onto another stays where it was dropped and pushes the othe
   }
   env.window.dispatchEvent(new FakeEvent('pointerup', { pointerId: 1, clientX: 400, clientY: 450, timeStamp: 40 }));
   env.runFrames();
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [400, 450, true, 0]);
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [400, 450, true, 0]);
   const b = centreOf(slotOf(cards, 'b'));
   assert.ok(Math.abs(400 - b.x) >= CARD.width || Math.abs(450 - b.y) >= CARD.height, 'the card it landed on was pushed aside');
 });
@@ -190,7 +190,7 @@ test('a pointer cancel ends the drag, and nothing keeps running', () => {
   env.window.dispatchEvent(new FakeEvent('pointercancel', { pointerId: 1, timeStamp: 20 }));
   env.runFrames();
   assert.equal(env.pending(), 0);
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0], 'the card goes back to where the drag began, not dropped');
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [0, 450, false, 0], 'the card goes back to where the drag began, not dropped');
   assert.deepEqual(topLeft(slotOf(cards, 'a')), { x: -CARD.width / 2, y: 450 - CARD.height / 2 });
 });
 
@@ -390,7 +390,7 @@ test('a card dropped far from its group is saved with a tether', () => {
   env.runFrames();
   up(1300, 450);
   env.runFrames();
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [1300, 450, true, 2], 'the far card is saved pinned, with a group tether');
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [1300, 450, true, 2], 'the far card is saved pinned, with a group tether');
 });
 
 test('a board given during a drag waits for the drop, then shows', () => {
@@ -547,7 +547,7 @@ test('a cloud drag ended by a pointer cancel puts every card back and saves the 
   env.runFrames();
   assert.equal(env.pending(), 0);
   assert.deepEqual(topLeft(slotOf(cards, 'a')), { x: -CARD.width / 2, y: 450 - CARD.height / 2 }, 'the cloud is back where it began');
-  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0], 'and nothing was dropped');
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 4), [0, 450, false, 0], 'and nothing was dropped');
 });
 
 test('a board given during a cloud drag waits for the drop, then shows with the cloud where it was dropped', () => {
@@ -654,6 +654,55 @@ test('a hint with no free place is not shown, and comes back when there is room'
   canvas.redraw();
   env.runFrames();
   assert.ok(hint(), 'with room again, the hint is back');
+});
+
+test('a canvas that changes size redraws its hints and the minimap frame', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [5000, 450, true, 2], b: [300, 450, false, 0] } });
+  const { canvas, root, controls } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  const hintX = () => Number(/translate\((-?[\d.e-]+)px/.exec(root.children.find((c) => c.dataset?.key === 'card:a').style.transform)[1]);
+  const frame = controls.children.at(-1).children.at(-1);
+  assert.ok(hintX() > 1000, 'the hint is at the right edge');
+  env.resize(root, 600, 700);
+  env.runFrames();
+  assert.ok(hintX() < 600, `the hint is inside the new width, not at ${hintX()}`);
+  assert.deepEqual([frame.getAttribute('width'), frame.getAttribute('height')], ['600', '700']);
+});
+
+const tickets = (status) => [node('a', 'g', { title: 'a', status }), node('b', 'g', { title: 'b' })];
+const blocked = (resolved) => [{ ...link('a', 'b'), resolved }];
+
+test('a refresh that rebuilds the focused card leaves the focus on it, and does not move the view', () => {
+  const { canvas, root, world, cards } = makeCanvas(storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [200, 450, false, 0], b: [600, 450, false, 0] } }));
+  canvas.show(boardOf(tickets('pending'), blocked(false)));
+  env.runFrames();
+  slotOf(cards, 'a').firstChild.focus();
+  root.dispatchEvent(new FakeEvent('wheel', { deltaX: 4000, deltaY: 0, deltaMode: 0 })); // the card is now off the screen
+  env.runFrames();
+  const view = worldOf(world);
+  const before = slotOf(cards, 'a').firstChild;
+  canvas.show(boardOf(tickets('passing'), blocked(false)));
+  env.runFrames();
+  assert.notEqual(slotOf(cards, 'a').firstChild, before, 'the card was rebuilt');
+  assert.equal(env.document.activeElement, slotOf(cards, 'a').firstChild);
+  assert.deepEqual(worldOf(world), view);
+});
+
+test('a refresh that rebuilds the link buttons leaves the focus on the same link, and on nothing when it is gone', () => {
+  const { canvas, cards } = makeCanvas(storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [200, 450, false, 0], b: [600, 450, false, 0] } }));
+  canvas.show(boardOf(tickets('x'), blocked(false)));
+  env.runFrames();
+  const stops = () => slotOf(cards, 'a').lastChild.children;
+  stops()[0].focus();
+  const before = stops()[0];
+  canvas.show(boardOf(tickets('x'), blocked(true)));
+  env.runFrames();
+  assert.notEqual(stops()[0], before, 'the button was rebuilt');
+  assert.equal(env.document.activeElement, stops()[0]);
+  canvas.show(boardOf(tickets('x')));
+  env.runFrames();
+  assert.equal(env.document.activeElement, null);
 });
 
 test('redraw re-reads the reserved rectangle, so a pill that changed size moves the hints without a pan', () => {

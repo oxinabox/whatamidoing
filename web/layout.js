@@ -587,9 +587,12 @@ function cornerRight(list) {
   };
 }
 
-// The record the page keeps for each card: [x, y, pinned, tether].
+// The group and subgroup a card is in, as one string.
+export const homeOf = (n) => `${n.group ?? ''}/${n.subgroup ?? ''}`;
+
+// The record the page keeps for each card: [x, y, pinned, tether, home, width, height].
 export function savedOf(nodes) {
-  return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER]]));
+  return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER, homeOf(n), n.width, n.height]]));
 }
 
 // Job C: a piece as placeAround compares it. `solid` is its outline's shape, used when either side is a cloud; two
@@ -880,6 +883,17 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     return rest.length > 0 && farFrom(rectOf(n), rest.map(rectOf));
   }
 
+  // What a dropped card does to the rest: what it lies on moves aside, clouds that would cross are tethered, and a card
+  // with no group that a cloud now covers moves out.
+  function settleDrop(n) {
+    moving.add(n);
+    for (const p of resolve([n], n, nodes)) moving.add(p);
+    settleTethers(n);
+    settleBody(nodes, groups, away);
+    floatsOut(n);
+    moving = new Set();
+  }
+
   // After a drop, two clouds may not cross. The first clash is settled by tethering one card of the clouds that moved,
   // the dropped card first: the tether goes on the card, so nothing else has to move. Repeats until no clouds clash, or
   // no moved card is left to tether. A cloud of one card may cross another: the cloud goes with it, so it is not checked.
@@ -1007,13 +1021,16 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       n.tether = n.group != null && farFromCloud(n) ? GROUP_TETHER : NO_TETHER;
       held = null;
       followers = [];
-      moving.add(n);
-      for (const p of resolve([n], n, nodes)) moving.add(p);
-      settleTethers(n);
-      settleBody(nodes, groups, away);
-      floatsOut(n);
-      moving = new Set();
+      settleDrop(n);
       onEnd();
+    },
+    // A refresh made these cards bigger: each stays where it is and makes room as a dropped card does. The cards in
+    // `waiting` have no place yet, so nothing counts them.
+    makeRoom(grown, waiting) {
+      const all = nodes;
+      nodes = all.filter((n) => !waiting.has(n));
+      for (const n of grown) settleDrop(n);
+      nodes = all;
     },
     // A cancelled drag: every card goes back to where it was when the drag began, and nothing is dropped.
     cancel(n) {

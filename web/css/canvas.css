@@ -71,7 +71,7 @@
   font-size: 12px;
   color: var(--button-ink);
   background: var(--button-bg);
-  border: 2px solid var(--button-border);
+  border: var(--button-border);
   border-radius: var(--radius);
   padding: 2px 8px;
   white-space: nowrap;
@@ -110,7 +110,7 @@
   font: inherit;
   color: var(--button-ink);
   background: var(--button-bg);
-  border: 2px solid var(--button-border);
+  border: var(--button-border);
   border-radius: var(--radius);
   box-shadow: var(--panel-shadow);
   padding: 4px 10px;
@@ -136,7 +136,7 @@
   width: 180px;
   height: 120px;
   background: var(--panel-bg);
-  border: 2px solid var(--border);
+  border: var(--border);
   border-radius: var(--radius);
   box-shadow: var(--panel-shadow);
   cursor: pointer;

@@ -3,7 +3,7 @@
 // One animation frame does all the work: the layout step, the view's ease or glide, and one paint.
 import {
   CENTRE_GROUP, blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots,
-  placeNew, rectOf, savedOf, takeNext, unionOf,
+  homeOf, placeNew, rectOf, savedOf, takeNext, unionOf,
 } from './layout.js';
 import { createMinimap } from './minimap.js';
 import { linkName } from './links.js';
@@ -404,7 +404,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   function cardGesture(e, item) {
     const n = item.node, id = e.pointerId;
     const grab = toWorld(e.clientX, e.clientY);
-    const off = { x: n.x - grab.x, y: n.y - grab.y };
+    let off; // from the pointer to the card, taken when the drag begins: a refresh may move the card under the press
     let pointer = { x: e.clientX, y: e.clientY };
     let moved = false;
     const place = () => {
@@ -433,6 +433,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         if (Math.hypot(pointer.x - e.clientX, pointer.y - e.clientY) < SLOP) return;
         moved = true;
         dragging = true;
+        off = { x: n.x - grab.x, y: n.y - grab.y };
         layout.hold(n);
         item.slot.classList.add('dragging');
         root.classList.add('dragging');
@@ -552,6 +553,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // The middle button's press pans; its auxclick would open a link in another tab, so that is swallowed too.
   root.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
   root.addEventListener('dragstart', (e) => e.preventDefault());
+  // A canvas that changes size has other edges for the hints and another frame for the minimap.
+  if (globalThis.ResizeObserver) new globalThis.ResizeObserver(() => paint('view')).observe(root);
   root.addEventListener('wheel', (e) => {
     e.preventDefault();
     stopMotion();
@@ -574,7 +577,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     focusId = item.node.id;
     paint('nodes');
     const r = rectOf(item.node);
-    if (!onScreen(r)) animate(centreRect(r, view.k, size()));
+    if (!refocusing && !onScreen(r)) animate(centreRect(r, view.k, size()));
   });
   root.addEventListener('focusout', (e) => {
     const item = itemOf(e.target);
@@ -612,13 +615,24 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (sig === item.stopSig) return;
     item.stopSig = sig;
     const stops = item.slot.lastChild;
+    const focused = [...stops.children].find((b) => b === document.activeElement)?.dataset.link;
     stops.replaceChildren(...mine.map((link) => {
       const b = document.createElement('button');
       b.className = 'link-stop';
+      b.dataset.link = link.id;
       b.textContent = linkName(link);
       b.addEventListener('click', () => followLink(link, item.node.id));
       return b;
     }));
+    if (focused) refocus([...stops.children].find((b) => b.dataset.link === focused));
+  }
+
+  // A refresh that rebuilds the focused card or link gives the new one the focus, without moving the view to it.
+  let refocusing = false;
+  function refocus(el) {
+    refocusing = true;
+    el?.focus({ preventScroll: true });
+    refocusing = false;
   }
 
   function mountSlot(data) {
@@ -631,9 +645,14 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     return slot;
   }
 
+  // A card in a new group or subgroup is placed like a new one. One the person pulled out on a tether (dropped there, so
+  // pinned) stays, and only its arm goes to the new cloud.
+  const replaced = (node, home) => homeOf(node) !== home && !(node.tether && node.pinned && node.group != null);
+
   // The board in: keeps every card whose data has not changed, adds new cards, removes gone ones.
   // Saved positions come back exactly. A board with nothing saved is placed from nothing, hidden until it is done.
-  // Otherwise a new card goes to the free space nearest its repo, and nothing else moves.
+  // Otherwise a new card goes to the free space nearest its repo, a card that changed its group or subgroup goes to its
+  // new one like a new card, a card that has grown makes room, and nothing else moves.
   function show(board) {
     if (dragging) { pendingBoard = board; return; } // nothing changes under a drag: the drop applies it
     groups = board.groups;
@@ -645,13 +664,18 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       items.delete(id);
     }
     const added = [];
+    const changed = new Map(); // node -> {home, width, height} as they were before this board
     for (const data of board.nodes) {
       const item = items.get(data.id);
       if (item) {
         if (sameJson(item.data, data)) continue;
+        const { node } = item;
+        changed.set(node, { home: homeOf(node), width: node.width, height: node.height });
+        const focused = item.slot.firstChild === document.activeElement;
         item.slot.firstChild.replaceWith(renderCard(data));
+        if (focused) refocus(item.slot.firstChild);
         item.data = data;
-        Object.assign(item.node, { group: data.group, subgroup: data.subgroup ?? null });
+        Object.assign(node, { group: data.group, subgroup: data.subgroup ?? null });
         continue;
       }
       const node = {
@@ -673,17 +697,25 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const fresh = [];
     for (const node of added) {
       const pos = known[node.id];
-      if (pos) [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
-      else fresh.push(node);
+      if (!pos) { fresh.push(node); continue; }
+      [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
+      const [home, width, height] = pos.slice(4); // a save from before these were kept counts as unchanged
+      if (home !== undefined) changed.set(node, { home, width, height });
+    }
+    const moved = [], grown = [];
+    for (const [node, was] of placing ? [] : changed) { // a board still being placed places every card itself
+      if (replaced(node, was.home)) { Object.assign(node, { pinned: false, tether: 0 }); moved.push(node); }
+      else if (node.width > was.width + 0.5 || node.height > was.height + 0.5) grown.push(node);
     }
     layout.setGraph(nodes, links, groups);
     if (fresh.length && !nodes.some((n) => known[n.id])) {
       for (const { slot } of items.values()) slot.classList.add('placing');
       placing = true;
       layout.placeAll(nodes);
-    } else if (fresh.length) {
+    } else if (!placing && (fresh.length || changed.size)) { // nothing is saved of a board still being placed
       // One at a time, each against the cards that have a place: a card still waiting is not a neighbour.
-      const waiting = new Set(fresh), queue = [...fresh];
+      const waiting = new Set([...moved, ...fresh]), queue = [...waiting];
+      layout.makeRoom(grown, waiting);
       const placed = new Set(nodes.filter((n) => !waiting.has(n)).map((n) => n.id));
       while (queue.length) {
         const node = takeNext(queue, placed, links);
