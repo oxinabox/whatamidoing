@@ -66,10 +66,36 @@ const blocker = (n) => ({
 });
 const pr = { sourceType: 'github', title: 'acme/rocket#101', url: 'https://github.com/acme/rocket/pull/101' };
 
-// Fields the issues query must ask for, so each one reaches the snapshot.
-const ISSUE_FIELDS = ['identifier', 'title', 'url', 'description', 'priority', 'priorityLabel', 'estimate', 'dueDate', 'updatedAt',
-  'state', 'assignee', 'displayName', 'avatarUrl', 'project', 'labels', 'color', 'inverseRelations', 'attachments', 'sourceType', 'type'];
-const asks = (query, field) => new RegExp(`\\b${field}\\b`).test(query);
+// The text inside the braces that follow `start`, which must end with an opening brace.
+function block(text, start) {
+  const at = text.indexOf(start);
+  assert.notEqual(at, -1, `the query lacks "${start}"`);
+  let depth = 0;
+  for (let i = at + start.length - 1; i < text.length; i += 1) {
+    if (text[i] === '{') depth += 1;
+    if (text[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(at + start.length, i);
+    }
+  }
+  throw new Error(`the query never closes "${start}"`);
+}
+
+// The names selected directly in a block, leaving out those inside nested braces.
+function own(text) {
+  let depth = 0;
+  let out = '';
+  for (const ch of text) {
+    if (ch === '{') depth += 1;
+    else if (ch === '}') depth -= 1;
+    else if (depth === 0) out += ch;
+  }
+  return new Set(out.match(/\w+/g) ?? []);
+}
+
+const expectFields = (names, wanted, where) => {
+  for (const name of wanted) assert.ok(names.has(name), `${where} lacks ${name}`);
+};
 
 // Returns true so it can be a rejects check. Fails if the key is in the error's message.
 function assertNoKey(err) {
@@ -118,7 +144,39 @@ test('the cycle is asked for as the active one, and the tickets are asked for th
   assert.deepEqual(calls[1].body.variables, { after: null, cycleId: 'cyc_42' });
   // The issues list and its three nested lists each ask for pageInfo with its cursor.
   assert.equal(query.match(/pageInfo \{ hasNextPage endCursor \}/g)?.length, 4);
-  for (const field of ISSUE_FIELDS) assert.ok(asks(query, field), `the issues query lacks ${field}`);
+});
+
+test('each selection asks for the fields the snapshot needs, inside the selection that holds them', async () => {
+  const { fetch, calls } = scripted([cyclesAnswer(), issuesAnswer([])]);
+  await fetchLinear({ apiKey: KEY, fetch });
+  const query = calls[1].body.query;
+  const node = block(query, 'nodes {');
+  expectFields(own(node), ['id', 'identifier', 'title', 'url', 'description', 'priority', 'priorityLabel', 'estimate', 'dueDate',
+    'updatedAt', 'state', 'assignee', 'project', 'labels', 'inverseRelations', 'attachments'], 'an issue');
+  expectFields(own(block(node, 'state {')), ['name', 'type'], 'an issue state');
+  expectFields(own(block(node, 'assignee {')), ['id', 'name', 'displayName', 'avatarUrl'], 'an assignee');
+  expectFields(own(block(node, 'project {')), ['name'], 'a project');
+  const labels = block(node, 'labels(first: 10) {');
+  expectFields(own(block(labels, 'pageInfo {')), ['hasNextPage', 'endCursor'], 'the labels pageInfo');
+  expectFields(own(block(labels, 'nodes {')), ['name', 'color'], 'a label');
+  const relations = block(node, 'inverseRelations(first: 20) {');
+  expectFields(own(block(relations, 'pageInfo {')), ['hasNextPage', 'endCursor'], 'the inverse relations pageInfo');
+  const blocker = block(relations, 'nodes {');
+  expectFields(own(blocker), ['type', 'issue'], 'a blocker');
+  const blockerTicket = block(blocker, 'issue {');
+  expectFields(own(blockerTicket), ['id', 'identifier', 'title', 'url', 'state'], 'a blocker ticket');
+  expectFields(own(block(blockerTicket, 'state {')), ['name', 'type'], 'a blocker state');
+  const attachments = block(node, 'attachments(first: 10) {');
+  expectFields(own(block(attachments, 'pageInfo {')), ['hasNextPage', 'endCursor'], 'the attachments pageInfo');
+  expectFields(own(block(attachments, 'nodes {')), ['sourceType', 'title', 'url'], 'an attachment');
+  expectFields(own(block(query, 'pageInfo {')), ['hasNextPage', 'endCursor'], 'the issues pageInfo');
+});
+
+test('the tickets are asked for whichever cycle the answer names', async () => {
+  const other = { ...cycle, id: 'cyc_77', name: 'Cycle 77', number: 77 };
+  const { fetch, calls } = scripted([cyclesAnswer([other]), issuesAnswer([])]);
+  await fetchLinear({ apiKey: KEY, fetch });
+  assert.equal(calls[1].body.variables.cycleId, 'cyc_77');
 });
 
 test('with two active cycles, the tickets are asked for the first cycle only', async () => {
@@ -284,6 +342,22 @@ test('the key echoed in a ticket title is removed from the snapshot', async () =
   const { fetch } = scripted([cyclesAnswer(), issuesAnswer([issueNode(1, { title: `Ticket ${KEY}` })])]);
   const snapshot = await fetchLinear({ apiKey: KEY, fetch });
   assert.equal(snapshot.data.issues.nodes[0].title, 'Ticket [key]');
+  assert.ok(!JSON.stringify(snapshot).includes(KEY));
+});
+
+test('a key that crosses the 240-character cut is removed before the text is cut', async () => {
+  // The key starts at 230 and runs past 240, so an unredacted cut would leave part of it.
+  const description = `${'x'.repeat(230)}${KEY}`;
+  const { fetch } = scripted([cyclesAnswer(), issuesAnswer([issueNode(1, { description })])]);
+  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
+  assert.equal(snapshot.data.issues.nodes[0].description, `${'x'.repeat(230)}[key]`);
+  assert.ok(!JSON.stringify(snapshot).includes(KEY));
+});
+
+test('a key used as a property name is removed, and relations, which we never ask for, are left out', async () => {
+  const { fetch } = scripted([cyclesAnswer(), issuesAnswer([issueNode(1, { relations: { nodes: [{ [KEY]: true }] } })])]);
+  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
+  assert.ok(!('relations' in snapshot.data.issues.nodes[0]));
   assert.ok(!JSON.stringify(snapshot).includes(KEY));
 });
 

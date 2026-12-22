@@ -80,16 +80,6 @@ const issueOut = (n) => ({
   description: n.description === null ? '' : n.description?.slice?.(0, DESCRIPTION_CHARS),
 });
 
-// Replaces the key in every string of the snapshot, in case Linear echoes it back in a ticket.
-const redact = (value, key) => {
-  if (typeof value === 'string') return value.replaceAll(key, '[key]');
-  if (Array.isArray(value)) return value.map((v) => redact(v, key));
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redact(v, key)]));
-  }
-  return value;
-};
-
 // The one way an error leaves fetchLinear. The key is removed from the message, and no `cause` is
 // kept, since a cause can carry the key too. The code and Retry-After survive.
 const cleanError = (err, key) => {
@@ -113,7 +103,8 @@ async function readSnapshot(apiKey, fetch) {
           body: JSON.stringify({ query, variables }),
           signal: globalThis.AbortSignal.timeout(TIMEOUT_MS),
         });
-        if (!BY_STATUS.has(res.status)) text = await res.text();
+        // The key is taken out of the raw text before anything parses it, so no later step can hold it.
+        if (!BY_STATUS.has(res.status)) text = (await res.text()).replaceAll(apiKey, '[key]');
       } catch (err) {
         if (!canRetry) throw new Error(`Linear could not be reached: ${err.message}`);
         await wait(RETRY_WAITS_MS[attempt]);
@@ -175,7 +166,7 @@ async function readSnapshot(apiKey, fetch) {
 export async function fetchLinear({ apiKey, fetch = globalThis.fetch }) {
   if (!apiKey) throw new Error('No Linear API key. Set LINEAR_API_KEY to a personal API key from Linear.');
   try {
-    return redact(await readSnapshot(apiKey, fetch), apiKey);
+    return await readSnapshot(apiKey, fetch);
   } catch (err) {
     throw cleanError(err, apiKey);
   }

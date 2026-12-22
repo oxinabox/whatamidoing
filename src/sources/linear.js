@@ -49,43 +49,45 @@ export const schema = {
 export const pageRule = { nodes: list(obj), pageInfo: { hasNextPage: bool, endCursor: nullable(str) } };
 
 const fail = (source, where, what) => {
-  throw new Error(`${source} has the wrong shape: ${where || 'the top level'} ${what}`);
+  throw new Error(`${source} has the wrong shape: ${where} ${what}`);
 };
 
-const check = (source, value, rule, where) => {
+// `top` is what the caller calls the whole value, used in messages when `where` is empty.
+const check = (source, value, rule, where, top) => {
   if (typeof rule === 'function') {
-    if (!rule(value)) fail(source, where, 'is missing or has the wrong type');
+    if (!rule(value)) fail(source, where || top, 'is missing or has the wrong type');
     return;
   }
   if ('nullable' in rule) {
-    if (value !== null) check(source, value, rule.nullable, where);
+    if (value !== null) check(source, value, rule.nullable, where, top);
     return;
   }
   if ('optional' in rule) {
-    if (value !== undefined) check(source, value, rule.optional, where);
+    if (value !== undefined) check(source, value, rule.optional, where, top);
     return;
   }
   if ('list' in rule) {
-    if (!Array.isArray(value)) fail(source, where, 'should be a list');
-    value.forEach((item, i) => check(source, item, rule.list, `${where}[${i}]`));
+    if (!Array.isArray(value)) fail(source, where || top, 'should be a list');
+    value.forEach((item, i) => check(source, item, rule.list, `${where}[${i}]`, top));
     return;
   }
-  if (!obj(value)) fail(source, where, 'should be an object');
+  if (!obj(value)) fail(source, where || top, 'should be an object');
   for (const [key, sub] of Object.entries(rule)) {
-    check(source, value[key], sub, where ? `${where}.${key}` : key);
+    check(source, value[key], sub, where ? `${where}.${key}` : key, top);
   }
 };
 
 // Throws an Error that names `source` and the first field that is wrong. The rule defaults to the snapshot.
-export function checkShape(source, value, rule = schema, where = '') {
-  check(source, value, rule, where);
+export function checkShape(source, value, rule = schema, where = '', top = where || 'the top level') {
+  check(source, value, rule, where, top);
 }
 
 // Copies only the fields `rule` names. A field the answer lacks stays out, so checkShape reports it.
+// Optional fields are never copied, so an answer cannot slip in one we did not ask for.
 export function pick(raw, rule) {
   if (typeof rule === 'function') return raw;
   if ('nullable' in rule) return raw === null ? null : pick(raw, rule.nullable);
-  if ('optional' in rule) return raw === undefined ? undefined : pick(raw, rule.optional);
+  if ('optional' in rule) return undefined;
   if ('list' in rule) return Array.isArray(raw) ? raw.map((item) => pick(item, rule.list)) : raw;
   if (!obj(raw)) return raw;
   const out = {};
@@ -111,6 +113,6 @@ export async function readLinear({ path }) {
     // Not err.message: Node quotes pieces of the file in it, and the file is private.
     throw new Error(`Linear file ${path} is not valid JSON`);
   }
-  checkShape(`Linear file ${path}`, snapshot);
+  checkShape(`Linear file ${path}`, snapshot, schema, '', 'the file');
   return snapshot;
 }
