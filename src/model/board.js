@@ -10,7 +10,7 @@ const GROUPS = [
   { id: 'linked', title: 'Linked' },
 ];
 const GROUP_ORDER = new Map(GROUPS.map((g, i) => [g.id, i]));
-const FINISHED = new Set(['completed', 'canceled']);
+const FINISHED = new Set(['completed', 'canceled', 'duplicate']);
 
 const prIdOf = (pr) => `pr:${pr.repository.nameWithOwner}#${pr.number}`;
 const branchIdOf = (b) => `branch:${b.repository.nameWithOwner}:${b.name}`;
