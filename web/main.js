@@ -15,10 +15,21 @@ const canvas = createCanvas({
 });
 
 // Task 18 adds the header and status. Until then a failed load only logs.
+// A 503 means the first board is still being built: ask again in 2 seconds, not a minute.
+let retry = 0;
 async function load() {
-  const res = await fetch('/api/board');
-  if (!res.ok) throw new Error(`board ${res.status}`);
-  canvas.show(await res.json());
+  clearTimeout(retry);
+  try {
+    const res = await fetch('/api/board');
+    if (res.status === 503) {
+      retry = setTimeout(load, 2000);
+      return;
+    }
+    if (!res.ok) throw new Error(`board ${res.status}`);
+    canvas.show(await res.json());
+  } catch (err) {
+    console.error(err);
+  }
 }
-load().catch((err) => console.error(err));
-setInterval(() => load().catch((err) => console.error(err)), 60_000);
+load();
+setInterval(load, 60_000);

@@ -1,38 +1,45 @@
 // The board canvas. Cards float on one field with their groups drawn round them. This module owns the
 // view and the card positions, the only things it stores. It draws the board it is given and never changes it.
+// One animation frame does all the work: the layout step, the view's ease or glide, and one paint.
 import {
-  blobsFor, createLayout, createPositionStore, fitRect, frameBoth, GAP, rectOf, unionOf,
+  blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots, placeNew,
+  rectOf, startSpots, unionOf,
 } from './layout.js';
 import { createMinimap } from './minimap.js';
+import { linkName } from './links.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const TITLE_PX = 14; // cards.js sets card titles at this size at zoom 1
-const MIN_TITLE_PX = 12; // a followed link keeps titles at least this big on screen
-const MIN_FOLLOW_K = MIN_TITLE_PX / TITLE_PX;
+const MIN_FOLLOW_K = 0.9; // a followed link ends at this zoom or more, so the titles stay readable
 const MIN_K = 0.1, MAX_K = 2;
 const EDGE = 56, EDGE_SPEED = 14; // px band at each edge that pans a dragged card, px per frame
 const ARROW = 70;
 const SLOP = 4; // px a press may move before it counts as a drag
-const WRAP = 2200; // home rows wrap at this width, in world px
-const SHELF_GAP = 2 * GAP + 40;
-const HINT_INSET = 16, HINT_BOTTOM = 160; // the bottom strip is kept clear of hints, so cards there show
+const FRAME_MS = 8; // layout work per frame
+const CONTROLS = { right: 210, top: 190 }; // px the zoom buttons and the minimap take at the top right
 const CONTROL = 'button, input, textarea, select, .canvas-controls';
 const TYPING = /^(input|textarea|select)$/i;
-
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 
 export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false }) {
   const store = createPositionStore(storage);
   const saved = store.load();
-  const known = saved.nodes ?? {};
+  let known = saved.nodes ?? {};
   let view = saved.view ?? null;
   const back = [];
-  const items = new Map(); // id -> { data, node, slot }
+  const items = new Map(); // id -> { data, node, slot, stopSig }
   let groups = [], links = [];
-  let activeId = null;
-  let dropped = false; // a drag just ended, so the click that follows is swallowed
-  let glideId = 0, saveTimer = 0;
+  let blobList = [], rects = new Map();
+  let hoverId = null, focusId = null;
+  let dropped = false; // a press that moved: the click that ends it is swallowed
+  let gesture = null; // the drag or pan in progress: { nodeId, cancel() }
+  let edgeTick = null; // set while a dragged card is at the edge of the screen
+  let anim = null, glideV = null;
+  let frameId = 0, saveTimer = 0;
+  let dirty = { nodes: false, view: false };
+  let runs = new Map(); // hint id -> what it does
+  const hints = new Map();
 
   const svgLayer = () => {
     const s = document.createElementNS(NS, 'svg');
@@ -52,13 +59,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   bar.className = 'canvas-bar';
   root.append(world, controls);
 
-  const layout = createLayout({ reduced, onTick: draw, onEnd: persist });
+  const layout = createLayout({ reduced, onEnd: persist });
   const blobs = createBlobs(blobLayer);
   const lines = createLinks(lineLayer, { onFollow: followLink, front: frontLayer });
-  const minimap = createMinimap(controls, {
-    onMove: (x, y) => { view = centreView({ x, y, width: 0, height: 0 }, view.k); draw(); scheduleSave(); },
-  });
-  const hints = new Map();
+  const minimap = createMinimap(controls, { onMove: centreAt });
 
   const size = () => ({ width: root.clientWidth, height: root.clientHeight });
   const toWorld = (cx, cy) => {
@@ -66,20 +70,18 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k };
   };
   const itemOf = (target) => {
-    const slot = target.closest?.('.canvas-slot');
+    const slot = target?.closest?.('.canvas-slot');
+    if (!slot) return null;
     for (const item of items.values()) if (item.slot === slot) return item;
     return null;
   };
   const nodeRect = (id) => (items.has(id) ? rectOf(items.get(id).node) : null);
+  const screenOf = (r) => ({ x: r.x * view.k + view.x, y: r.y * view.k + view.y, width: r.width * view.k, height: r.height * view.k });
   const onScreen = (r) => {
-    const s = size();
-    const x = r.x * view.k + view.x, y = r.y * view.k + view.y;
-    return x >= 0 && y >= 0 && x + r.width * view.k <= s.width && y + r.height * view.k <= s.height;
+    const s = screenOf(r), w = size();
+    return s.x >= 0 && s.y >= 0 && s.x + s.width <= w.width && s.y + s.height <= w.height;
   };
-  const centreView = (r, k) => {
-    const s = size();
-    return { k, x: s.width / 2 - (r.x + r.width / 2) * k, y: s.height / 2 - (r.y + r.height / 2) * k };
-  };
+  const activeId = () => hoverId ?? focusId;
 
   for (const [label, name, fn] of [
     ['\u2212', 'Zoom out', () => zoomCentre(1 / 1.25)],
@@ -91,82 +93,130 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     b.textContent = label;
     b.title = name;
     b.setAttribute('aria-label', name);
-    b.addEventListener('click', fn);
+    b.addEventListener('click', () => { stopMotion(); fn(); });
     bar.append(b);
   }
   controls.prepend(bar);
 
-  // Drawing. The sim calls draw on every tick; gestures call it on every move.
-  function draw() {
-    const nodes = [], rects = new Map();
+  // One frame does the work: the view's ease or glide, the edge pan, the layout step, then one paint.
+  // Requests coalesce, so a pan costs one paint and a layout tick costs one paint.
+  function ask() {
+    if (!frameId) frameId = requestAnimationFrame(frame);
+  }
+  function paint(what) {
+    dirty[what] = true;
+    ask();
+  }
+  function frame(now) {
+    frameId = 0;
+    if (anim) stepAnim(now);
+    if (glideV) stepGlide(now);
+    if (edgeTick) edgeTick();
+    // A frame that ends the layout still paints: its last tick is the position that is saved.
+    const working = layout.state().busy;
+    const busy = layout.step(FRAME_MS);
+    if (working || busy) dirty.nodes = true;
+    if (dirty.nodes) drawNodes();
+    if (dirty.nodes || dirty.view) drawView();
+    dirty = { nodes: false, view: false };
+    if (busy || anim || glideV || edgeTick) ask();
+  }
+
+  // Cards, blobs, links and the minimap's cards. Runs only when a card moved or changed.
+  function drawNodes() {
+    const nodes = [];
+    rects = new Map();
     for (const { node, slot } of items.values()) {
       nodes.push(node);
       slot.style.transform = `translate(${node.x - node.width / 2}px, ${node.y - node.height / 2}px)`;
       rects.set(node.id, rectOf(node));
     }
-    const bl = blobsFor(nodes, groups);
-    blobs.update(bl);
-    lines.update({ links, rects, activeId });
-    world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
-    minimap.update({ rects: [...rects.values()], view, size: size() });
-    updateHints(bl);
+    blobList = blobsFor(nodes, groups);
+    blobs.update(blobList);
+    lines.update({ links, rects, activeId: activeId() });
+    minimap.cards([...items.values()].map(({ node }) => ({ rect: rectOf(node), group: node.group })), view, size());
   }
 
-  function updateHints(bl) {
+  // The world's transform, the minimap's frame and the edge hints. A pan or zoom stops here.
+  function drawView() {
+    world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+    minimap.frame(view, size());
+    drawHints();
+  }
+
+  function drawHints() {
     const s = size();
-    const shown = new Set();
+    const targets = [];
+    const meets = (r) => r.x < s.width && r.x + r.width > 0 && r.y < s.height && r.y + r.height > 0;
     for (const g of groups) {
-      const rs = bl.filter((b) => !b.parent && b.group === g.id).flatMap((b) => b.rects);
+      const rs = blobList.filter((b) => !b.parent && b.group === g.id).flatMap((b) => b.rects);
       if (!rs.length) continue;
-      const r = unionOf(rs);
-      const x = r.x * view.k + view.x, y = r.y * view.k + view.y;
-      if (onScreen(r) || (x + r.width * view.k > 0 && y + r.height * view.k > 0 && x < s.width && y < s.height)) continue;
-      let hint = hints.get(g.id);
+      const sr = screenOf(unionOf(rs));
+      if (meets(sr)) continue;
+      targets.push({ id: `group:${g.id}`, label: g.title, x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => goGroup(g.id) });
+    }
+    for (const { node, data } of items.values()) {
+      if (!node.tethered) continue;
+      const sr = screenOf(rectOf(node));
+      if (meets(sr)) continue;
+      targets.push({ id: `card:${node.id}`, label: clip(data.title), x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => jump(centreRect(rectOf(node), view.k, size())) });
+    }
+    const spots = hintSpots(targets.map((t) => ({ id: t.id, x: t.x, y: t.y, w: 24 + 7.2 * t.label.length })), s, { avoid: CONTROLS });
+    runs = new Map(targets.map((t) => [t.id, t.run]));
+    for (const t of targets) {
+      let hint = hints.get(t.id);
       if (!hint) {
         hint = document.createElement('button');
         hint.className = 'canvas-hint';
-        hint.textContent = g.title;
-        hint.addEventListener('click', () => goGroup(g.id));
-        hints.set(g.id, hint);
+        hint.dataset.key = t.id;
+        hint.addEventListener('click', () => runs.get(hint.dataset.key)?.());
+        hints.set(t.id, hint);
         root.append(hint);
       }
-      const cx = x + (r.width * view.k) / 2, cy = y + (r.height * view.k) / 2;
-      hint.style.transform = `translate(${clamp(cx, HINT_INSET, s.width - 180)}px, ${clamp(cy, HINT_INSET, s.height - HINT_BOTTOM - 34)}px)`;
-      shown.add(g.id);
+      hint.textContent = t.label;
+      const p = spots.get(t.id);
+      hint.style.transform = `translate(${p.x}px, ${p.y}px)`;
     }
-    for (const [id, hint] of hints) if (!shown.has(id)) { hint.remove(); hints.delete(id); }
+    for (const [id, hint] of hints) {
+      if (runs.has(id)) continue;
+      hint.remove();
+      hints.delete(id);
+    }
   }
 
-  // The view: applied in draw, saved with a short delay so a drag does not write on every move.
+  // The view is saved after a short pause, so a drag does not write on every move.
   function persist() {
     const nodes = {};
     for (const { node } of items.values()) nodes[node.id] = [node.x, node.y, node.pinned];
-    store.save({ view, nodes });
+    known = nodes;
+    if (view) store.save({ view, nodes });
   }
   function scheduleSave() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(persist, 300);
   }
 
-  function stopGlide() {
-    if (glideId) cancelAnimationFrame(glideId);
-    glideId = 0;
+  function stopMotion() {
+    anim = null;
+    glideV = null;
   }
   // A flick carries the view on, slowing down. Velocity is px per ms.
-  function glide(vx, vy) {
-    if (reduced || Math.hypot(vx, vy) < 0.05) return;
-    let last = null;
-    const step = (t) => {
-      const dt = last === null ? 16 : Math.min(64, t - last);
-      last = t;
-      view.x += vx * dt; view.y += vy * dt;
-      const f = 0.996 ** dt;
-      vx *= f; vy *= f;
-      draw();
-      if (Math.hypot(vx, vy) < 0.02) { glideId = 0; scheduleSave(); return; }
-      glideId = requestAnimationFrame(step);
-    };
-    glideId = requestAnimationFrame(step);
+  function startGlide(vx, vy) {
+    if (reduced || Math.hypot(vx, vy) < 0.05) { scheduleSave(); return; }
+    glideV = { vx, vy, last: null };
+    ask();
+  }
+  function stepGlide(now) {
+    const g = glideV;
+    const dt = g.last === null ? 16 : Math.min(64, now - g.last);
+    g.last = now;
+    view.x += g.vx * dt;
+    view.y += g.vy * dt;
+    const f = 0.996 ** dt;
+    g.vx *= f;
+    g.vy *= f;
+    dirty.view = true;
+    if (Math.hypot(g.vx, g.vy) < 0.02) { glideV = null; scheduleSave(); }
   }
   function flick(samples, now) {
     const recent = samples.filter((s) => now - s.t <= 80);
@@ -178,23 +228,22 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
   // Moves the view to `to` over a short ease. Jumps are the only things that go to Back.
   function animate(to) {
-    stopGlide();
-    if (reduced) { view = to; draw(); scheduleSave(); return; }
-    const from = { ...view };
-    let t0 = null;
-    const step = (t) => {
-      if (t0 === null) t0 = t;
-      const p = Math.min(1, (t - t0) / 320), e = 1 - (1 - p) ** 3;
-      view = {
-        k: from.k + (to.k - from.k) * e,
-        x: from.x + (to.x - from.x) * e,
-        y: from.y + (to.y - from.y) * e,
-      };
-      draw();
-      if (p < 1) glideId = requestAnimationFrame(step);
-      else { glideId = 0; scheduleSave(); }
+    glideV = null;
+    if (reduced) { view = { ...to }; paint('view'); scheduleSave(); return; }
+    anim = { from: { ...view }, to, t0: null };
+    ask();
+  }
+  function stepAnim(now) {
+    const a = anim;
+    if (a.t0 === null) a.t0 = now;
+    const p = Math.min(1, (now - a.t0) / 320), e = 1 - (1 - p) ** 3;
+    view = {
+      k: a.from.k + (a.to.k - a.from.k) * e,
+      x: a.from.x + (a.to.x - a.from.x) * e,
+      y: a.from.y + (a.to.y - a.from.y) * e,
     };
-    glideId = requestAnimationFrame(step);
+    dirty.view = true;
+    if (p >= 1) { anim = null; scheduleSave(); }
   }
   function jump(to) {
     back.push({ ...view });
@@ -209,28 +258,32 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (rs.length) jump(fitRect(unionOf(rs), size(), { maxK: 1 }));
   }
   function goGroup(id) {
-    const rs = blobsFor([...items.values()].map((i) => i.node), groups)
-      .filter((b) => !b.parent && b.group === id).flatMap((b) => b.rects);
+    const rs = blobList.filter((b) => !b.parent && b.group === id).flatMap((b) => b.rects);
     if (rs.length) jump(fitRect(unionOf(rs), size(), { maxK: 1 }));
   }
-  // A link is followed to its end that is off screen. Both ends on screen: nothing to follow.
+  function centreAt(x, y) {
+    stopMotion();
+    view = centreRect({ x, y, width: 0, height: 0 }, view.k, size());
+    paint('view');
+    scheduleSave();
+  }
+  // A followed link always ends with readable titles: both ends framed at 0.9 zoom or more, or the far end
+  // centred at that zoom. Back returns to where the press started.
   function followLink(link) {
-    const far = onScreen(nodeRect(link.target)) ? link.source : link.target;
-    const near = far === link.target ? link.source : link.target;
-    follow(far, near);
+    const a = nodeRect(link.source), b = nodeRect(link.target);
+    if (!a || !b) return;
+    const s = size();
+    const both = frameBoth(a, b, s, MIN_FOLLOW_K);
+    if (both) { jump(both); return; }
+    const far = onScreen(b) ? a : b;
+    jump(centreRect(far, Math.max(view.k, MIN_FOLLOW_K), s));
   }
-  function follow(toId, fromId) {
-    const to = nodeRect(toId);
-    if (!to || onScreen(to)) return;
-    const from = fromId ? nodeRect(fromId) : null;
-    const both = from && frameBoth(from, to, size(), MIN_FOLLOW_K);
-    jump(both || centreView(to, Math.max(view.k, MIN_FOLLOW_K)));
-  }
+
   function zoomAt(sx, sy, f) {
     const k = clamp(view.k * f, MIN_K, MAX_K);
     const wx = (sx - view.x) / view.k, wy = (sy - view.y) / view.k;
     view = { k, x: sx - wx * k, y: sy - wy * k };
-    draw();
+    paint('view');
     scheduleSave();
   }
   function zoomCentre(f) {
@@ -238,53 +291,87 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     zoomAt(s.width / 2, s.height / 2, f);
   }
   function pan(dx, dy) {
-    view.x += dx; view.y += dy;
-    draw();
+    view.x += dx;
+    view.y += dy;
+    paint('view');
     scheduleSave();
   }
 
-  // Background press: pans. Starts at once, so an inside-group press pans too.
-  function panStart(e) {
+  function swallowClick() {
+    dropped = true;
+    setTimeout(() => { dropped = false; }, 0); // the click that ends a press comes at once, or not at all
+  }
+
+  // Background press: pans at once. A press that moves past SLOP swallows the click that ends it, so a pan
+  // that starts on a link does not follow it.
+  function panGesture(e) {
+    const id = e.pointerId;
     let last = { x: e.clientX, y: e.clientY, t: e.timeStamp };
     const samples = [last];
+    let moved = false;
     root.classList.add('panning');
     const move = (ev) => {
-      view.x += ev.clientX - last.x; view.y += ev.clientY - last.y;
+      if (ev.pointerId !== id) return;
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) >= SLOP) moved = true;
+      view.x += ev.clientX - last.x;
+      view.y += ev.clientY - last.y;
       last = { x: ev.clientX, y: ev.clientY, t: ev.timeStamp };
       samples.push(last);
       if (samples.length > 10) samples.shift();
-      draw();
+      paint('view');
     };
-    const up = (ev) => {
+    const end = (ev, cancelled) => {
+      if (ev.pointerId !== id) return;
+      detach();
+      root.classList.remove('panning');
+      gesture = null;
+      if (moved) swallowClick();
+      if (!cancelled) startGlide(...flick(samples, ev.timeStamp));
+      scheduleSave();
+    };
+    const up = (ev) => end(ev, false);
+    const cancel = (ev) => end(ev, true);
+    const detach = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      root.classList.remove('panning');
-      glide(...flick(samples, ev.timeStamp));
-      scheduleSave();
+      window.removeEventListener('pointercancel', cancel);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    return { cancel: () => end({ pointerId: id, timeStamp: last.t }, true) };
   }
 
-  // Card press: a plain click is left for the card's own link. Past SLOP it is a drag: the card follows
-  // the pointer, and at the edge the view pans with it, so the card stays under the pointer.
-  function cardStart(e, item) {
-    const n = item.node;
+  function edgeSpeed(p, len) {
+    if (p < EDGE) return ((EDGE - p) / EDGE) * EDGE_SPEED;
+    if (p > len - EDGE) return -((p - (len - EDGE)) / EDGE) * EDGE_SPEED;
+    return 0;
+  }
+
+  // Card press: a plain click is left for the card's own link. Past SLOP it is a drag: the card follows the
+  // pointer, and at the edge the view pans with it, so the card stays under the pointer. A pointer cancel
+  // or a removed card ends the drag where the card is.
+  function cardGesture(e, item) {
+    const n = item.node, id = e.pointerId;
     const grab = toWorld(e.clientX, e.clientY);
     const off = { x: n.x - grab.x, y: n.y - grab.y };
     let pointer = { x: e.clientX, y: e.clientY };
-    let moved = false, edge = 0;
+    let moved = false;
     const place = () => {
       const w = toWorld(pointer.x, pointer.y);
       layout.move(n, w.x + off.x, w.y + off.y);
     };
-    const edgeStep = () => {
+    const edge = () => {
       const r = root.getBoundingClientRect();
       const vx = edgeSpeed(pointer.x - r.left, r.width), vy = edgeSpeed(pointer.y - r.top, r.height);
-      if (vx || vy) { view.x += vx; view.y += vy; place(); draw(); }
-      edge = requestAnimationFrame(edgeStep);
+      if (!vx && !vy) return;
+      view.x += vx;
+      view.y += vy;
+      dirty.view = true;
+      place();
     };
     const move = (ev) => {
+      if (ev.pointerId !== id) return;
       pointer = { x: ev.clientX, y: ev.clientY };
       if (!moved) {
         if (Math.hypot(pointer.x - e.clientX, pointer.y - e.clientY) < SLOP) return;
@@ -292,38 +379,41 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         layout.hold(n);
         item.slot.classList.add('dragging');
         root.classList.add('dragging');
-        edge = requestAnimationFrame(edgeStep);
+        edgeTick = edge;
       }
       place();
+      paint('nodes');
     };
-    const up = () => {
+    const end = (ev) => {
+      if (ev.pointerId !== id) return;
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      cancelAnimationFrame(edge);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      gesture = null;
+      edgeTick = null;
       if (!moved) return;
-      n.pinned = true; // dropped cards stay where they were put
-      layout.release(n);
       item.slot.classList.remove('dragging');
       root.classList.remove('dragging');
-      dropped = true;
-      persist();
+      swallowClick();
+      layout.release(n);
+      paint('nodes');
     };
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  }
-  function edgeSpeed(p, len) {
-    if (p < EDGE) return ((EDGE - p) / EDGE) * EDGE_SPEED;
-    if (p > len - EDGE) return -((p - (len - EDGE)) / EDGE) * EDGE_SPEED;
-    return 0;
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return {
+      nodeId: n.id,
+      cancel: () => end({ pointerId: id }),
+    };
   }
 
   root.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest(CONTROL)) return;
-    stopGlide();
+    if (e.button !== 0 || e.target.closest?.(CONTROL)) return;
+    stopMotion();
+    gesture?.cancel();
     dropped = false;
     const item = itemOf(e.target);
-    if (item) cardStart(e, item);
-    else panStart(e);
+    gesture = item ? cardGesture(e, item) : panGesture(e);
   });
   root.addEventListener('click', (e) => {
     if (!dropped) return;
@@ -334,25 +424,33 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   root.addEventListener('dragstart', (e) => e.preventDefault());
   root.addEventListener('wheel', (e) => {
     e.preventDefault();
-    stopGlide();
+    stopMotion();
     const r = root.getBoundingClientRect();
     const unit = e.deltaMode === 1 ? 16 : 1;
     if (e.ctrlKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * unit * 0.01));
     else pan(-e.deltaX * unit, -e.deltaY * unit);
   }, { passive: false });
 
-  function setActive(id) {
-    if (id === activeId) return;
-    activeId = id;
-    draw();
-  }
-  root.addEventListener('pointerover', (e) => setActive(itemOf(e.target)?.node.id ?? null));
+  // The active card is the hovered one, or else the focused one. Its links come to the front.
+  root.addEventListener('pointerover', (e) => {
+    const id = itemOf(e.target)?.node.id ?? null;
+    if (id === hoverId) return;
+    hoverId = id;
+    paint('nodes');
+  });
   root.addEventListener('focusin', (e) => {
     const item = itemOf(e.target);
     if (!item) return;
-    setActive(item.node.id);
+    focusId = item.node.id;
+    paint('nodes');
     const r = rectOf(item.node);
-    if (!onScreen(r)) animate(centreView(r, view.k));
+    if (!onScreen(r)) animate(centreRect(r, view.k, size()));
+  });
+  root.addEventListener('focusout', (e) => {
+    const item = itemOf(e.target);
+    if (!item || itemOf(e.relatedTarget)?.node.id === item.node.id) return;
+    focusId = null;
+    paint('nodes');
   });
 
   const keys = new Map([
@@ -372,96 +470,101 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const act = keys.get(e.key);
     if (!act) return;
     e.preventDefault();
+    stopMotion();
     act();
   });
 
-  // Home spots: each group gets a block on a shelf, sized to its cards. A new card starts on a spiral
-  // round its block's centre; the sim then spreads it out.
-  function homesFor(byGroup, cell) {
-    const out = new Map();
-    let x = 0, y = 0, rowH = 0;
-    for (const g of groups) {
-      const members = byGroup.get(g.id);
-      if (!members) continue;
-      const cols = Math.ceil(Math.sqrt(members.length));
-      const w = cols * cell.w, h = Math.ceil(members.length / cols) * cell.h;
-      if (x > 0 && x + w > WRAP) { x = 0; y += rowH + SHELF_GAP; rowH = 0; }
-      out.set(g.id, { x: x + w / 2, y: y + h / 2 });
-      x += w + SHELF_GAP;
-      rowH = Math.max(rowH, h);
-    }
-    return out;
+  // Each card's own links, as buttons after the card in the tab order: Tab goes card, its links, next card.
+  // The link itself on the canvas takes no focus. Only the visible stops are rebuilt, and only when they change.
+  function syncStops(item) {
+    const mine = links.filter((l) => l.source === item.node.id || l.target === item.node.id);
+    const sig = mine.map((l) => `${l.id}|${linkName(l)}`).join('|');
+    if (sig === item.stopSig) return;
+    item.stopSig = sig;
+    const stops = item.slot.lastChild;
+    stops.replaceChildren(...mine.map((link) => {
+      const b = document.createElement('button');
+      b.className = 'link-stop';
+      b.textContent = linkName(link);
+      b.addEventListener('click', () => followLink(link));
+      return b;
+    }));
   }
-  const spot = (home, i, cell) => {
-    const r = Math.sqrt(i) * Math.max(cell.w, cell.h) * 0.6, a = i * 2.39996;
-    return { x: home.x + Math.cos(a) * r, y: home.y + Math.sin(a) * r };
-  };
+
+  function mountSlot(data) {
+    const slot = document.createElement('div');
+    slot.className = 'canvas-slot';
+    const stops = document.createElement('div');
+    stops.className = 'link-stops';
+    slot.append(renderCard(data), stops);
+    cardsLayer.append(slot);
+    return slot;
+  }
 
   // The board in: keeps every card whose data has not changed, adds new cards, removes gone ones.
-  // Saved positions come back exactly; only cards with no saved position are placed and settled.
+  // Saved positions come back exactly. A new card is placed near its group and nothing else moves. The first
+  // board is laid out by the simulation, on screen, after it has been painted.
   function show(board) {
     groups = board.groups;
+    const first = items.size === 0;
     const ids = new Set(board.nodes.map((n) => n.id));
-    for (const [id, item] of items) if (!ids.has(id)) { item.slot.remove(); items.delete(id); }
-    const created = new Set();
+    if (gesture?.nodeId && !ids.has(gesture.nodeId)) gesture.cancel();
+    for (const [id, item] of items) {
+      if (ids.has(id)) continue;
+      item.slot.remove();
+      items.delete(id);
+    }
+    const added = [];
     for (const data of board.nodes) {
       const item = items.get(data.id);
-      if (item && sameJson(item.data, data)) continue;
-      const slot = document.createElement('div');
-      slot.className = 'canvas-slot';
-      slot.append(renderCard(data));
-      cardsLayer.append(slot);
       if (item) {
-        item.slot.replaceWith(slot);
-        item.slot = slot;
+        if (sameJson(item.data, data)) continue;
+        item.slot.firstChild.replaceWith(renderCard(data));
         item.data = data;
         Object.assign(item.node, { group: data.group, subgroup: data.subgroup ?? null });
-      } else {
-        const node = { id: data.id, group: data.group, subgroup: data.subgroup ?? null, width: 0, height: 0, x: 0, y: 0, fx: null, fy: null, pinned: false, held: false };
-        items.set(data.id, { data, node, slot });
-        created.add(data.id);
+        continue;
       }
+      const node = {
+        id: data.id, group: data.group, subgroup: data.subgroup ?? null, width: 0, height: 0,
+        x: 0, y: 0, fx: null, fy: null, pinned: false, held: false, loose: false,
+      };
+      const slot = mountSlot(data);
+      items.set(data.id, { data, node, slot, stopSig: '' });
+      added.push(node);
     }
-
-    const all = [...items.values()];
-    for (const it of all) { it.node.width = it.slot.offsetWidth; it.node.height = it.slot.offsetHeight; }
-    const byGroup = new Map();
-    for (const { node } of all) byGroup.set(node.group, [...(byGroup.get(node.group) ?? []), node]);
-    const cell = all.reduce((c, { node }) => ({ w: Math.max(c.w, node.width + GAP), h: Math.max(c.h, node.height + GAP) }), { w: 0, h: 0 });
-    const homes = homesFor(byGroup, cell);
-
-    let needSim = false;
-    for (const { node } of all) {
-      const home = homes.get(node.group) ?? { x: 0, y: 0 };
-      node.homeX = home.x;
-      node.homeY = home.y;
-      if (!created.has(node.id)) continue;
-      const pos = known[node.id];
-      if (pos) {
-        [node.x, node.y, node.pinned] = pos;
-        if (node.pinned) { node.fx = node.x; node.fy = node.y; }
-      } else {
-        const s = spot(home, byGroup.get(node.group).indexOf(node), cell);
-        node.x = s.x; node.y = s.y;
-        needSim = true;
-      }
-    }
-
-    const nodes = all.map((i) => i.node);
     links = board.links.filter((l) => items.has(l.source) && items.has(l.target));
-    layout.setGraph(nodes, links);
-
-    const firstLoad = !view;
-    if (firstLoad) view = { x: 0, y: 0, k: 1 };
-    if (needSim) layout.settle(1);
-    if (firstLoad) {
-      // Settle now, so the first view frames where the cards end up, not where they start.
-      if (needSim) layout.tick(300);
-      const first = groups.find((g) => byGroup.has(g.id));
-      const target = first ? unionOf(byGroup.get(first.id).map(rectOf)) : { x: 0, y: 0, width: 0, height: 0 };
-      view = centreView(target, 1);
+    const nodes = [...items.values()].map((i) => i.node);
+    for (const item of items.values()) {
+      item.node.width = item.slot.offsetWidth;
+      item.node.height = item.slot.offsetHeight;
+      syncStops(item);
     }
-    draw();
+
+    const fresh = [];
+    for (const node of added) {
+      const pos = known[node.id];
+      if (pos) [node.x, node.y, node.pinned] = pos;
+      else fresh.push(node);
+    }
+    if (fresh.length && first) startSpots(fresh, groups);
+    if (fresh.length && !first) {
+      const placed = nodes.filter((n) => !fresh.includes(n));
+      for (const node of fresh) {
+        const spot = placeNew(node, placed, groups);
+        node.x = spot.x;
+        node.y = spot.y;
+        placed.push(node);
+      }
+    }
+    layout.setGraph(nodes, links, groups);
+    if (fresh.length && first) layout.loosen(fresh);
+
+    if (!view) {
+      const lead = groups.find((g) => nodes.some((n) => n.group === g.id));
+      const rs = lead ? nodes.filter((n) => n.group === lead.id).map(rectOf) : [];
+      view = rs.length ? centreRect(unionOf(rs), 1, size()) : { x: 0, y: 0, k: 1 };
+    }
+    paint('nodes');
     scheduleSave();
   }
 

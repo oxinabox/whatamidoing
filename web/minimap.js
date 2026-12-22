@@ -1,59 +1,92 @@
-// Minimap: every card as a small rectangle, the screen as a frame. Click or drag inside it to move the view.
-const MAX_W = 180, MAX_H = 120, PAD = 120;
+// Minimap: every card as a block in its group's colour, and the view as a frame. A fixed size. Click or drag
+// inside it to move the view. It takes focus and has a name; the page's arrow keys move the view.
+const W = 180, H = 120, PAD = 80;
 const NS = 'http://www.w3.org/2000/svg';
 
-export function createMinimap(el, { onMove }) {
+export function createMinimap(host, { onMove }) {
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('class', 'canvas-minimap-svg');
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', 'Minimap of the board');
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+  svg.setAttribute('role', 'application');
+  svg.setAttribute('aria-label', 'Minimap of the board: click or drag to move the view, or use the arrow keys');
+  svg.setAttribute('tabindex', '0');
   const frame = document.createElementNS(NS, 'rect');
   frame.setAttribute('class', 'frame');
   svg.append(frame);
-  el.append(svg);
-  let dots = [], last = null;
+  host.append(svg);
+  let dots = [];
+  let cards = null; // the bounds of the cards, when there are any
+  let map = { x: 0, y: 0, s: 1 }; // the world point at the top left, and screen pixels per world px
 
-  function update({ rects, view, size }) {
-    if (!rects.length || !size.width) return;
-    const fx = -view.x / view.k, fy = -view.y / view.k, fw = size.width / view.k, fh = size.height / view.k;
-    const x0 = Math.min(fx, ...rects.map((r) => r.x)) - PAD / 4, y0 = Math.min(fy, ...rects.map((r) => r.y)) - PAD / 4;
-    const x1 = Math.max(fx + fw, ...rects.map((r) => r.x + r.width)) + PAD / 4;
-    const y1 = Math.max(fy + fh, ...rects.map((r) => r.y + r.height)) + PAD / 4;
-    const bw = x1 - x0, bh = y1 - y0, s = Math.min(MAX_W / bw, MAX_H / bh);
-    svg.setAttribute('width', bw * s);
-    svg.setAttribute('height', bh * s);
-    svg.setAttribute('viewBox', `${x0} ${y0} ${bw} ${bh}`);
-    while (dots.length < rects.length) {
+  // Shows `box` centred, in the minimap's own shape, so blocks are not stretched.
+  function showBox(b) {
+    const vw = Math.max(b.width, (b.height * W) / H), vh = (vw * H) / W;
+    const x = b.x + b.width / 2 - vw / 2, y = b.y + b.height / 2 - vh / 2;
+    svg.setAttribute('viewBox', `${x} ${y} ${vw} ${vh}`);
+    map = { x, y, s: W / vw };
+  }
+
+  function fit(view, size) {
+    const f = { x: -view.x / view.k, y: -view.y / view.k, width: size.width / view.k, height: size.height / view.k };
+    frame.setAttribute('x', f.x);
+    frame.setAttribute('y', f.y);
+    frame.setAttribute('width', f.width);
+    frame.setAttribute('height', f.height);
+    const b = cards ? union(cards, f) : f;
+    showBox({ x: b.x - PAD, y: b.y - PAD, width: b.width + 2 * PAD, height: b.height + 2 * PAD });
+  }
+
+  // Cards: [{ rect, group }]. Only called when the cards change; a pan calls frame alone.
+  function update(list, view, size) {
+    while (dots.length < list.length) {
       const d = document.createElementNS(NS, 'rect');
       d.setAttribute('class', 'card-dot');
       svg.insertBefore(d, frame);
       dots.push(d);
     }
-    while (dots.length > rects.length) dots.pop().remove();
-    rects.forEach((r, i) => {
-      dots[i].setAttribute('x', r.x); dots[i].setAttribute('y', r.y);
-      dots[i].setAttribute('width', r.width); dots[i].setAttribute('height', r.height);
+    while (dots.length > list.length) dots.pop().remove();
+    list.forEach(({ rect, group }, i) => {
+      const d = dots[i];
+      d.setAttribute('x', rect.x);
+      d.setAttribute('y', rect.y);
+      d.setAttribute('width', rect.width);
+      d.setAttribute('height', rect.height);
+      d.setAttribute('data-group', group);
     });
-    frame.setAttribute('x', fx); frame.setAttribute('y', fy);
-    frame.setAttribute('width', fw); frame.setAttribute('height', fh);
-    last = { x0, y0, s };
+    cards = list.length ? boundsOf(list.map((l) => l.rect)) : null;
+    fit(view, size);
   }
 
   const toWorld = (e) => {
     const r = svg.getBoundingClientRect();
-    return { x: last.x0 + (e.clientX - r.left) / last.s, y: last.y0 + (e.clientY - r.top) / last.s };
+    return { x: map.x + (e.clientX - r.left) / map.s, y: map.y + (e.clientY - r.top) / map.s };
   };
   svg.addEventListener('pointerdown', (e) => {
-    if (!last) return;
     svg.setPointerCapture(e.pointerId);
     const p = toWorld(e);
     onMove(p.x, p.y);
   });
   svg.addEventListener('pointermove', (e) => {
-    if (!last || !svg.hasPointerCapture(e.pointerId)) return;
+    if (!svg.hasPointerCapture(e.pointerId)) return;
     const p = toWorld(e);
     onMove(p.x, p.y);
   });
 
-  return { update };
+  return { cards: update, frame: (view, size) => fit(view, size) };
+}
+
+function boundsOf(rects) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rects) {
+    x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
+    x1 = Math.max(x1, r.x + r.width); y1 = Math.max(y1, r.y + r.height);
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+function union(a, b) {
+  const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+  const x1 = Math.max(a.x + a.width, b.x + b.width), y1 = Math.max(a.y + a.height, b.y + b.height);
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }

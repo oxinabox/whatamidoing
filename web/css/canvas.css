@@ -42,10 +42,40 @@
 .canvas-slot.dragging { z-index: 2; }
 
 /* Cards bob very slightly at rest. Off under reduced motion. */
-.canvas-slot > * { animation: canvas-bob 7s ease-in-out infinite; }
+.canvas-slot > .card { animation: canvas-bob 7s ease-in-out infinite; }
 @keyframes canvas-bob { 50% { transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) {
-  .canvas-slot > * { animation: none; }
+  .canvas-slot > .card { animation: none; }
+}
+
+/* A card's links, in the tab order after it. Hidden until one has focus. */
+.link-stops {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.link-stop {
+  font: inherit;
+  font-size: 12px;
+  color: var(--button-ink);
+  background: var(--button-bg);
+  border: 2px solid var(--button-border);
+  border-radius: var(--radius);
+  padding: 2px 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.link-stop:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .canvas-slot :focus-visible,
@@ -86,20 +116,31 @@
   top: 0;
   z-index: 4;
   white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .canvas-minimap-svg {
   display: block;
+  width: 180px;
+  height: 120px;
   background: var(--panel-bg);
   border: 2px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--panel-shadow);
   cursor: pointer;
 }
-.canvas-minimap-svg .card-dot { fill: var(--ink-soft); }
+.canvas-minimap-svg .card-dot { stroke: none; }
+.canvas-minimap-svg .card-dot[data-group="my-prs"] { fill: var(--group-my-prs-bg); }
+.canvas-minimap-svg .card-dot[data-group="could-review"] { fill: var(--group-could-review-bg); }
+.canvas-minimap-svg .card-dot[data-group="my-tasks"] { fill: var(--group-my-tasks-bg); }
+.canvas-minimap-svg .card-dot[data-group="open-todos"] { fill: var(--group-open-todos-bg); }
+.canvas-minimap-svg .card-dot[data-group="in-review"] { fill: var(--group-in-review-bg); }
+.canvas-minimap-svg .card-dot[data-group="linked"] { fill: var(--group-linked-bg); }
 .canvas-minimap-svg .frame {
   fill: none;
   stroke: var(--focus);
-  stroke-width: 2;
+  stroke-width: 3;
   vector-effect: non-scaling-stroke;
 }

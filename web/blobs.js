@@ -3,8 +3,8 @@
 
 const NS = 'http://www.w3.org/2000/svg';
 // A group's padding leaves room for its title above the top of a subgroup, which sits closer to its cards.
-const GROUP_PAD = 44;
-const SUB_PAD = 8;
+export const GROUP_PAD = 44;
+export const SUB_PAD = 8;
 const TITLE_TOP = 10;
 const f = (v) => Math.round(v * 10) / 10;
 
