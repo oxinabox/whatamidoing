@@ -645,14 +645,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     return slot;
   }
 
-  // A card in a new group or subgroup is placed like a new one. One the person pulled out on a tether (dropped there, so
-  // pinned) stays, and only its arm goes to the new cloud.
-  const replaced = (node, home) => homeOf(node) !== home && !(node.tether && node.pinned && node.group != null);
-
   // The board in: keeps every card whose data has not changed, adds new cards, removes gone ones.
   // Saved positions come back exactly. A board with nothing saved is placed from nothing, hidden until it is done.
   // Otherwise a new card goes to the free space nearest its repo, a card that changed its group or subgroup goes to its
-  // new one like a new card, a card that has grown makes room, and nothing else moves.
+  // new one like a new card, cards that now lie on each other are moved apart, and nothing else moves.
   function show(board) {
     if (dragging) { pendingBoard = board; return; } // nothing changes under a drag: the drop applies it
     groups = board.groups;
@@ -664,13 +660,13 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       items.delete(id);
     }
     const added = [];
-    const changed = new Map(); // node -> {home, width, height} as they were before this board
+    const homes = new Map(); // node -> the group and subgroup it was in before this board
     for (const data of board.nodes) {
       const item = items.get(data.id);
       if (item) {
         if (sameJson(item.data, data)) continue;
         const { node } = item;
-        changed.set(node, { home: homeOf(node), width: node.width, height: node.height });
+        homes.set(node, homeOf(node));
         const focused = item.slot.firstChild === document.activeElement;
         item.slot.firstChild.replaceWith(renderCard(data));
         if (focused) refocus(item.slot.firstChild);
@@ -687,7 +683,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       added.push(node);
     }
     links = board.links.filter((l) => items.has(l.source) && items.has(l.target));
-    const nodes = [...items.values()].map((i) => i.node);
+    const nodes = board.nodes.map((d) => items.get(d.id).node); // the board's order, so placing is always the same
     for (const item of items.values()) {
       item.node.width = item.slot.offsetWidth;
       item.node.height = item.slot.offsetHeight;
@@ -699,23 +695,23 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       const pos = known[node.id];
       if (!pos) { fresh.push(node); continue; }
       [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
-      const [home, width, height] = pos.slice(4); // a save from before these were kept counts as unchanged
-      if (home !== undefined) changed.set(node, { home, width, height });
+      if (pos[4] !== undefined) homes.set(node, pos[4]); // a save from before homes were kept counts as unchanged
     }
-    const moved = [], grown = [];
-    for (const [node, was] of placing ? [] : changed) { // a board still being placed places every card itself
-      if (replaced(node, was.home)) { Object.assign(node, { pinned: false, tether: 0 }); moved.push(node); }
-      else if (node.width > was.width + 0.5 || node.height > was.height + 0.5) grown.push(node);
-    }
+    // A board still being placed places every card itself.
+    const rehomed = placing ? [] : nodes.filter((n) => homes.has(n) && homes.get(n) !== homeOf(n));
+    // A card in a new home is placed like a new one. One the person pulled out on a tether (dropped there, so pinned)
+    // stays, and only its arm goes to the new cloud.
+    const moved = new Set(rehomed.filter((n) => !(n.tether && n.pinned && n.group != null)));
+    for (const node of moved) Object.assign(node, { pinned: false, tether: 0 });
     layout.setGraph(nodes, links, groups);
     if (fresh.length && !nodes.some((n) => known[n.id])) {
       for (const { slot } of items.values()) slot.classList.add('placing');
       placing = true;
       layout.placeAll(nodes);
-    } else if (!placing && (fresh.length || changed.size)) { // nothing is saved of a board still being placed
+    } else if (!placing) { // nothing is moved or saved of a board still being placed
       // One at a time, each against the cards that have a place: a card still waiting is not a neighbour.
-      const waiting = new Set([...moved, ...fresh]), queue = [...waiting];
-      layout.makeRoom(grown, waiting);
+      const waiting = new Set([...moved, ...fresh]), queue = nodes.filter((n) => waiting.has(n));
+      const separated = layout.separate(waiting);
       const placed = new Set(nodes.filter((n) => !waiting.has(n)).map((n) => n.id));
       while (queue.length) {
         const node = takeNext(queue, placed, links);
@@ -727,9 +723,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         placed.add(node.id);
         items.get(node.id).slot.classList.add('arriving');
       }
-      // Only when a card's record changed (it moved, grew, is new, or the save is older): a board that came in part must
-      // not wipe the places of the cards it lacks.
-      if (Object.entries(savedOf(nodes)).some(([id, record]) => !sameJson(record, known[id]))) persist();
+      // Only when something moved or a home is not recorded yet (a new card, a new home, an older save): a board that
+      // came in part must not wipe the places of the cards it lacks.
+      if (separated || nodes.some((n) => known[n.id]?.[4] !== homeOf(n))) persist();
     }
     if (!layout.busy()) startView();
     paint('nodes');
