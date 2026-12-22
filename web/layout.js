@@ -987,6 +987,8 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       }
       if (held && !byId.has(held.id)) { backToStarts(); held = null; followers = []; pending = false; }
     },
+    // Ends a drop's easing: every card is where it was going.
+    settle: settleAtGoals,
     // The away subgroups, as "group/sub", for saving.
     away() {
       return [...away];
@@ -1217,8 +1219,9 @@ export function createPositionStore(storage, key = 'whatamidoing.canvas.2') {
     save(state) {
       try {
         storage.setItem(key, JSON.stringify(state));
+        return true;
       } catch {
-        // Storage is full or blocked: the board works on, unsaved.
+        return false; // storage is full or blocked: the board works on, unsaved
       }
     },
   };

@@ -10,7 +10,7 @@ const canvas = createCanvas({
   renderCard,
   createLinks,
   createBlobs,
-  storage: localStorage,
+  storage: { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) }, // reading `localStorage` can throw
   reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
 });
 

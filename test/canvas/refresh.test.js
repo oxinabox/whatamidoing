@@ -310,14 +310,17 @@ const sourced = (nodes, failed = null) => {
 };
 const full = (storage) => Object.assign(storage, { setItem() { throw new Error('QuotaExceededError'); } });
 
-function drag(view, id, dx, dy) {
-  const target = view.slot(id).firstChild;
-  view.root.dispatchEvent(new FakeEvent('pointerdown', { button: 0, pointerId: 1, clientX: 400, clientY: 300, target, timeStamp: 0 }));
-  for (const type of ['pointermove', 'pointerup']) {
-    env.window.dispatchEvent(new FakeEvent(type, { pointerId: 1, clientX: 400 + dx, clientY: 300 + dy }));
-  }
-  env.runFrames();
+// Presses on `target` and moves by (dx, dy). The returned function lets go.
+function press(view, target, dx, dy) {
+  const at = (x, y) => ({ button: 0, pointerId: 1, clientX: x, clientY: y, target, timeStamp: 0 });
+  view.root.dispatchEvent(new FakeEvent('pointerdown', at(400, 300)));
+  env.window.dispatchEvent(new FakeEvent('pointermove', at(400 + dx, 300 + dy)));
+  return () => {
+    env.window.dispatchEvent(new FakeEvent('pointerup', at(400 + dx, 300 + dy)));
+    env.runFrames();
+  };
 }
+const drag = (view, id, dx, dy) => press(view, view.slot(id).firstChild, dx, dy)();
 
 // A card as the person left it: drawn there, and saved there with its pin and tether.
 function assertPlaced(view, id, record, { stored = record } = {}) {
@@ -352,7 +355,9 @@ for (const failed of ['github', 'linear']) {
           const dragged = [x + 40, y + 30, true, GROUP_TETHER];
           const kept = broken ? MINE_AT['pr:mine'] : dragged;
           b?.show(sourced(CARDS)); // the other tab's ordinary poll
+          if (b) assert.deepEqual(b.at()['pr:mine'], kept.slice(0, 2), 'the other tab takes over what was saved');
           b?.show(sourced(OTHERS, failed));
+          b?.show(sourced(change(CARDS, 'pr:mine', { group: 'open-todos' }))); // the board itself now changes the card
           b?.show(sourced(CARDS));
           a.show(sourced(OTHERS, failed));
           a.show(sourced(CARDS));
@@ -396,6 +401,61 @@ test('two tabs each keep what the other one dragged', () => {
   a.show(sourced(CARDS));
   assert.deepEqual(saved(a.storage).nodes['pr:mine'].slice(0, 2), [2440, 1530]);
   assert.deepEqual(saved(a.storage).nodes['ticket:MINE'].slice(0, 2), [2960, 1530]);
+});
+
+test('a tab that has not heard of a drag takes it over before the board changes that card', () => {
+  const a = open(sourced(CARDS), MINE_AT);
+  const b = open(sourced(CARDS), null, a.storage);
+  drag(a, 'pr:mine', 40, 30);
+  b.show(sourced(change(CARDS, 'pr:mine', { group: 'open-todos' }))); // pulled out, so it stays; only its group changes
+  assert.deepEqual(b.at()['pr:mine'], [2440, 1530]);
+  assert.deepEqual(saved(a.storage).nodes['pr:mine'], [2440, 1530, true, GROUP_TETHER, 'open-todos/']);
+});
+
+test('a board that arrives during a drag takes over the other tab after the drop', () => {
+  const a = open(sourced(CARDS), MINE_AT);
+  const b = open(sourced(CARDS), null, a.storage);
+  drag(a, 'pr:mine', 40, 30);
+  const drop = press(b, b.slot('ticket:MINE').firstChild, -40, 30);
+  b.show(sourced(CARDS));
+  assert.deepEqual(b.at()['pr:mine'], [2400, 1500], 'nothing is taken over under a drag');
+  drop();
+  assert.deepEqual(b.at()['pr:mine'], [2440, 1530]);
+  assert.deepEqual(b.at()['ticket:MINE'], [2960, 1530]);
+});
+
+test('whoever drags a card last wins', () => {
+  const a = open(sourced(CARDS), MINE_AT);
+  const b = open(sourced(CARDS), null, a.storage);
+  drag(a, 'pr:mine', 40, 30);
+  drag(b, 'pr:mine', -40, -30); // from where the second tab still has it
+  for (const view of [a, b]) view.show(sourced(CARDS));
+  assert.deepEqual([a.at()['pr:mine'], b.at()['pr:mine']], [[2360, 1470], [2360, 1470]]);
+  assert.deepEqual(saved(a.storage).nodes['pr:mine'].slice(0, 2), [2360, 1470]);
+});
+
+test('a board that arrives while a dropped cloud is still easing does not undo what is taken over', () => {
+  const a = open(sourced(CARDS), MINE_AT);
+  const b = open(sourced(CARDS), null, a.storage);
+  drag(a, 'pr:mine', 40, 30);
+  const cloud = env.document.createElement('path');
+  cloud.setAttribute('data-blob', 'open-todos');
+  b.root.append(cloud);
+  const drop = press(b, cloud, -200, -200);
+  b.show(sourced(CARDS));
+  drop(); // the waiting board is applied at once, before a frame has eased anything
+  assert.deepEqual(b.at()['pr:mine'], [2440, 1530]);
+  assert.deepEqual(saved(a.storage).nodes['pr:mine'].slice(0, 2), [2440, 1530]);
+});
+
+test('with storage blocked, the board works, and what is dragged stays while the page is open', () => {
+  const refuse = () => { throw new Error('SecurityError'); };
+  const view = open(sourced(CARDS), null, { getItem: refuse, setItem: refuse });
+  drag(view, 'pr:mine', 40, 30);
+  const dropped = view.at()['pr:mine'];
+  view.show(sourced(OTHERS, 'linear'));
+  view.show(sourced(CARDS));
+  assert.deepEqual(view.at()['pr:mine'], dropped);
 });
 
 test('a card that another tab has already placed goes to that place', () => {

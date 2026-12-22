@@ -20,16 +20,22 @@ const HINT = { inset: 0, height: 24, char: 6.4, pad: 16 }; // edge hints: flush 
 const CONTROL = 'button, input, textarea, select, .canvas-controls';
 const TYPING = /^(input|textarea|select)$/i;
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A three-way merge of lists of keys: `base` with both what `theirs` and what `mine` added to it or took from it.
+const mergeKeys = (base, theirs, mine) => [...new Set([
+  ...theirs.filter((key) => mine.includes(key) || !base.includes(key)),
+  ...mine.filter((key) => !base.includes(key)),
+])];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 
 export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null }) {
   const store = createPositionStore(storage);
   const saved = store.load();
-  // Open tabs share one saved layout. These three are what this tab last saw of it, so it can tell what it has changed.
-  let known = saved.nodes ?? {};
+  // Open tabs share one saved layout. `known` is each card's record as this tab has it, so it can tell what it has
+  // changed itself. `seen` is what storage last showed this tab, so it can tell what another tab has changed.
+  const known = { ...saved.nodes }, seen = { ...saved.nodes };
   let knownView = saved.view ? { ...saved.view } : null;
-  let knownAway = saved.away ?? [];
+  let knownAway = saved.away ?? [], seenAway = knownAway;
   let view = saved.view ?? { x: 0, y: 0, k: 1 }; // until a start view is chosen, it is the default
   let viewSet = saved.view !== null && saved.view !== undefined;
   const back = [];
@@ -239,15 +245,35 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       delete nodes[id];
       delete known[id];
     }
-    const kept = (stored.away ?? []).filter((key) => away.includes(key) || !knownAway.includes(key));
-    store.save({
+    const wrote = store.save({
       view: viewChanged || !stored.view ? view : stored.view,
       nodes,
-      away: [...new Set([...kept, ...away.filter((key) => !knownAway.includes(key))])],
+      away: mergeKeys(knownAway, stored.away ?? [], away),
     });
     Object.assign(known, Object.fromEntries(changed));
+    if (wrote) { // only what this tab wrote: the rest of what is stored it has not taken over yet
+      Object.assign(seen, Object.fromEntries(changed));
+      for (const id of gone) delete seen[id];
+      seenAway = mergeKeys(knownAway, seenAway, away);
+    }
     knownView = { ...view };
     knownAway = away;
+  }
+  // Takes over what another tab has changed since this one last saw the saved layout. The view stays this tab's own.
+  // A write of this tab's own that failed is not such a change: storage then still shows what was seen.
+  function takeOver() {
+    const stored = store.load();
+    const ids = new Set();
+    for (const [id, record] of Object.entries(stored.nodes ?? {})) {
+      if (sameJson(record, seen[id])) continue;
+      seen[id] = known[id] = record;
+      ids.add(id);
+    }
+    const theirs = stored.away ?? [];
+    const away = mergeKeys(seenAway, theirs, layout.away());
+    knownAway = mergeKeys(seenAway, theirs, knownAway);
+    seenAway = theirs;
+    return { ids, away };
   }
   // The layout has come to rest, after a first placement or a drop. A placed board is drawn and shown by the next
   // frame, and a board with no stored view starts on the centre group, which is only known now.
@@ -733,12 +759,11 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       syncStops(item);
     }
 
-    let stored; // another tab may have placed a card that this one has never seen
-    for (const node of added) {
-      const pos = known[node.id] ?? (stored ??= store.load().nodes ?? {})[node.id];
-      if (!pos) continue;
-      known[node.id] = pos;
-      [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
+    layout.settle(); // a drop still easing goes where it was going first, so it cannot undo what is taken over
+    const theirs = takeOver(); // never under a drag: the board waits for the drop
+    for (const node of [...added, ...nodes.filter((n) => theirs.ids.has(n.id))]) {
+      const pos = known[node.id];
+      if (pos) [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
     }
     // The saved group is the one baseline: a card now in another group or subgroup is placed there like a new one.
     // One the person pulled out on a tether (dropped there, so pinned) stays, and only its arm goes to the new cloud.
@@ -747,7 +772,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       return home !== undefined && home !== homeOf(n) && !(n.tether && n.pinned && n.group != null);
     }));
     for (const node of moved) Object.assign(node, { pinned: false, tether: 0 });
-    layout.setGraph(nodes, links, groups);
+    layout.setGraph(nodes, links, groups, theirs.away);
     // A board with no saved place at all is placed from nothing, and again if a newer board comes meanwhile. A card
     // with a saved place always gets it: then only the others are placed.
     if (!nodes.some((n) => known[n.id]) && (placing || nodes.length)) {
