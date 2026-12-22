@@ -770,6 +770,24 @@
       "priority": "Low",
       "labels": [],
       "description": "Choose the logo for the board."
+    },
+    {
+      "id": "ticket:ROCK-150",
+      "kind": "ticket",
+      "title": "Backfill the old exports",
+      "url": "https://linear.app/acme/issue/ROCK-150",
+      "group": "linked",
+      "subgroup": null,
+      "extra": true,
+      "avatarUrl": null,
+      "identifier": "ROCK-150",
+      "status": "Backlog",
+      "statusType": "backlog",
+      "assignee": null,
+      "mine": false,
+      "priority": null,
+      "labels": [],
+      "description": null
     }
   ],
   "links": [
@@ -777,6 +795,13 @@
       "id": "blocked-by:ticket:ROCK-101->ticket:ROCK-130",
       "source": "ticket:ROCK-101",
       "target": "ticket:ROCK-130",
+      "kind": "blocked-by",
+      "resolved": false
+    },
+    {
+      "id": "blocked-by:ticket:ROCK-103->ticket:ROCK-150",
+      "source": "ticket:ROCK-103",
+      "target": "ticket:ROCK-150",
       "kind": "blocked-by",
       "resolved": false
     },
