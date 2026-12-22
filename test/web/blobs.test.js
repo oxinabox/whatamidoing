@@ -408,12 +408,23 @@ test('a drawn arm starts at the nearest point of the cards hull to its far card'
   const svg = doc.createElementNS('svg', 'svg');
   const titles = doc.createElementNS('svg', 'svg');
   const draw = createBlobs(svg, { titles });
-  // The hull of the two card centres is the segment from (120, 55) to (420, 55). The far centre (1000, 450) is
-  // nearest its end at (420, 55), and the arm's outline starts ARM_PAD = 30 px out from that point.
-  draw.update([{ id: 'g', title: 'Mine', group: 'my-prs', parent: null, rects: [rect(0, 0, 240, 110), rect(300, 0, 240, 110)], tethers: [rect(900, 400, 200, 100)] }], 1);
-  const rim = svg.children.flatMap((g) => g.children).find((n) => n.classes.has('arm-rim'));
-  const [x, y] = numbers(rim.getAttribute('d'));
-  assert.ok(Math.abs(Math.hypot(x - 420, y - 55) - 30) < 0.2, `the outline starts at ${x}, ${y}`);
+  // The hull of the two card centres is the segment from (120, 55) to (420, 55). The arm's outline starts ARM_PAD =
+  // 30 px out from the hull point nearest its far card. A far card at (1000, 450) is nearest the end (420, 55); one
+  // at (270, 450) is nearest the middle (270, 55), which no card centre is, so only the hull can give it.
+  const cases = [
+    { far: rect(900, 400, 200, 100), start: [420, 55] },
+    { far: rect(170, 400, 200, 100), start: [270, 55] },
+  ];
+  for (const { far, start } of cases) {
+    const doc = fakeDocument();
+    const svg = doc.createElementNS('svg', 'svg');
+    const titles = doc.createElementNS('svg', 'svg');
+    const draw = createBlobs(svg, { titles });
+    draw.update([{ id: 'g', title: 'Mine', group: 'my-prs', parent: null, rects: [rect(0, 0, 240, 110), rect(300, 0, 240, 110)], tethers: [far] }], 1);
+    const rim = svg.children.flatMap((g) => g.children).find((n) => n.classes.has('arm-rim'));
+    const [x, y] = numbers(rim.getAttribute('d'));
+    assert.ok(Math.abs(Math.hypot(x - start[0], y - start[1]) - 30) < 0.2, `far ${far.x}: the outline starts at ${x}, ${y}, not ${start}`);
+  }
 });
 
 test('an arm does not jump as its far card goes all the way round the group and in and out, 1 px a step', () => {
