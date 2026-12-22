@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { createGithubClient } from '../src/sources/github-client.js';
 import { fetchGithub } from '../src/sources/github.js';
-import { readLinear } from '../src/sources/linear.js';
+import { loadLinear as loadLinearSnapshot } from '../src/sources/linear-api.js';
 import { buildBoard } from '../src/model/board.js';
 import { browserEnv } from '../src/browser.js';
 import { createStore } from '../src/store.js';
@@ -55,7 +55,8 @@ async function main() {
   const { graphql, rest } = createGithubClient({ token: await githubToken(), fetch: globalThis.fetch });
   const store = createStore({
     loadGithub: () => fetchGithub({ org, graphql, rest }),
-    loadLinear: () => readLinear({ path: linearPath }),
+    // The key comes from the environment or .env. Without one, the saved file is read, as before.
+    loadLinear: () => loadLinearSnapshot({ apiKey: process.env.LINEAR_API_KEY, staticPath: linearPath }),
     build: buildBoard,
     intervalMs: refreshMs,
   });

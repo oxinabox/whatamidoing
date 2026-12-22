@@ -177,6 +177,31 @@ test('a source that fails before any good snapshot gives null and its error', as
   store.stop();
 });
 
+test('no active cycle drops the old cycle at once and shows its message, not the old tickets', async () => {
+  let fail = null;
+  let input;
+  const store = createStore({
+    loadGithub: async () => github,
+    loadLinear: async () => {
+      if (fail) throw fail;
+      return linear;
+    },
+    build: (built) => {
+      input = built;
+      return {};
+    },
+  });
+  await store.refresh();
+  assert.equal(input.linear, linear);
+
+  fail = Object.assign(new Error('Linear has no active cycle right now.'), { code: 'no-active-cycle' });
+  await store.refresh();
+  assert.equal(input.linear, null);
+  assert.equal(input.errors.linear, 'Linear has no active cycle right now.');
+  assert.equal(input.github, github);
+  store.stop();
+});
+
 test('a loader that throws something other than an Error still gives a message string', async () => {
   let input;
   const store = createStore({

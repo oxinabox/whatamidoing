@@ -1,6 +1,6 @@
 // Reads the active cycle and its tickets from Linear's GraphQL API. Sends queries only, never a mutation.
 import { setTimeout as wait } from 'node:timers/promises';
-import { checkShape, pageRule, pick, schema } from './linear.js';
+import { checkShape, pageRule, pick, readLinear, schema } from './linear.js';
 
 const ENDPOINT = 'https://api.linear.app/graphql';
 const RETRY_WAITS_MS = [100, 200];
@@ -171,4 +171,11 @@ export async function fetchLinear({ apiKey, fetch = globalThis.fetch }) {
   } catch (err) {
     throw cleanError(err, apiKey);
   }
+}
+
+// With a key, reads Linear live. Without one, reads the saved file. A live failure is thrown and never
+// replaced by the file, so the store keeps its last good data and shows the error.
+export function loadLinear({ apiKey, staticPath, fetch }) {
+  const key = apiKey?.trim();
+  return key ? fetchLinear({ apiKey: key, fetch }) : readLinear({ path: staticPath });
 }

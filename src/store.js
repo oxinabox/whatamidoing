@@ -15,6 +15,8 @@ export function createStore({ loadGithub, loadLinear, build, intervalMs }) {
       snapshots[name] = await loader();
       errors[name] = null;
     } catch (error) {
+      // No active cycle is an answer, not a failure: the old cycle's tickets must go, not be kept.
+      if (error?.code === 'no-active-cycle') snapshots[name] = null;
       errors[name] = error instanceof Error ? error.message : String(error);
     }
   }
