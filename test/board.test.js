@@ -91,6 +91,17 @@ test('a duplicate blocker counts as finished, and a backlog blocker does not', (
   assert.equal(resolvedOf('ticket:ROCK-902'), false);
 });
 
+test('a branch whose head commit has no name or login is authored by unknown', () => {
+  const changed = JSON.parse(JSON.stringify(github));
+  for (const b of changed.branches) {
+    if (b.name === 'feat/old-api' && b.repository.nameWithOwner === 'acme/rocket') {
+      b.headCommit.author = { name: null, login: null, avatarUrl: null };
+    }
+  }
+  const built = buildBoard({ github: changed, linear, errors: { github: null, linear: null }, now: NOW });
+  assert.equal(built.nodes.find((n) => n.id === 'branch:acme/rocket:feat/old-api').author, 'unknown');
+});
+
 test('with no GitHub snapshot the board is tickets only, and says why', () => {
   const built = buildBoard({ github: null, linear, errors: { github: 'GitHub did not answer', linear: null }, now: NOW });
   assert.equal(built.sources.github.fetchedAt, null);

@@ -168,7 +168,7 @@ A ticket that is only a blocker outside the cycle is built from its inverse-rela
 |---|---|---|---|
 | `repo` | string | no | `owner/repo`. |
 | `ci` | string or null | yes | |
-| `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login. |
+| `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login, or `unknown` when neither is set. |
 | `alreadyMerged` | bool | no | `mergedPr` is not null. |
 
 A branch's `title` is its name. Its `url` is `https://github.com/<owner>/<repo>/compare/<default>...<name>`, or the merged PR's url when `alreadyMerged`. Its `avatarUrl` is the head commit author's avatar, or null.
