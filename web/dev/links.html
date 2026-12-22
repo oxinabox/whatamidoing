@@ -47,15 +47,13 @@
     { id: 'ticket:ROCK-130', kind: 'ticket', x: 800, y: 110, width: 240, height: 110, text: 'ROCK-130', sub: 'unfinished blocker' },
     { id: 'branch:acme/rocket:feat/old-api', kind: 'branch', x: 800, y: 360, width: 240, height: 90, text: 'feat/old-api', sub: 'branch, no PR' },
     { id: 'ticket:ROCK-101', kind: 'mine', x: 800, y: 600, width: 240, height: 110, text: 'ROCK-101', sub: 'mine, blocked' },
-    { id: 'ticket:ROCK-131', kind: 'ticket', x: 1180, y: 360, width: 240, height: 110, text: 'ROCK-131', sub: 'far away, finished' },
-    { id: 'ticket:ROCK-110', kind: 'ticket', x: 1180, y: 860, width: 240, height: 110, text: 'ROCK-110', sub: 'blocked, done blocker' },
+    { id: 'ticket:ROCK-110', kind: 'ticket', x: 1180, y: 860, width: 240, height: 110, text: 'ROCK-110', sub: 'open todo' },
   ];
   const rects = new Map(cards.map((c) => [c.id, { x: c.x, y: c.y, width: c.width, height: c.height }]));
   const rect = (id) => rects.get(id);
 
   const links = [
     { id: 'blocked-by:ticket:ROCK-101->ticket:ROCK-130', source: 'ticket:ROCK-101', target: 'ticket:ROCK-130', kind: 'blocked-by', resolved: false },
-    { id: 'blocked-by:ticket:ROCK-110->ticket:ROCK-131', source: 'ticket:ROCK-110', target: 'ticket:ROCK-131', kind: 'blocked-by', resolved: true },
     { id: 'stack:pr:acme/rocket#120->pr:acme/rocket#121', source: 'pr:acme/rocket#120', target: 'pr:acme/rocket#121', kind: 'stack' },
     { id: 'stack:pr:acme/rocket#121->branch:acme/rocket:feat/old-api', source: 'pr:acme/rocket#121', target: 'branch:acme/rocket:feat/old-api', kind: 'stack' },
     { id: 'ticket-pr:ticket:ROCK-101->pr:acme/rocket#101', source: 'ticket:ROCK-101', target: 'pr:acme/rocket#101', kind: 'ticket-pr' },
@@ -65,7 +63,6 @@
     { id: 'group:my-prs', title: 'My CBH PRs', group: 'my-prs', parent: null, rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121'), rect('pr:acme/rocket#101')], tethers: [] },
     { id: 'sub:my-prs:acme-rocket', title: 'acme/rocket', group: 'my-prs', parent: 'group:my-prs', rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121')], tethers: [] },
     { id: 'group:in-review', title: 'In review', group: 'in-review', parent: null, rects: [rect('ticket:ROCK-130')], tethers: [] },
-    { id: 'group:branches', title: 'Branches', group: 'could-review', parent: null, rects: [rect('branch:acme/rocket:feat/old-api')], tethers: [rect('ticket:ROCK-131')] },
     { id: 'group:my-tasks', title: 'My tasks', group: 'my-tasks', parent: null, rects: [rect('ticket:ROCK-101')], tethers: [] },
     { id: 'group:open-todos', title: 'Open todos', group: 'open-todos', parent: null, rects: [rect('ticket:ROCK-110')], tethers: [] },
   ];
