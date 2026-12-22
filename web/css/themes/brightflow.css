@@ -1,0 +1,81 @@
+/* BrightFlow: a bright picture book. Candy colours, thick dark outlines, a sky with clouds by day and navy with stars by night.
+   Declares exactly the tokens in css/tokens.md. Matches data/proposals/brightflow-reference.css and DiffTools' BrightFlow theme. */
+:root[data-look="brightflow"] {
+  --font-text: Nunito, 'Trebuchet MS', ui-rounded, system-ui, sans-serif;
+  --font-head: ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', 'Chalkboard SE', 'Comic Neue', 'Comic Sans MS', Nunito, sans-serif;
+  --font-code: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+
+  --page-bg:
+    radial-gradient(circle at 90px 88px, light-dark(#ffffffe0, #0000) 28px, #0000 29px) 0 0 / 560px 340px,
+    radial-gradient(circle at 128px 70px, light-dark(#ffffffe0, #0000) 38px, #0000 39px) 0 0 / 560px 340px,
+    radial-gradient(circle at 168px 88px, light-dark(#ffffffe0, #0000) 30px, #0000 31px) 0 0 / 560px 340px,
+    radial-gradient(circle at 390px 232px, light-dark(#ffffffe0, #0000) 20px, #0000 21px) 0 0 / 560px 340px,
+    radial-gradient(circle at 418px 220px, light-dark(#ffffffe0, #0000) 28px, #0000 29px) 0 0 / 560px 340px,
+    radial-gradient(circle at 448px 232px, light-dark(#ffffffe0, #0000) 21px, #0000 22px) 0 0 / 560px 340px,
+    radial-gradient(2px 2px at 30px 40px, light-dark(#0000, #ffffffcc), #0000) 0 0 / 230px 190px,
+    radial-gradient(1.5px 1.5px at 120px 130px, light-dark(#0000, #ffd23fb0), #0000) 0 0 / 310px 240px,
+    radial-gradient(1.5px 1.5px at 70px 90px, light-dark(#0000, #ffffffcc), #0000) 0 0 / 170px 150px,
+    linear-gradient(light-dark(#4cc9f0, #0b1a36), light-dark(#8fe0fa, #14346a)) no-repeat,
+    light-dark(#8fe0fa, #14346a);
+  --page-ink: light-dark(#14213d, #f3f6ff);
+  --page-ink-soft: light-dark(#1d3562, #c9d6f0);
+
+  --panel-bg:
+    radial-gradient(circle, light-dark(#ffffff70, #ffffff14) 2px, #0000 2.5px) 0 0 / 24px 24px,
+    light-dark(#ffd23f, #0f2447);
+  --border: 3px solid light-dark(#14213d, #040b17);
+  --radius: 18px;
+  --panel-shadow: 0 8px 0 light-dark(#14213d, #040b17), 0 16px 26px #0003;
+  --ink: light-dark(#14213d, #f3f6ff);
+  --ink-soft: light-dark(#36435f, #c0cce6);
+  --focus: light-dark(#4b1fb8, #ffd23f);
+  --focus-halo: light-dark(#ffffff, #000000);
+
+  --button-bg: #ffd23f;
+  --button-ink: light-dark(#14213d, #14213d);
+  --button-border: 2px solid light-dark(#14213d, #040b17);
+
+  --card-ready-bg: light-dark(#aef0a0, #1d5a31);
+  --card-ready-ink: light-dark(#08401c, #cff7d8);
+  --card-ci-pending-bg: light-dark(#ffe98a, #5a4a10);
+  --card-ci-pending-ink: light-dark(#5a3e00, #fff3c0);
+  --card-ci-failing-bg: light-dark(#ffb3b3, #5a1f2a);
+  --card-ci-failing-ink: light-dark(#7a0f0f, #ffe0e0);
+  --card-reviewer-bg: light-dark(#a9d6ff, #1e4a8a);
+  --card-reviewer-ink: light-dark(#0b2d5e, #e0efff);
+  --card-author-bg: light-dark(#ffc98a, #6e3a12);
+  --card-author-ink: light-dark(#5a2300, #ffe6cc);
+  --card-draft-bg: light-dark(#e5e7eb, #374151);
+  --card-draft-ink: light-dark(#374151, #e5e7eb);
+  --card-branch-bg: light-dark(#d9d6d3, #4a4540);
+  --card-branch-ink: light-dark(#2b2622, #f5f3f0);
+  --card-ticket-bg: light-dark(#ffffff, #17345c);
+  --card-ticket-ink: light-dark(#14213d, #f3f6ff);
+  --card-mine-bg: light-dark(#e4d6ff, #3a2a6e);
+  --card-mine-ink: light-dark(#3b1585, #eadbff);
+
+  --ci-pass-bg: light-dark(#14703a, #5fe0a0);
+  --ci-pass-ink: light-dark(#ffffff, #0a2a18);
+  --ci-fail-bg: light-dark(#b3261e, #ff8080);
+  --ci-fail-ink: light-dark(#ffffff, #2a0a0a);
+  --ci-run-bg: light-dark(#ffd23f, #8a6a10);
+  --ci-run-ink: light-dark(#14213d, #fff6c7);
+  --ci-none-bg: light-dark(#e7e5e4, #3a3632);
+  --ci-none-ink: light-dark(#44403c, #e7e5e4);
+  --mark-approved-bg: light-dark(#14703a, #5fe0a0);
+  --mark-approved-ink: light-dark(#ffffff, #0a2a18);
+  --mark-changes: light-dark(#d62828, #ff8080);
+  --mark-commented: light-dark(#5a6788, #a9b8d6);
+
+  --link-ticket-pr: light-dark(#7a3df0, #bda3fb);
+  --link-blocked-by: light-dark(#d62828, #ff7a7a);
+  --link-blocker-done: light-dark(#6b7a95, #8d9bb8);
+  --link-stack: light-dark(#0e7490, #5fd3ef);
+
+  --group-my-prs-bg: light-dark(#c9d8ff, #1e2c5a);
+  --group-could-review-bg: light-dark(#fff3b0, #4a3e10);
+  --group-my-tasks-bg: light-dark(#cdf5ff, #114a5c);
+  --group-open-todos-bg: light-dark(#ffd6ec, #5a1a3e);
+  --group-in-review-bg: light-dark(#e4f7d8, #24481a);
+  --group-linked-bg: light-dark(#f1f1f1, #2a2a33);
+}
