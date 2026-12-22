@@ -5,7 +5,7 @@
 // pushed the shortest way. A drop is final, and an outline that would cross another is kept apart by a tether.
 // New cards go to the free space nearest their repo. Also the pure helpers the canvas and the tests share: blob
 // membership, framing, edge hints and position storage.
-// Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, held, tether}; x and y are centres.
+// Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, tether}; x and y are centres.
 // In the page d3 is the vendored global; under node --test it comes from the package.
 import { GROUP_PAD, SUB_PAD, hull } from './blobs.js';
 
@@ -13,7 +13,7 @@ const d3 = globalThis.d3 ?? (await import('d3'));
 
 export const GAP = 36; // air kept between cards of a cluster, and the clearance a pushed card is left with
 export const BLOB_GAP = 24; // air kept between two outlines
-export const PUSH_AIR = 2; // air a pushed card is left with: enough that two cards never touch, as little as possible
+export const PUSH_AIR = 10; // air a pushed card is left with: enough that two cards never touch, as little as possible
 export const TETHER = 260; // a card dropped this far from the rest of its group leaves the group's outline
 export const INSETS = { top: 150, right: 210, bottom: 40, left: 40 }; // the controls sit at the top right
 // How far a tethered card sits from its blob: NO_TETHER is in both outlines, SUB_TETHER is off its subgroup's
@@ -314,7 +314,7 @@ function* placeBoard(list, links) {
     n, id: n.id, x: 0, y: 0, bx: 0, by: 0, width: n.width, height: n.height, group: n.group, sub: n.subgroup ?? '',
   }));
   const clusterOf = new Map(); // item id -> its cluster's key, for the links between clusters
-  const byGroupOf = new Map(items.map((it) => [it.id, it.group])); // item id -> its group
+  const groupOf = new Map(items.map((it) => [it.id, it.group])); // item id -> its group
   const clusters = new Map();
   for (const it of items) {
     const key = `${it.group}\u0000${it.sub}`;
@@ -337,7 +337,7 @@ function* placeBoard(list, links) {
     subs.forEach((s, k) => lists[k].forEach((it) => clusterOf.set(it.id, `${gid}\u0000${s}`)));
     const index = new Map(subs.map((s) => [`${gid}\u0000${s}`, subs.indexOf(s)]));
     const pairs = links.filter((l) => clusterOf.has(l.source) && clusterOf.has(l.target)
-      && byGroupOf.get(l.source) === gid && byGroupOf.get(l.target) === gid)
+      && groupOf.get(l.source) === gid && groupOf.get(l.target) === gid)
       .map((l) => [clusterOf.get(l.source), clusterOf.get(l.target)]);
     const linked = linksBetween(pairs, index);
     if (solids.length > 1) yield* pack(solids, linked, BLOB_GAP, TICKS.cards);
@@ -358,7 +358,6 @@ function* placeBoard(list, links) {
     gSolids[k].fixed = gid === CENTRE_GROUP;
   });
   const gIndex = new Map(groupIds.map((gid, k) => [gid, k]));
-  const groupOf = new Map(items.map((it) => [it.id, it.group]));
   const gPairs = [];
   for (const l of links) {
     const a = groupOf.get(l.source), b = groupOf.get(l.target);
@@ -388,11 +387,13 @@ export function placeNew(node, nodes, groups) {
     const c = freeAt(spot);
     if (c && outlinesFit(c, others, solids)) return { x: spot.x, y: spot.y, tether: NO_TETHER };
   }
+  // A group with no card in its cloud has no cloud to hang a tether from, so its first card is never tethered.
+  const tether = mates.length ? GROUP_TETHER : NO_TETHER;
   for (let i = NEAR; i < FAR; i++) {
     const spot = spiralAt(i, SPIRAL, anchor);
-    if (freeAt(spot)) return { x: spot.x, y: spot.y, tether: GROUP_TETHER };
+    if (freeAt(spot)) return { x: spot.x, y: spot.y, tether };
   }
-  return { ...cornerRight(others), tether: GROUP_TETHER };
+  return { ...cornerRight(others), tether };
 }
 
 // The solids of every group and subgroup on the board, for testing a new card against them.
@@ -556,17 +557,22 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
   // After a drop, a group's or subgroup's outline must not cross another's. The first clash is settled by
   // tethering one card of the outlines that moved, the dropped card first. The tether goes on the card, so nothing
   // else has to move. Repeats until no outlines clash, or no moved card is left to tether.
+  // A group's last card in its cloud is never tethered, and a cloud of one card may cross another: the cloud goes with it.
   function settleTethers(dropped) {
+    const inGroup = (g) => nodes.filter((n) => n.group === g && n.tether < GROUP_TETHER).length;
     for (let guard = 0; guard < 500; guard++) {
-      const groupPair = firstClash(groupOutlines(), (a, b) => a.group !== b.group);
+      const { groupSolids, subSolids } = outlinesOf(nodes, groups);
+      const clouds = [...groupSolids].filter(([g]) => inGroup(g) > 1).map(([group, solid]) => ({ group, solid }));
+      const groupPair = firstClash(clouds, (a, b) => a.group !== b.group);
       if (groupPair) {
-        const cands = moving.size ? [...moving].filter((m) => (m.group === groupPair[0].group || m.group === groupPair[1].group) && m.tether < GROUP_TETHER) : [];
+        const cands = [...moving].filter((m) => (m.group === groupPair[0].group || m.group === groupPair[1].group)
+          && m.tether < GROUP_TETHER && inGroup(m.group) > 1);
         if (!cands.length) return;
         const pick = cands.includes(dropped) ? dropped : cands[cands.length - 1];
         pick.tether = GROUP_TETHER;
         continue;
       }
-      const subPair = firstClash(subOutlines(), () => true);
+      const subPair = firstClash(subSolids, () => true);
       if (subPair) {
         const cands = [...moving].filter((m) => m.tether === NO_TETHER && m.subgroup != null
           && subKey(m) && (subKey(m) === subPair[0].key || subKey(m) === subPair[1].key));
@@ -579,22 +585,6 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     }
   }
   const subKey = (m) => (m.subgroup == null ? null : `${m.group}\u0000${m.subgroup}`);
-  function groupOutlines() {
-    return groups.map((g) => {
-      const members = nodes.filter((n) => n.group === g.id && n.tether < GROUP_TETHER);
-      return members.length ? { group: g.id, solid: solidOf(members.map(rectOf), GROUP_PAD) } : null;
-    }).filter(Boolean);
-  }
-  function subOutlines() {
-    const out = [];
-    for (const g of groups) {
-      for (const s of [...new Set(nodes.filter((n) => n.group === g.id).map((n) => n.subgroup).filter(Boolean))]) {
-        const sub = nodes.filter((n) => n.group === g.id && n.subgroup === s && n.tether === NO_TETHER);
-        if (sub.length) out.push({ key: `${g.id}\u0000${s}`, group: g.id, solid: solidOf(sub.map(rectOf), SUB_PAD) });
-      }
-    }
-    return out;
-  }
   // The first two outlines that clash, or null. Outlines in one group are nested, so only different groups are paired.
   function firstClash(list, want) {
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
@@ -632,7 +622,6 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     hold(n) {
       if (job) return;
       held = n;
-      n.held = true;
       target = { x: n.x, y: n.y };
       starts = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }]));
       followers = neighbours(n).filter((m) => !m.pinned);
@@ -652,7 +641,6 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       if (n !== held) return;
       if (pending) applyMove();
       settleAtGoals();
-      n.held = false;
       n.pinned = true;
       n.tether = farFromGroup(n) ? GROUP_TETHER : NO_TETHER;
       held = null;
@@ -667,7 +655,6 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     cancel(n) {
       if (n !== held) return;
       backToStarts();
-      n.held = false;
       held = null;
       followers = [];
       moving = new Set();
@@ -777,7 +764,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
 }
 
 // The place a stored view and card positions live: {view, nodes: {id: [x, y, pinned, tether]}}, under one key.
-export function createPositionStore(storage, key = 'whatamidoing.canvas') {
+export function createPositionStore(storage, key = 'whatamidoing.canvas.2') {
   const empty = () => ({ view: null, nodes: {} });
   return {
     load() {

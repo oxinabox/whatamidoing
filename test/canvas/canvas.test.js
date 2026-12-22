@@ -6,7 +6,7 @@ import { createCanvas } from '../../web/canvas.js';
 import { GAP } from '../../web/layout.js';
 
 const env = installDom();
-const KEY = 'whatamidoing.canvas';
+const KEY = 'whatamidoing.canvas.2';
 const GROUPS = [{ id: 'g', title: 'Group G' }, { id: 'h', title: 'Group H' }];
 const CARD = { width: 200, height: 110 };
 
@@ -118,8 +118,10 @@ test('following a link to a card off screen ends with both ends in view at a rea
   });
   const { canvas, seen, world } = makeCanvas(storage);
   canvas.show(boardOf([node('a', 'g'), node('b', 'g')], [link('a', 'b')]));
+  const before = world.style.transform;
   seen.follow(link('a', 'b'));
   env.runFrames();
+  assert.notEqual(world.style.transform, before, 'the view moved');
   const v = worldOf(world);
   assert.ok(v.k >= 0.9, `zoom ${v.k} keeps titles readable`);
   const far = { x: 5000 + CARD.width / 2, y: 2600 + CARD.height / 2 };
@@ -200,8 +202,10 @@ test('removing a card during its drag ends the drag', () => {
   env.window.dispatchEvent(new FakeEvent('pointermove', { pointerId: 1, clientX: 90, clientY: 450, timeStamp: 10 }));
   env.flush(16);
   canvas.show(boardOf([node('b', 'g')]));
+  env.window.dispatchEvent(new FakeEvent('pointerup', { pointerId: 1, clientX: 90, clientY: 450, timeStamp: 20 }));
   env.runFrames();
   assert.equal(env.pending(), 0);
+  assert.equal(slotOf(cards, 'a'), undefined, 'the removed card is gone');
 });
 
 test('a card keeps its links in its own slot, so Tab goes card, its links, then the next card', () => {
@@ -242,6 +246,22 @@ test('the first placement does real work in frames: cards move off the origin an
   const spots = cards.children.map(topLeft);
   assert.ok(new Set(spots.map((p) => `${p.x},${p.y}`)).size === 3, 'the cards were moved apart by the frames');
   assert.ok(cards.children.every((s) => !s.classList.contains('placing') && s.classList.contains('arriving')), 'shown after placing');
+});
+
+test('a placed board shows all its cards in the frame their places are set, never before', () => {
+  const { canvas, cards } = makeCanvas(storageOf());
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g'), node('c', 'h')]));
+  let t = 0;
+  for (let guard = 0; env.pending() && guard < 5000; guard++) {
+    env.flush((t += 16));
+    const shown = cards.children.filter((s) => !s.classList.contains('placing'));
+    if (!shown.length) continue;
+    // The first frame that shows any card shows all of them, each already at its place.
+    assert.equal(shown.length, cards.children.length, 'every card shows in the same frame');
+    assert.ok(shown.every((s) => s.style.transform.startsWith('translate(')), 'each card had its place when it showed');
+    break;
+  }
+  assert.ok(cards.children.every((s) => !s.classList.contains('placing')), 'the board was shown');
 });
 
 test('a tether saved with a card comes back on reload, and the card is still hinted from the screen', () => {
@@ -319,4 +339,102 @@ test('a press that does not move is a plain click, not swallowed', () => {
   const click = new FakeEvent('click', { target: aCard });
   root.dispatchEvent(click);
   assert.equal(click.defaultPrevented, false);
+});
+
+const down = (root, a, x, y) => root.dispatchEvent(new FakeEvent('pointerdown', { pointerId: 1, button: 0, clientX: x, clientY: y, timeStamp: 0, target: a.firstChild }));
+const moveTo = (x, y, t = 10) => env.window.dispatchEvent(new FakeEvent('pointermove', { pointerId: 1, clientX: x, clientY: y, timeStamp: t }));
+const up = (x, y) => env.window.dispatchEvent(new FakeEvent('pointerup', { pointerId: 1, clientX: x, clientY: y, timeStamp: 40 }));
+
+test('a drag whose pointer rests keeps no frames running once the cards have settled', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0], b: [400, 450, false, 0] } });
+  const { canvas, root, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  down(root, slotOf(cards, 'a'), 0, 450);
+  moveTo(90, 450);
+  env.runFrames();
+  assert.equal(env.pending(), 0, 'a still pointer requests no more frames');
+  up(90, 450);
+  env.runFrames();
+});
+
+test('a drag held in the edge band keeps panning the view', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [700, 450, false, 0] } });
+  const { canvas, root, world, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g')]));
+  env.runFrames();
+  down(root, slotOf(cards, 'a'), 700, 450);
+  moveTo(1420, 450);
+  const before = world.style.transform;
+  env.flush(16);
+  env.flush(32);
+  assert.notEqual(world.style.transform, before, 'the view pans while the card rests at the edge');
+  assert.ok(env.pending() > 0, 'frames keep running while the pointer is in the band');
+  up(1420, 450);
+  env.runFrames();
+});
+
+test('a card dropped far from its group is saved with a tether', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0], b: [400, 450, false, 0] } });
+  const { canvas, root, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  down(root, slotOf(cards, 'a'), 0, 450);
+  moveTo(90, 450, 5);
+  env.flush(16);
+  moveTo(1300, 450, 20);
+  env.runFrames();
+  up(1300, 450);
+  env.runFrames();
+  assert.deepEqual(saved({ map: storage.map }).nodes.a, [1300, 450, true, 2], 'the far card is saved pinned, with a group tether');
+});
+
+test('a board given during a drag waits for the drop, then shows', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0], b: [400, 450, false, 0] } });
+  const { canvas, root, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  down(root, slotOf(cards, 'a'), 0, 450);
+  moveTo(90, 450);
+  env.flush(16);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g'), node('c', 'g')]));
+  canvas.show(boardOf([node('b', 'g'), node('c', 'g')]));
+  assert.ok(slotOf(cards, 'a'), 'nothing changes under the drag');
+  moveTo(140, 450, 20);
+  env.flush(32);
+  up(140, 450);
+  env.runFrames();
+  assert.equal(slotOf(cards, 'a'), undefined, 'the drop applies the newest board');
+  assert.ok(slotOf(cards, 'c'), 'the new card is there');
+});
+
+test('nothing is saved while a card is being dragged; the drop saves its places', async () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0], b: [400, 450, false, 0] } });
+  const { canvas, root, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  down(root, slotOf(cards, 'a'), 0, 450);
+  moveTo(90, 450);
+  env.runFrames();
+  root.dispatchEvent(new FakeEvent('wheel', { deltaX: 0, deltaY: 60, deltaMode: 0, ctrlKey: false, clientX: 10, clientY: 10 }));
+  await new Promise((r) => setTimeout(r, 350));
+  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0], 'the pending save did not write the drag');
+  up(90, 450);
+  env.runFrames();
+  assert.equal(saved({ map: storage.map }).nodes.a[2], true, 'the drop saved the card');
+});
+
+test('two new cards given together each find a place of their own, not the origin', () => {
+  const storage = storageOf();
+  const first = makeCanvas(storage);
+  const nodes = [node('a', 'g'), node('b', 'g'), node('c', 'h')];
+  first.canvas.show(boardOf(nodes));
+  env.runFrames();
+  first.canvas.show(boardOf([...nodes, node('n1', 'g'), node('n2', 'g')]));
+  env.runFrames();
+  const n1 = centreOf(slotOf(first.cards, 'n1')), n2 = centreOf(slotOf(first.cards, 'n2'));
+  assert.ok(apart(n1, n2), 'the two new cards do not overlap');
+  for (const id of ['a', 'b', 'c']) assert.ok(apart(n1, centreOf(slotOf(first.cards, id))), `n1 does not overlap ${id}`);
+  for (const id of ['a', 'b', 'c']) assert.ok(apart(n2, centreOf(slotOf(first.cards, id))), `n2 does not overlap ${id}`);
+  assert.ok(topLeft(slotOf(first.cards, 'n1')).x !== 0 || topLeft(slotOf(first.cards, 'n1')).y !== 0, 'n1 is not at the origin');
 });

@@ -41,7 +41,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   let anim = null, glideV = null;
   let frameId = 0, saveTimer = 0;
   let dirty = { nodes: false, view: false };
-  let placing = false, placed = false; // a board is being placed, hidden; placed: it came to rest in the last frame
+  let placing = false; // a board is being placed, hidden until it is drawn
+  let revealing = false; // the board came to rest: the next drawing sets its places and shows it, in one frame
+  let dragging = false; // a card is being dragged: nothing is saved and no board is applied until it ends
+  let pendingBoard = null; // the newest board given during a drag, applied when the drag ends
   let lastFrame = null; // the time of the last frame, so easing runs on real time
   let runs = new Map(); // hint id -> what it does
   const hints = new Map();
@@ -106,9 +109,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   controls.prepend(bar);
 
   // One frame does the work: the view's ease or glide, the edge pan, the layout step, then one paint.
-  // Requests coalesce, so a pan costs one paint and a layout tick costs one paint.
-  // A board that is placing is hidden, so it is drawn once, in the frame after it comes to rest: while placing,
-  // a frame does layout or drawing, not both, which keeps each frame under 8 ms.
+  // Requests coalesce, so a pan costs one paint and a layout tick costs one paint. A board that is placing is hidden
+  // and not drawn: the frame it comes to rest draws it and shows it, so no card appears before its place.
   function ask() {
     if (!frameId) frameId = requestAnimationFrame(frame);
   }
@@ -125,10 +127,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (glideV) stepGlide(now);
     if (edgeTick) edgeTick();
     if (layout.step(LAYOUT_MS, dt) && !placing) dirty.nodes = true;
-    if (placed) {
-      placed = false;
-      dirty.nodes = true;
-    } else {
+    if (!placing) {
       if (view.k !== drawnK) dirty.nodes = true; // links and blobs take the zoom as soon as it changes
       if (dirty.nodes) drawNodes();
       if (dirty.nodes || dirty.view) drawView();
@@ -138,20 +137,31 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (layout.busy() || anim || glideV || edgeTick || dirty.nodes) ask();
   }
 
-  // Cards, blobs, links and the minimap's cards. Runs only when a card moved or changed.
+  // Cards, blobs, links and the minimap's cards. Runs only when a card moved or changed. A card's place is written
+  // only when it differs from the last one written.
   function drawNodes() {
     const nodes = [];
     rects = new Map();
     drawnK = view.k;
-    for (const { node, slot } of items.values()) {
+    for (const item of items.values()) {
+      const { node, slot } = item;
       nodes.push(node);
-      slot.style.transform = `translate(${node.x - node.width / 2}px, ${node.y - node.height / 2}px)`;
+      const pose = `translate(${node.x - node.width / 2}px, ${node.y - node.height / 2}px)`;
+      if (item.pose !== pose) { item.pose = pose; slot.style.transform = pose; }
       rects.set(node.id, rectOf(node));
+    }
+    if (revealing) {
+      revealing = false;
+      for (const { slot } of items.values()) {
+        if (!slot.classList.contains('placing')) continue;
+        slot.classList.remove('placing');
+        slot.classList.add('arriving');
+      }
     }
     blobList = blobsFor(nodes, groups);
     blobs.update(blobList, view.k);
     lines.update({ links, rects, activeId: activeId(), scale: view.k });
-    minimap.cards([...items.values()].map(({ node }) => ({ rect: rectOf(node), group: node.group })), view, size());
+    minimap.cards([...items.values()].map(({ node }) => ({ rect: rectOf(node), group: node.group })));
   }
 
   // The world's transform, the minimap's frame and the edge hints. A pan or zoom stops here.
@@ -206,20 +216,17 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   }
 
   // The view is saved after a short pause, so a drag does not write on every move.
+  // Never saves a drag in progress: the drop (or cancel) saves what it settles on.
   function persist() {
+    if (dragging) return;
     const nodes = savedOf([...items.values()].map(({ node }) => node));
     known = nodes;
     if (viewSet) store.save({ view, nodes });
   }
-  // The layout has come to rest, after a first placement or a drop. The cards that were hidden while it worked
-  // arrive now, and a board with no stored view starts on the centre group, which is only known now.
+  // The layout has come to rest, after a first placement or a drop. A placed board is drawn and shown by the next
+  // frame, and a board with no stored view starts on the centre group, which is only known now.
   function settled() {
-    if (placing) { placing = false; placed = true; }
-    for (const { slot } of items.values()) {
-      if (!slot.classList.contains('placing')) continue;
-      slot.classList.remove('placing');
-      slot.classList.add('arriving');
-    }
+    if (placing) { placing = false; revealing = true; }
     startView();
     persist();
   }
@@ -412,22 +419,29 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       dirty.view = true;
       place();
     };
+    // The edge pan runs only while the pointer is in the edge band: a pointer that rests there keeps panning, and one
+    // that rests anywhere else stops the frames.
+    const inBand = () => {
+      const r = root.getBoundingClientRect();
+      return edgeSpeed(pointer.x - r.left, r.width) !== 0 || edgeSpeed(pointer.y - r.top, r.height) !== 0;
+    };
     const move = (ev) => {
       if (ev.pointerId !== id) return;
       pointer = { x: ev.clientX, y: ev.clientY };
       if (!moved) {
         if (Math.hypot(pointer.x - e.clientX, pointer.y - e.clientY) < SLOP) return;
         moved = true;
+        dragging = true;
         layout.hold(n);
         item.slot.classList.add('dragging');
         root.classList.add('dragging');
-        edgeTick = edge;
       }
       place();
+      edgeTick = inBand() ? edge : null;
       paint('nodes');
     };
     // A drop keeps the places the drag worked out. A cancel (pointer cancel, a new press, a removed card) puts every
-    // card back where the drag began.
+    // card back where the drag began. A board given during the drag is applied after either.
     const end = (ev, cancelled = false) => {
       if (ev.pointerId !== id) return;
       window.removeEventListener('pointermove', move);
@@ -436,10 +450,16 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       gesture = null;
       edgeTick = null;
       if (!moved) return;
+      dragging = false;
       item.slot.classList.remove('dragging');
       root.classList.remove('dragging');
       if (cancelled) layout.cancel(n);
       else { swallowClick(); layout.release(n); }
+      if (pendingBoard) {
+        const board = pendingBoard;
+        pendingBoard = null;
+        show(board);
+      }
       paint('nodes');
     };
     const up = (ev) => end(ev, false);
@@ -551,6 +571,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // Saved positions come back exactly. A board with nothing saved is placed from nothing, hidden until it is done.
   // Otherwise a new card goes to the free space nearest its repo, and nothing else moves.
   function show(board) {
+    if (dragging) { pendingBoard = board; return; } // nothing changes under a drag: the drop applies it
     groups = board.groups;
     const ids = new Set(board.nodes.map((n) => n.id));
     if (gesture?.nodeId && !ids.has(gesture.nodeId)) gesture.cancel();
@@ -571,10 +592,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       }
       const node = {
         id: data.id, group: data.group, subgroup: data.subgroup ?? null, width: 0, height: 0,
-        x: 0, y: 0, pinned: false, held: false, tether: 0,
+        x: 0, y: 0, pinned: false, tether: 0,
       };
       const slot = mountSlot(data);
-      items.set(data.id, { data, node, slot, stopSig: '' });
+      items.set(data.id, { data, node, slot, stopSig: '', pose: '' });
       added.push(node);
     }
     links = board.links.filter((l) => items.has(l.source) && items.has(l.target));
@@ -597,11 +618,14 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       placing = true;
       layout.placeAll(nodes);
     } else if (fresh.length) {
+      // One at a time, each against the cards that have a place: a card still waiting is not a neighbour.
+      const waiting = new Set(fresh);
       for (const node of fresh) {
-        const spot = placeNew(node, nodes, groups);
+        const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups);
         node.x = spot.x;
         node.y = spot.y;
         node.tether = spot.tether;
+        waiting.delete(node);
         items.get(node.id).slot.classList.add('arriving');
       }
       persist();

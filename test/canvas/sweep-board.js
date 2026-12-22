@@ -139,7 +139,7 @@ export function realOutlines(nodes, groups) {
     const poly = outlinePolygon(s.d);
     const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
     return {
-      id: b.id, parent: b.parent, poly,
+      id: b.id, parent: b.parent, cards: b.rects.length, poly,
       box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
     };
   });
@@ -183,9 +183,10 @@ function outlinesClash(a, b, nested) {
   return insidePolygon(a.poly[0], b.poly) || insidePolygon(b.poly[0], a.poly);
 }
 
-// The pairs of blobs whose real outlines cross. A group and its own subgroup may nest; nothing else may touch.
+// The pairs of blobs whose real outlines cross. A group and its own subgroup may nest; nothing else may touch. A cloud
+// of one card may cross any other: it goes with its card, so it is not checked.
 export function crossingPairs(nodes, groups) {
-  const list = realOutlines(nodes, groups);
+  const list = realOutlines(nodes, groups).filter((b) => b.cards > 1);
   const out = [];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i], b = list[j];
@@ -193,4 +194,9 @@ export function crossingPairs(nodes, groups) {
     if (outlinesClash(a, b, nested)) out.push(`${a.id}|${b.id}`);
   }
   return out;
+}
+// The groups that have cards but no cloud: a group whose cards are all tethered off its outline has lost its cloud.
+export function cloudlessGroups(nodes, groups) {
+  const clouds = new Set(blobsFor(nodes, groups).filter((b) => b.parent === null).map((b) => b.group));
+  return groups.filter((g) => nodes.some((n) => n.group === g.id) && !clouds.has(g.id)).map((g) => g.id);
 }

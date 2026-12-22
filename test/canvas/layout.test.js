@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  blobsFor, createLayout, fitRect, frameBoth, GAP, GROUP_TETHER, hintSpots, NO_TETHER, placeNew, savedOf,
+  blobsFor, createLayout, fitRect, frameBoth, GAP, GROUP_TETHER, hintSpots, NO_TETHER, PUSH_AIR, placeNew, savedOf,
   SUB_TETHER, TETHER,
 } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
@@ -283,7 +283,7 @@ test('a drawn card eases towards its place over frames, and a drop sets every ca
   while (layout.step(1000, 16)) frames += 1;
   const goalB = b.x;
   assert.ok(goalB > firstFrame, 'b is pushed further than one frame takes it');
-  assert.equal(goalB, 300 + (200 + 2 - 150), 'b is pushed the least it must');
+  assert.equal(goalB, 300 + (200 + PUSH_AIR - 150), 'b is pushed the least it must');
   assert.ok(frames > 2 && frames < 40, `easing took ${frames} frames`);
   assert.equal(a.x, 150, 'the held card is exact, not eased');
   layout.release(a);
@@ -299,10 +299,11 @@ test('a drop while the cards are still easing sets them at their final places, a
   layout.hold(a);
   layout.move(a, 150, 0);
   layout.step(1000, 16);
-  assert.ok(b.x > 300 && b.x < 352, 'b is still easing');
+  const place = 300 + (200 + PUSH_AIR - 150);
+  assert.ok(b.x > 300 && b.x < place, 'b is still easing');
   layout.release(a);
-  assert.equal(b.x, 352, 'b is at its place at once');
-  assert.deepEqual(saved.b, [352, 0, false, NO_TETHER], 'and saved there');
+  assert.equal(b.x, place, 'b is at its place at once');
+  assert.deepEqual(saved.b, [place, 0, false, NO_TETHER], 'and saved there');
   assert.equal(layout.busy(), false);
 });
 

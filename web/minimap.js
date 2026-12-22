@@ -37,8 +37,8 @@ export function createMinimap(host, { onMove }) {
     showBox({ x: b.x - PAD, y: b.y - PAD, width: b.width + 2 * PAD, height: b.height + 2 * PAD });
   }
 
-  // Cards: [{ rect, group }]. Only called when the cards change; a pan calls frame alone.
-  function update(list, view, size) {
+  // Cards: [{ rect, group }]. Only called when the cards change; the frame that follows fits the view to them.
+  function update(list) {
     while (dots.length < list.length) {
       const d = document.createElementNS(NS, 'rect');
       d.setAttribute('class', 'card-dot');
@@ -55,7 +55,6 @@ export function createMinimap(host, { onMove }) {
       d.setAttribute('data-group', group);
     });
     cards = list.length ? boundsOf(list.map((l) => l.rect)) : null;
-    fit(view, size);
   }
 
   const toWorld = (e) => {
