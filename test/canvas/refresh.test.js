@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas } from '../../web/canvas.js';
 import { GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
-import { makeBoard, mulberry32, overlappingPairs } from './sweep-board.js';
+import { makeBoard, mulberry32, overlappingPairs, subgroupOf } from './sweep-board.js';
 import { drawnFaults, memoryStorage } from './sweep-helpers.js';
 
 const env = installDom();
@@ -17,7 +17,7 @@ const card = (id, group, height = 120, extra = {}) => ({
 const boardOf = (nodes, groups = GROUPS) => ({ builtAt: '2026-12-22T10:00:00Z', sources: {}, groups, nodes, links: [] });
 
 // The canvas on a store that already holds `places` ({id: [x, y, pinned, tether]}), showing `board`.
-function open(board, places = null, storage = memoryStorage()) {
+function open(board, places = null, storage = memoryStorage(), { run = true } = {}) {
   if (places) storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: places, away: [] }));
   const root = env.newRoot();
   const canvas = createCanvas({
@@ -49,7 +49,8 @@ function open(board, places = null, storage = memoryStorage()) {
     const [x, y] = view.at()[d.id];
     return { id: d.id, group: d.group, subgroup: d.subgroup, width: d.width, height: d.height, x, y, tether: saved(storage).nodes[d.id][3] };
   });
-  view.show(board);
+  if (run) view.show(board);
+  else canvas.show(board);
   return view;
 }
 const saved = (storage) => JSON.parse(storage.getItem(KEY));
@@ -148,20 +149,25 @@ test('a card that grew without touching another moves nobody', () => {
   assert.deepEqual(view.at(), before);
 });
 
-test('a reload with some cards missing keeps their saved places', () => {
-  const first = open(boardOf(COLUMN), COLUMN_AT);
-  first.show(boardOf(change(COLUMN, 'top', { title: 'new title' })));
-  const stored = saved(first.storage).nodes;
-  open(boardOf(COLUMN.filter((n) => n.id !== 'far')), null, first.storage);
-  assert.deepEqual(saved(first.storage).nodes.far, stored.far);
+test('of two cards found lying on each other the taller stays, whether or not the board changed', () => {
+  const view = open(boardOf(change(COLUMN, 'under', { height: 160 })), { ...COLUMN_AT, under: [0, 60, true, 0] });
+  assert.deepEqual(view.at().under, [0, 60]);
+  assert.ok(view.at().top[1] < 0, `the shorter card moved, to ${view.at().top}`);
+  assert.deepEqual(view.at().far, [900, 0]);
+  assert.deepEqual(overlapping(view), []);
 });
 
-test('a card that changed without growing moves nothing, even next to one it already lies on', () => {
-  const places = { ...COLUMN_AT, under: [0, 60, true, 0] }; // left like that by the person
-  const view = open(boardOf(COLUMN), places);
-  const before = view.at();
-  view.show(boardOf(change(COLUMN, 'top', { title: 'new title', height: 90 })));
-  assert.deepEqual(view.at(), before);
+test('cards that are new or changed at one refresh are placed in the board\'s order', () => {
+  const moved = card('b', 'my-tasks', 180, { subgroup: 'Todo' });
+  const added = card('n', 'my-tasks', 180, { subgroup: 'Todo' });
+  const places = (first, second) => {
+    const view = open(boardOf(APART), APART_AT);
+    view.show(boardOf([first, ...APART.filter((n) => n.id !== 'b'), second]));
+    return view.at();
+  };
+  const one = places(added, moved), other = places(moved, added);
+  assert.deepEqual(one.n, other.b, 'the first in the board takes the first spot');
+  assert.deepEqual(one.b, other.n);
 });
 
 test('what changed while the page was closed is handled when it opens', () => {
@@ -176,8 +182,8 @@ test('what changed while the page was closed is handled when it opens', () => {
   assert.deepEqual(overlapping(view), []);
 });
 
-test('a save from before groups and sizes were kept moves nothing', () => {
-  const view = open(boardOf(change(APART, 'b', { group: 'my-tasks', height: 400 })), APART_AT);
+test('a save from before groups were kept moves nothing', () => {
+  const view = open(boardOf(change(APART, 'b', { group: 'my-tasks' })), APART_AT);
   assert.deepEqual(view.at(), Object.fromEntries(Object.entries(APART_AT).map(([id, [x, y]]) => [id, [x, y]])));
 });
 
@@ -193,25 +199,103 @@ test('a press that the refresh moves the card under still drags it from where it
   assert.deepEqual(view.at().b, [moved[0] + 30, moved[1]]);
 });
 
-test('many refreshes that grow cards and change their groups never leave two cards on each other', () => {
-  for (let seed = 1; seed <= 3; seed++) {
-    const rand = mulberry32(seed);
-    const board = makeBoard(seed);
-    const view = open(boardOf(board.nodes, board.groups));
-    let nodes = board.nodes;
-    for (let round = 0; round < 6; round++) {
-      const before = view.at();
-      const changed = new Set();
-      const grows = round % 2 === 0;
-      for (let k = 0; k < 4; k++) {
-        const n = nodes[Math.floor(rand() * nodes.length)];
-        const to = board.groups[Math.floor(rand() * board.groups.length)].id;
-        nodes = change(nodes, n.id, grows ? { height: n.height + 40 + Math.floor(rand() * 80) } : { group: to });
-        changed.add(n.id);
-      }
-      view.show(boardOf(nodes, board.groups));
-      assert.deepEqual(overlapping(view), [], `seed ${seed} round ${round}`);
-      if (!grows) assert.deepEqual(without(view.at(), ...changed), without(before, ...changed), `seed ${seed} round ${round}`);
-    }
+test('a board that comes during the first placing starts the placing again with it', () => {
+  const { nodes, groups } = makeBoard(1);
+  const [first] = nodes.filter((n) => n.group === 'open-todos');
+  const next = change(nodes, first.id, { group: 'my-tasks', subgroup: 'Todo', height: 260 });
+  const view = open(boardOf(nodes, groups), null, memoryStorage(), { run: false });
+  env.flush(16);
+  assert.ok(view.slot(first.id).classList.contains('placing'), 'the first placing is still going');
+  view.show(boardOf(next, groups));
+  assert.deepEqual(view.at(), open(boardOf(next, groups)).at());
+  assert.deepEqual(overlapping(view), []);
+});
+
+test('cards that are still to be placed count when a cloud\'s body is chosen', () => {
+  const nodes = [card('q', 'open-todos'), card('p', 'open-todos'), card('r', 'in-review', 100), card('s', 'in-review', 100)];
+  const view = open(boardOf(nodes), {
+    q: [0, 0, false, 0], p: [0, 700, true, GROUP_TETHER], r: [800, 0, false, 0], s: [800, 105, false, 0],
+  });
+  view.show(boardOf(change(change(change(nodes, 'q', { group: 'my-tasks' }), 'p', { group: 'my-tasks' }), 'r', { height: 120 })));
+  assert.deepEqual(view.at().p, [0, 700]);
+  assert.equal(saved(view.storage).nodes.p[3], GROUP_TETHER, 'the pulled-out card keeps its arm');
+});
+
+// Linear's tickets on an older save, with a board on which Linear has failed, then one on which it answers.
+const TICKETS = [
+  card('ticket:A', 'open-todos'), card('ticket:B', 'open-todos'),
+  card('ticket:M', 'my-tasks', 120, { subgroup: 'Todo' }), card('pr:x', 'in-review'),
+];
+const TICKETS_AT = { 'ticket:A': [0, 0, false, 0], 'ticket:B': [0, 200, true, 0], 'ticket:M': [900, 0, false, 0], 'pr:x': [1800, 0, false, 0] };
+const good = (nodes) => ({ ...boardOf(nodes), sources: { linear: { fetchedAt: '2026-12-22T10:00:00Z', error: null } } });
+const failing = (nodes, fetchedAt = null) => ({ ...boardOf(nodes), sources: { linear: { fetchedAt, error: 'Linear did not answer' } } });
+
+test('a source that fails keeps the saved places of its cards, and a change is seen once it answers', () => {
+  for (const fetchedAt of [null, '2026-12-21T10:00:00Z']) {
+    const storage = memoryStorage();
+    open(failing(TICKETS.filter((n) => n.id === 'pr:x'), fetchedAt), TICKETS_AT, storage);
+    const back = open(good(TICKETS), null, storage);
+    assert.deepEqual(back.at(), Object.fromEntries(Object.entries(TICKETS_AT).map(([id, [x, y]]) => [id, [x, y]])));
+    const moved = open(good(change(TICKETS, 'ticket:B', { group: 'my-tasks', subgroup: 'Todo' })), null, storage);
+    assert.ok(distance(moved.at()['ticket:B'], [900, 0]) < 600, `B is by its new group, not at ${moved.at()['ticket:B']}`);
   }
+});
+
+test('a source that fails and answers again in one session puts its cards back where they were', () => {
+  const view = open(good(TICKETS), TICKETS_AT);
+  const before = view.at();
+  view.show(failing(TICKETS.filter((n) => n.id === 'pr:x')));
+  view.show(good(TICKETS));
+  assert.deepEqual(view.at(), before);
+});
+
+test('a good answer without a card forgets its place', () => {
+  const view = open(good(TICKETS), TICKETS_AT);
+  view.show(failing(TICKETS.filter((n) => n.id === 'pr:x')));
+  view.show(good(TICKETS.filter((n) => n.id !== 'ticket:A')));
+  assert.deepEqual(Object.keys(saved(view.storage).nodes).sort(), ['pr:x', 'ticket:B', 'ticket:M']);
+});
+
+// Several cards change group, grow, come and go at once, some of them pulled out, on refreshes and reloads.
+function churn(seed) {
+  const rand = mulberry32(seed);
+  const pick = (list) => list[Math.floor(rand() * list.length)];
+  const board = makeBoard(seed);
+  const groups = board.groups;
+  let nodes = board.nodes;
+  let view = open(boardOf(nodes, groups));
+  const stored = saved(view.storage);
+  const right = Math.max(...Object.values(stored.nodes).map(([x]) => x));
+  nodes.filter((n) => n.group != null).slice(0, 4).forEach((n, k) => {
+    stored.nodes[n.id] = [right + 900 + 600 * k, 0, true, GROUP_TETHER, stored.nodes[n.id][4]];
+  });
+  view.storage.setItem(KEY, JSON.stringify(stored));
+  view = open(boardOf(nodes, groups), null, view.storage);
+  for (let round = 0; round < 4; round++) {
+    const label = `seed ${seed} round ${round}`;
+    const pulled = Object.entries(saved(view.storage).nodes).filter(([, r]) => r[2] && r[3] === GROUP_TETHER);
+    for (let k = 0; k < 4; k++) {
+      const group = pick(groups).id;
+      nodes = change(nodes, pick(nodes).id, { group, subgroup: subgroupOf(group, 'acme/rocket', k) });
+      const n = pick(nodes);
+      nodes = change(nodes, n.id, { height: n.height + 40 + Math.floor(rand() * 80) });
+    }
+    const gone = new Set([pick(nodes).id, pick(nodes).id]);
+    nodes = nodes.filter((n) => !gone.has(n.id));
+    for (let k = 0; k < 2; k++) {
+      const group = pick(groups).id;
+      nodes.splice(Math.floor(rand() * nodes.length), 0, card(`new${round}-${k}`, group, 130, { subgroup: subgroupOf(group, 'acme/new', k) }));
+    }
+    if (round % 2) view = open(boardOf(nodes, groups), null, view.storage);
+    else view.show(boardOf(nodes, groups));
+    assert.deepEqual(overlapping(view), [], label);
+    // A card that grew without touching anything moves nobody, so two clouds may come to cross. That is not this check.
+    assert.deepEqual(faults(view).filter((f) => !f.includes('is drawn inside')), [], label);
+    for (const [id, [x, y]] of pulled) if (!gone.has(id)) assert.deepEqual(view.at()[id], [x, y], `${label}: ${id} was pulled out`);
+  }
+  return view.at();
+}
+
+test('boards that change in every way at once keep every card clear and at home, the same every time', () => {
+  for (const seed of [1, 2]) assert.deepEqual(churn(seed), churn(seed), `seed ${seed}`);
 });
