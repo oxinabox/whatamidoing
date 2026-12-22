@@ -455,3 +455,17 @@ test('an edge hint slid along the right edge stays clear of the corner controls'
   const inCorner = spot.x + 120 > size.width - 210 && spot.y < 190;
   assert.equal(inCorner, false, `not under the zoom buttons and minimap (at ${spot.x}, ${spot.y})`);
 });
+
+// A card with no group that a drag's cloud grows over moves out during the drag, the shortest way, not on the drop.
+test('a card with no group a card drag pushes into a cloud moves out during the drag, not on the drop', () => {
+  const a = card('a', 'g', 0, 0), b = card('b', 'g', 0, 600), c = card('c', 'g', 500, 0), f = card('f', null, 450, 600);
+  const nodes = [a, b, c, f];
+  const layout = createLayout();
+  layout.setGraph(nodes, [], groups('g'));
+  assert.deepEqual(floatingInClouds(nodes, groups('g')), [], 'it starts outside the cloud');
+  layout.hold(c);
+  layout.move(c, 500, 900);
+  rest(layout);
+  assert.deepEqual(floatingInClouds(nodes, groups('g')), [], 'during the drag it is outside the cloud');
+  assert.deepEqual(overlappingPairs(nodes), [], 'and nothing overlaps');
+});

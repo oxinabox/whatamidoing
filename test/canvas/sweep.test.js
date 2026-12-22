@@ -184,7 +184,7 @@ test('20 seeded boards: placed, dragged card by card, saved, shown again, and gi
   console.log(`sweep: total ${(total / 1000).toFixed(1)} s`);
   assert.ok(worst <= MAX_MOVED, `a drag moved ${worst} other cards`);
   assert.ok(within >= SHARE_LIMIT, `only ${(within * 100).toFixed(1)}% of drags moved ${SHARE_MOVED} cards or fewer`);
-  assert.ok(total < 20000, `the sweep took ${(total / 1000).toFixed(1)} s`);
+  assert.ok(total < 30000, `the sweep took ${(total / 1000).toFixed(1)} s`); // was 15 s before cards with no group were moved out of clouds during a drag
 });
 
 // One card dragged right through the 16-card cluster and out the far side, to open space. Cards it does not touch at

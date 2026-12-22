@@ -632,6 +632,7 @@ export function savedOf(nodes) {
 export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
   let nodes = [], links = [], groups = [], byId = new Map(), adj = new Map();
   let job = null; // the placement in progress: a generator
+  let baseClouds = null; // the clouds where the card drag starts: a float is outside all of them then
   let held = null, target = null, followers = [], moving = new Set(), pending = false;
   let starts = new Map(); // node -> {x, y} where it was when the drag began
   let goals = null; // node -> {x, y} where the drag puts it, worked out from the starts
@@ -675,7 +676,62 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     hs.x = target.x; hs.y = target.y;
     for (const f of followers) { at.get(f).x += FOLLOW * dx; at.get(f).y += FOLLOW * dy; }
     resolve([hs, ...followers.map((f) => at.get(f))], hs, shadows);
+    floatsAside(shadows, hs);
     return shadows;
+  }
+
+  // A card with no group that the drag's cloud grows over moves out during the drag, the shortest way, as a solid: the
+  // clouds are solid too. A card moved this way may overlap a card, so those are resolved again.
+  // A solid's bounding box, to skip the separating-axis test for shapes that are far apart.
+  const boxOf = (s) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [px, py] of s.poly) { x0 = Math.min(x0, s.x + px); y0 = Math.min(y0, s.y + py); x1 = Math.max(x1, s.x + px); y1 = Math.max(y1, s.y + py); }
+    return { x0, y0, x1, y1 };
+  };
+  const boxesOverlap = (A, B) => A.x0 < B.x1 && B.x0 < A.x1 && A.y0 < B.y1 && B.y0 < A.y1;
+  function floatsAside(shadows, fixed) {
+    const floats = shadows.filter((s) => s.n.group == null && s.n !== held);
+    if (!floats.length) return;
+    const rectBox = (s) => ({ x0: s.x - s.width / 2, y0: s.y - s.height / 2, x1: s.x + s.width / 2, y1: s.y + s.height / 2 });
+    for (let pass = 0; pass < 4; pass++) { // shortcut: 4 passes move a card out of a cloud the drag grew over; upgrade if a float is left in a cloud during a drag
+      // Only the groups with a card off its start are worked out again; the others keep their clouds from the start.
+      const changed = new Set(shadows.filter((s) => s.n.group != null && (s.x !== starts.get(s.n).x || s.y !== starts.get(s.n).y)).map((s) => s.n.group));
+      // A cloud lies within a card's reach of its group's cards: a group with no float near its cards covers none.
+      const near = new Set([...changed].filter((g) => {
+        const bs = shadows.filter((s) => s.n.group === g).map(rectBox);
+        const box = { x0: Math.min(...bs.map((b) => b.x0)) - 200, y0: Math.min(...bs.map((b) => b.y0)) - 200, x1: Math.max(...bs.map((b) => b.x1)) + 200, y1: Math.max(...bs.map((b) => b.y1)) + 200 };
+        return floats.some((f) => boxesOverlap(box, rectBox(f)));
+      }));
+      const moved = shadows.filter((s) => near.has(s.n.group)).map((s) => ({ ...s.n, x: s.x, y: s.y }));
+      const now = outlinesOf(moved, groups);
+      const changedNow = [...now.groupSolids.values(), ...now.subSolids.map((c) => c.solid)];
+      const clouds = [
+        ...[...baseClouds.groupSolids].filter(([g]) => !changed.has(g)).map(([, solid]) => solid),
+        ...baseClouds.subSolids.filter((s) => !changed.has(s.group)).map((s) => s.solid),
+        ...changedNow,
+      ];
+      const pushed = [];
+      for (const s of shadows) {
+        if (s.n.group != null || s.n === held) continue;
+        const card = solidOf([rectOf({ x: s.x, y: s.y, width: s.width, height: s.height })], 0);
+        // A float still at its start was outside every cloud then, so only the clouds that changed can cover it.
+        const unmoved = s.x === starts.get(s.n).x && s.y === starts.get(s.n).y;
+        // Only a card the cloud actually covers moves; it then clears the cloud by the air the cards keep.
+        let v = null;
+        const cb = boxOf(card);
+        for (const cl of unmoved ? changedNow : clouds) {
+          if (!boxesOverlap(cb, boxOf(cl)) || !separation(card, cl, 0)) continue;
+          v = separation(card, cl, PUSH_AIR);
+          break;
+        }
+        if (!v) continue;
+        s.x += v[0];
+        s.y += v[1];
+        pushed.push(s);
+      }
+      if (!pushed.length) return;
+      resolve(pushed, fixed, shadows);
+    }
   }
 
   // Works out the drag's places and starts easing towards them. Only the cards that end away from their start move.
@@ -890,6 +946,7 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       held = n;
       target = { x: n.x, y: n.y };
       starts = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }]));
+      baseClouds = outlinesOf(nodes, groups);
       followers = neighbours(n).filter((m) => !m.pinned);
       moving = new Set();
       goals = null;
