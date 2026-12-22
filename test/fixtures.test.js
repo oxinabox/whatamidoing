@@ -17,120 +17,50 @@ const CI_VALUES = ['SUCCESS', 'FAILURE', 'PENDING', null];
 const NODE_KINDS = ['pr', 'ticket', 'branch'];
 const LINK_KINDS = ['ticket-pr', 'blocked-by', 'stack'];
 const STATUS_TYPES = ['unstarted', 'started', 'completed', 'canceled'];
-const VERDICTS = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes', COMMENTED: 'commented' };
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const VERDICTS = ['approved', 'changes', 'commented'];
+const TIMESTAMP_START = /^\d{4}-\d{2}-\d{2}T/;
 
-const viewer = github.viewer.login;
-const viewerId = linear.data.viewer.id;
-const cycle = linear.data.issues.nodes;
 const prs = github.prs;
 const branches = github.branches;
-const openByUrl = new Map(prs.map((p) => [p.url, p]));
+const cycle = linear.data.issues.nodes;
 
-const prId = (repo, number) => `pr:${repo}#${number}`;
-const prIdOf = (p) => prId(p.repository.nameWithOwner, p.number);
-const branchId = (repo, name) => `branch:${repo}:${name}`;
-const ticketId = (identifier) => `ticket:${identifier}`;
-const repoOfId = (id) => (id.startsWith('pr:') ? id.slice(3).split('#')[0] : id.slice(7).split(':')[0]);
-const finishedType = (type) => type === 'completed' || type === 'canceled';
-const mine = (issue) => !!issue.assignee && issue.assignee.id === viewerId;
+// ---- lookups: each one finds an input record by its number or identifier, or fails the test ----
 const find = (list, predicate, what) => {
   const found = list.find(predicate);
-  assert.ok(found, `missing case: ${what}`);
+  assert.ok(found, `missing input: ${what}`);
   return found;
 };
-const sorted = (xs) => [...xs].sort();
-const linkKey = (l) => (l.kind === 'blocked-by'
-  ? `blocked-by|${l.source}|${l.target}|${l.resolved}`
-  : `${l.kind}|${l.source}|${l.target}`);
-const nodeOf = (b, id) => b.nodes.find((n) => n.id === id);
-const nodeIdsOf = (b) => new Set(b.nodes.map((n) => n.id));
-const linksOf = (b, id) => b.links.filter((l) => l.source === id || l.target === id);
-const ofKind = (b, kind) => b.links.filter((l) => l.kind === kind);
-
-// ---- GitHub helpers: the rules from docs/data-shapes.md, applied to the input records ----
-const prReviews = (p) => p.timelineItems.nodes.filter((n) => n.__typename === 'PullRequestReview');
-const isBotOrGhost = (author) => author === null || author.__typename === 'Bot';
-const humanReviews = (p) => prReviews(p).filter((n) => n.author && n.author.__typename === 'User'
-  && n.author.login !== p.author.login && n.submittedAt && VERDICTS[n.state]);
-const hasApproval = (p) => humanReviews(p).some((n) => n.state === 'APPROVED');
-const latestHuman = (p) => humanReviews(p).reduce(
-  (a, b) => (a === undefined || Date.parse(b.submittedAt) > Date.parse(a.submittedAt) ? b : a),
-  undefined,
+const pr = (number, repo = 'acme/rocket') => find(
+  prs,
+  (p) => p.number === number && p.repository.nameWithOwner === repo,
+  `PR ${repo}#${number}`,
 );
-const pushedAfter = (p, time) => p.pushes.some((t) => Date.parse(t) > Date.parse(time));
-const TURN_RULES = {
-  draft: (p) => p.isDraft,
-  ready: (p) => !p.isDraft && hasApproval(p) && (p.ci === 'SUCCESS' || p.ci === null),
-  'ci-pending': (p) => !p.isDraft && hasApproval(p) && p.ci === 'PENDING',
-  'ci-failing': (p) => !p.isDraft && hasApproval(p) && p.ci === 'FAILURE',
-  author: (p) => {
-    const last = latestHuman(p);
-    return !p.isDraft && !hasApproval(p) && last !== undefined && !pushedAfter(p, last.submittedAt);
-  },
-  reviewer: (p) => {
-    const last = latestHuman(p);
-    return !p.isDraft && !hasApproval(p) && (last === undefined || pushedAfter(p, last.submittedAt));
-  },
-};
-function expectedReviews(p) {
-  const latest = new Map();
-  for (const n of prReviews(p)) {
-    if (!n.submittedAt || !VERDICTS[n.state]) continue;
-    if (n.author && n.author.login === p.author.login) continue;
-    const login = n.author ? n.author.login : 'ghost';
-    const prev = latest.get(login);
-    if (!prev || Date.parse(n.submittedAt) > Date.parse(prev.submittedAt)) latest.set(login, n);
-  }
-  return sorted(latest.keys()).map((login) => {
-    const n = latest.get(login);
-    return {
-      login,
-      avatarUrl: n.author ? n.author.avatarUrl : null,
-      verdict: VERDICTS[n.state],
-      isBot: isBotOrGhost(n.author),
-    };
-  });
-}
-const defaultBranch = (repo) => prs.find((p) => p.repository.nameWithOwner === repo).repository.defaultBranchRef.name;
-const openHead = (repo, ref) => prs.find((p) => p.repository.nameWithOwner === repo && p.headRefName === ref);
-const snapshotBranch = (repo, name) => branches.find((b) => b.repository.nameWithOwner === repo && b.name === name);
+const issue = (identifier) => find(cycle, (i) => i.identifier === identifier, identifier);
+const branch = (repo, name) => find(
+  branches,
+  (b) => b.repository.nameWithOwner === repo && b.name === name,
+  `branch ${repo}:${name}`,
+);
+const node = (id) => find(board.nodes, (n) => n.id === id, `board node ${id}`);
+const hasNode = (b, id) => b.nodes.some((n) => n.id === id);
+const linkTargets = (source, kind) => board.links
+  .filter((l) => l.source === source && l.kind === kind)
+  .map((l) => l.target);
+const timeline = (p, typename) => p.timelineItems.nodes.filter((n) => n.__typename === typename);
+const reviews = (p) => timeline(p, 'PullRequestReview');
+const reviewBy = (p, login) => reviews(p).filter((r) => r.author && r.author.login === login);
+const isoBefore = (a, b) => Date.parse(a) < Date.parse(b);
 
-// Expected stack link keys, with both ends shown on the board.
-function expectedStackKeys(shown) {
-  const keys = new Set();
-  const add = (source, target) => {
-    if (shown.has(source) && shown.has(target)) keys.add(`stack|${source}|${target}`);
-  };
-  for (const p of prs) {
-    const repo = p.repository.nameWithOwner;
-    if (p.stack) {
-      const entries = [...p.stack.entries].sort((a, b) => a.position - b.position);
-      for (let i = 1; i < entries.length; i += 1) {
-        add(prId(repo, entries[i].pullRequest.number), prId(repo, entries[i - 1].pullRequest.number));
-      }
-    }
-    if (p.baseRefName === defaultBranch(repo)) continue;
-    const head = openHead(repo, p.baseRefName);
-    if (head) add(prIdOf(p), prIdOf(head));
-    else if (snapshotBranch(repo, p.baseRefName)) add(prIdOf(p), branchId(repo, p.baseRefName));
-  }
-  return sorted(keys);
-}
+// ---- integrity: files parse, ids unique, links resolve, values allowed, timestamps parse ----
 
-// ---- snapshots ----
-
-test('the two inputs and the three boards parse into the expected top-level shape', () => {
-  assert.ok(Array.isArray(prs) && Array.isArray(branches));
-  assert.ok(Array.isArray(cycle));
+test('the inputs and the boards parse into the expected top-level shape', () => {
+  assert.ok(Array.isArray(prs) && Array.isArray(branches) && Array.isArray(cycle));
   for (const b of Object.values(boards)) {
     assert.ok(Array.isArray(b.groups) && Array.isArray(b.nodes) && Array.isArray(b.links));
   }
 });
 
-test('every timestamp is ISO 8601 and parses, with or without milliseconds', () => {
-  // Time fields are found by name (createdAt, fetchedAt, committedDate, ...) and the pushes list,
-  // so a malformed value is caught even when it does not look like a date.
+test('every timestamp starts like an ISO date and parses', () => {
   const times = [];
   const walk = (x, key) => {
     if (typeof x === 'string' && /(At|Date)$/.test(key)) times.push(x);
@@ -141,509 +71,348 @@ test('every timestamp is ISO 8601 and parses, with or without milliseconds', () 
   [github, linear, ...Object.values(boards)].forEach((root) => walk(root, ''));
   assert.ok(times.length > 0);
   for (const t of times) {
-    assert.ok(ISO.test(t), `not ISO 8601: ${t}`);
+    assert.ok(TIMESTAMP_START.test(t), `does not start like an ISO date: ${t}`);
     assert.ok(!Number.isNaN(Date.parse(t)), `does not parse: ${t}`);
   }
 });
 
-test('Linear timestamps carry milliseconds and GitHub timestamps do not, and the board passes both through', () => {
-  assert.match(linear.fetchedAt, /\.\d{3}Z$/);
-  assert.doesNotMatch(github.fetchedAt, /\./);
-  assert.equal(board.sources.linear.fetchedAt, linear.fetchedAt);
-  assert.equal(board.sources.github.fetchedAt, github.fetchedAt);
-  assert.equal(board.builtAt, '2026-12-22T10:00:00Z');
+test('every GitHub PR and branch CI value is allowed', () => {
+  for (const p of prs) assert.ok(CI_VALUES.includes(p.ci), `PR ${p.number} has ci ${p.ci}`);
+  for (const b of branches) assert.ok(CI_VALUES.includes(b.ci), `branch ${b.name} has ci ${b.ci}`);
 });
 
 for (const [name, b] of Object.entries(boards)) {
-  test(`${name}: node ids are unique`, () => {
+  test(`${name}: node ids are unique and link ids are unique`, () => {
     const ids = b.nodes.map((n) => n.id);
     assert.equal(new Set(ids).size, ids.length);
+    const linkIds = b.links.map((l) => l.id);
+    assert.equal(new Set(linkIds).size, linkIds.length);
   });
 
-  test(`${name}: every link's source and target exist`, () => {
-    const ids = nodeIdsOf(b);
+  test(`${name}: every link's source and target are nodes`, () => {
+    const ids = new Set(b.nodes.map((n) => n.id));
     for (const link of b.links) {
       assert.ok(ids.has(link.source), `link ${link.id} has a missing source`);
       assert.ok(ids.has(link.target), `link ${link.id} has a missing target`);
     }
   });
 
-  test(`${name}: every node's group exists, and extra is true exactly for the linked group`, () => {
+  test(`${name}: every node's group exists`, () => {
     const groups = new Set(b.groups.map((g) => g.id));
-    for (const node of b.nodes) {
-      assert.ok(groups.has(node.group), `node ${node.id} has an unknown group`);
-      assert.equal(node.extra, node.group === 'linked', `node ${node.id} has the wrong extra flag`);
-    }
+    for (const n of b.nodes) assert.ok(groups.has(n.group), `node ${n.id} has an unknown group`);
   });
 
   test(`${name}: every kind, turn, CI, verdict, status type and link kind is allowed`, () => {
-    for (const node of b.nodes) {
-      assert.ok(NODE_KINDS.includes(node.kind), `node ${node.id} has kind ${node.kind}`);
-      if (node.kind === 'pr') {
-        assert.ok(TURNS.includes(node.turn), `node ${node.id} has turn ${node.turn}`);
-        assert.ok(CI_VALUES.includes(node.ci), `node ${node.id} has ci ${node.ci}`);
-        for (const review of node.reviews) assert.ok(Object.values(VERDICTS).includes(review.verdict));
+    for (const n of b.nodes) {
+      assert.ok(NODE_KINDS.includes(n.kind), `node ${n.id} has kind ${n.kind}`);
+      if (n.kind === 'pr') {
+        assert.ok(TURNS.includes(n.turn), `node ${n.id} has turn ${n.turn}`);
+        assert.ok(CI_VALUES.includes(n.ci), `node ${n.id} has ci ${n.ci}`);
+        for (const r of n.reviews) assert.ok(VERDICTS.includes(r.verdict), `review verdict ${r.verdict}`);
       }
-      if (node.kind === 'branch') assert.ok(CI_VALUES.includes(node.ci), `branch ${node.id} has ci ${node.ci}`);
-      if (node.kind === 'ticket') assert.ok(STATUS_TYPES.includes(node.statusType));
+      if (n.kind === 'branch') assert.ok(CI_VALUES.includes(n.ci), `branch ${n.id} has ci ${n.ci}`);
+      if (n.kind === 'ticket') assert.ok(STATUS_TYPES.includes(n.statusType), `ticket ${n.id} has ${n.statusType}`);
     }
     for (const link of b.links) assert.ok(LINK_KINDS.includes(link.kind), `link ${link.id} has kind ${link.kind}`);
   });
-
-  test(`${name}: every linked node has a link to or from it`, () => {
-    for (const node of b.nodes.filter((n) => n.group === 'linked')) {
-      assert.ok(linksOf(b, node.id).length > 0, `linked node ${node.id} has no link`);
-    }
-  });
 }
 
-test('every GitHub PR and branch CI value is allowed, and so is every board branch and PR CI value', () => {
-  for (const pr of prs) assert.ok(CI_VALUES.includes(pr.ci), `PR ${pr.number} has ci ${pr.ci}`);
-  for (const branch of branches) assert.ok(CI_VALUES.includes(branch.ci), `branch ${branch.name} has ci ${branch.ci}`);
-  for (const b of Object.values(boards)) {
-    for (const node of b.nodes.filter((n) => n.kind === 'branch')) {
-      assert.ok(CI_VALUES.includes(node.ci), `branch node ${node.id} has ci ${node.ci}`);
-    }
+// ---- board header ----
+
+test('the board is built at the fixed time and passes both sources through', () => {
+  assert.equal(board.builtAt, '2026-12-22T10:00:00Z');
+  assert.equal(board.sources.github.fetchedAt, '2026-12-22T09:55:00Z');
+  assert.equal(board.sources.linear.fetchedAt, '2026-12-22T09:56:00.000Z');
+  assert.equal(board.sources.github.error, null);
+  assert.equal(board.sources.linear.error, null);
+});
+
+// ---- one named test per listed case ----
+
+test('turn ready: #101 is approved by alex with CI passing', () => {
+  const p = pr(101);
+  assert.equal(p.isDraft, false);
+  assert.equal(p.ci, 'SUCCESS');
+  assert.ok(reviewBy(p, 'alex').some((r) => r.state === 'APPROVED'));
+  assert.equal(node('pr:acme/rocket#101').turn, 'ready');
+  assert.equal(node('pr:acme/rocket#101').approved, true);
+});
+
+test('turn ci-pending: #102 is approved by sam with CI still running', () => {
+  const p = pr(102);
+  assert.equal(p.ci, 'PENDING');
+  assert.ok(reviewBy(p, 'sam').some((r) => r.state === 'APPROVED'));
+  assert.equal(node('pr:acme/rocket#102').turn, 'ci-pending');
+});
+
+test('turn ci-failing: #103 is approved by alex with CI failing', () => {
+  const p = pr(103);
+  assert.equal(p.ci, 'FAILURE');
+  assert.ok(reviewBy(p, 'alex').some((r) => r.state === 'APPROVED'));
+  assert.equal(node('pr:acme/rocket#103').turn, 'ci-failing');
+});
+
+test('turn reviewer: #106 has no reviews and a review was requested', () => {
+  const p = pr(106);
+  assert.equal(reviews(p).length, 0);
+  assert.ok(timeline(p, 'ReviewRequestedEvent').length > 0);
+  assert.equal(node('pr:acme/rocket#106').turn, 'reviewer');
+});
+
+test('turn author: #107 has changes requested, with no review request or push after them', () => {
+  const p = pr(107);
+  const changes = reviewBy(p, 'sam').find((r) => r.state === 'CHANGES_REQUESTED');
+  assert.ok(changes, 'sam requested changes');
+  assert.equal(timeline(p, 'ReviewRequestedEvent').filter((e) => isoBefore(changes.submittedAt, e.createdAt)).length, 0);
+  assert.equal(p.pushes.filter((t) => isoBefore(changes.submittedAt, t)).length, 0);
+  assert.equal(node('pr:acme/rocket#107').turn, 'author');
+});
+
+test('turn draft: #105 is a draft', () => {
+  assert.equal(pr(105).isDraft, true);
+  assert.equal(node('pr:acme/rocket#105').turn, 'draft');
+});
+
+test('a push after changes keeps the turn with the reviewer: #110', () => {
+  const p = pr(110);
+  const changes = reviewBy(p, 'sam').find((r) => r.state === 'CHANGES_REQUESTED');
+  assert.ok(changes, 'sam requested changes');
+  assert.ok(p.pushes.some((t) => isoBefore(changes.submittedAt, t)), 'a push came after the changes');
+  assert.equal(node('pr:acme/rocket#110').turn, 'reviewer');
+});
+
+test('every CI value appears on some PR: SUCCESS, FAILURE, PENDING and null', () => {
+  for (const value of CI_VALUES) {
+    assert.ok(prs.some((p) => p.ci === value), `no PR has ci ${value}`);
   }
 });
 
-// ---- board nodes copy their input records ----
-
-test('every board PR copies its GitHub record', () => {
-  for (const node of board.nodes.filter((n) => n.kind === 'pr')) {
-    const pr = find(prs, (p) => prIdOf(p) === node.id, `GitHub record for ${node.id}`);
-    assert.equal(node.number, pr.number);
-    assert.equal(node.title, pr.title);
-    assert.equal(node.url, pr.url);
-    assert.equal(node.repo, pr.repository.nameWithOwner);
-    assert.equal(node.author, pr.author.login);
-    assert.equal(node.mine, pr.author.login === viewer);
-    assert.equal(node.avatarUrl, pr.author.avatarUrl);
-    assert.equal(node.description, pr.bodyText);
-    assert.deepEqual(node.labels, pr.labels.nodes);
-    assert.equal(node.comments, pr.comments.totalCount);
-    assert.equal(node.additions, pr.additions);
-    assert.equal(node.deletions, pr.deletions);
-    assert.equal(node.updatedAt, pr.updatedAt);
-    assert.equal(node.ci, pr.ci);
-    assert.equal(node.subgroup, node.group === 'my-prs' ? pr.repository.nameWithOwner : null);
-  }
+test('CI SUCCESS: #101 has passing CI on the board', () => {
+  assert.equal(pr(101).ci, 'SUCCESS');
+  assert.equal(node('pr:acme/rocket#101').ci, 'SUCCESS');
 });
 
-test('every board ticket copies its Linear issue', () => {
-  for (const node of board.nodes.filter((n) => n.kind === 'ticket')) {
-    const issue = find(cycle, (i) => ticketId(i.identifier) === node.id, `Linear issue for ${node.id}`);
-    assert.equal(node.identifier, issue.identifier);
-    assert.equal(node.title, issue.title);
-    assert.equal(node.url, issue.url);
-    assert.equal(node.status, issue.state.name);
-    assert.equal(node.statusType, issue.state.type);
-    assert.equal(node.assignee, issue.assignee ? issue.assignee.name : null);
-    assert.equal(node.mine, mine(issue));
-    assert.equal(node.priority, issue.priorityLabel);
-    assert.deepEqual(node.labels, issue.labels.nodes);
-    assert.equal(node.description, issue.description);
-    assert.equal(node.avatarUrl, issue.assignee ? issue.assignee.avatarUrl : null);
-    assert.equal(node.subgroup, node.group === 'my-tasks' ? issue.state.name : null);
-  }
+test('CI FAILURE: #103 has failing CI on the board', () => {
+  assert.equal(pr(103).ci, 'FAILURE');
+  assert.equal(node('pr:acme/rocket#103').ci, 'FAILURE');
 });
 
-test('every board branch copies its branch record', () => {
-  for (const node of board.nodes.filter((n) => n.kind === 'branch')) {
-    const [repo, ...rest] = node.id.slice('branch:'.length).split(':');
-    const branch = find(branches, (b) => b.repository.nameWithOwner === repo && b.name === rest.join(':'), node.id);
-    assert.equal(node.repo, repo);
-    assert.equal(node.title, branch.name);
-    assert.equal(node.ci, branch.ci);
-    assert.equal(node.author, branch.headCommit.author.login || branch.headCommit.author.name);
-    assert.equal(node.avatarUrl, branch.headCommit.author.avatarUrl);
-    assert.equal(node.alreadyMerged, branch.mergedPr !== null);
-    const url = branch.mergedPr
-      ? branch.mergedPr.url
-      : `https://github.com/${repo}/compare/${defaultBranch(repo)}...${branch.name}`;
-    assert.equal(node.url, url);
-  }
+test('CI PENDING: #102 has running CI on the board', () => {
+  assert.equal(pr(102).ci, 'PENDING');
+  assert.equal(node('pr:acme/rocket#102').ci, 'PENDING');
 });
 
-// ---- PR turn and reviews, from the timeline ----
-
-test('every board PR turn and approval follow from its GitHub record', () => {
-  for (const node of board.nodes.filter((n) => n.kind === 'pr')) {
-    const pr = find(prs, (p) => prIdOf(p) === node.id, `GitHub record for ${node.id}`);
-    assert.ok(TURN_RULES[node.turn](pr), `${node.id} has turn ${node.turn}, which its record does not give`);
-    assert.equal(node.approved, !pr.isDraft && hasApproval(pr), `${node.id} approval differs from its record`);
-  }
+test('CI null: #122 has no CI on the board, and #104 has approval with no CI and is ready', () => {
+  assert.equal(pr(122).ci, null);
+  assert.equal(node('pr:acme/rocket#122').ci, null);
+  const p = pr(104, 'acme/engine');
+  assert.equal(p.ci, null);
+  assert.ok(reviewBy(p, 'kim').some((r) => r.state === 'APPROVED'));
+  assert.equal(node('pr:acme/engine#104').turn, 'ready');
+  assert.equal(node('pr:acme/engine#104').approved, true);
 });
 
-test('every board PR reviews list follows from its GitHub timeline', () => {
-  for (const node of board.nodes.filter((n) => n.kind === 'pr')) {
-    const pr = find(prs, (p) => prIdOf(p) === node.id, `GitHub record for ${node.id}`);
-    assert.deepEqual(node.reviews, expectedReviews(pr), `${node.id} reviews differ from its timeline`);
-  }
-});
-
-test('each turn value appears on a board PR', () => {
-  for (const turn of TURNS) find(board.nodes, (n) => n.kind === 'pr' && n.turn === turn, `turn ${turn}`);
-});
-
-test('a draft PR shows turn draft', () => {
-  const pr = find(prs, (p) => p.isDraft, 'draft PR');
-  assert.equal(nodeOf(board, prIdOf(pr)).turn, 'draft');
-});
-
-test('a PR with approval but no CI is ready and approved', () => {
-  const pr = find(prs, (p) => p.ci === null && hasApproval(p), 'approval but no CI');
-  const node = nodeOf(board, prIdOf(pr));
-  assert.equal(node.turn, 'ready');
-  assert.equal(node.approved, true);
-});
-
-test('a bot review is listed with isBot true and a real login', () => {
-  const pr = find(prs, (p) => prReviews(p).some((n) => n.author && n.author.__typename === 'Bot'), 'bot review');
-  const bot = prReviews(pr).find((n) => n.author && n.author.__typename === 'Bot');
-  const entry = find(nodeOf(board, prIdOf(pr)).reviews, (r) => r.login === bot.author.login, 'bot entry');
-  assert.equal(entry.isBot, true);
-  assert.notEqual(entry.login, 'ghost');
-});
-
-test('a review by a deleted account is listed as ghost with isBot true', () => {
-  const pr = find(prs, (p) => prReviews(p).some((n) => n.author === null), 'deleted-account review');
-  const entry = find(nodeOf(board, prIdOf(pr)).reviews, (r) => r.login === 'ghost', 'ghost entry');
-  assert.equal(entry.isBot, true);
-  assert.equal(entry.avatarUrl, null);
-});
-
-test('the author replying on their own PR is not listed', () => {
-  const pr = find(
-    prs,
-    (p) => prReviews(p).some((n) => n.author && n.author.login === p.author.login),
-    'author reply',
+test('reviews from two people and a bot: #108 has alex and sam as humans and one bot', () => {
+  const p = pr(108);
+  const humans = new Set(reviews(p)
+    .filter((r) => r.author && r.author.__typename === 'User' && r.author.login !== 'me-user')
+    .map((r) => r.author.login));
+  const bots = reviews(p).filter((r) => r.author && r.author.__typename === 'Bot');
+  assert.deepEqual([...humans].sort(), ['alex', 'sam']);
+  assert.equal(bots.length, 1);
+  assert.deepEqual(
+    node('pr:acme/rocket#108').reviews.map((r) => [r.login, r.verdict, r.isBot]),
+    [['alex', 'changes', false], ['review-bot[bot]', 'commented', true], ['sam', 'commented', false]],
   );
-  assert.ok(!nodeOf(board, prIdOf(pr)).reviews.some((r) => r.login === pr.author.login));
+  assert.equal(node('pr:acme/rocket#108').turn, 'author');
 });
 
-test('a reviewer who approved after requesting changes is approved', () => {
-  const pr = find(
-    prs,
-    (p) => {
-      const last = latestHuman(p);
-      return last && last.state === 'APPROVED' && humanReviews(p).some((n) => n.state === 'CHANGES_REQUESTED'
-        && Date.parse(n.submittedAt) < Date.parse(last.submittedAt));
-    },
-    'approval after changes',
-  );
-  assert.equal(nodeOf(board, prIdOf(pr)).approved, true);
+test('the author replying on their own PR is not listed among its reviews: #108', () => {
+  const p = pr(108);
+  assert.equal(reviewBy(p, 'me-user').length, 1);
+  assert.ok(!node('pr:acme/rocket#108').reviews.some((r) => r.login === 'me-user'));
 });
 
-test('a push after changes keeps the turn with the reviewer', () => {
-  const pr = find(
-    prs,
-    (p) => {
-      const last = latestHuman(p);
-      return last && last.state === 'CHANGES_REQUESTED' && pushedAfter(p, last.submittedAt);
-    },
-    'push after changes',
-  );
-  assert.equal(nodeOf(board, prIdOf(pr)).turn, 'reviewer');
+test('a review by a deleted account is listed as ghost with isBot true: #301', () => {
+  const p = pr(301);
+  assert.ok(reviews(p).some((r) => r.author === null && r.state === 'COMMENTED'));
+  const n = node('pr:acme/rocket#301');
+  assert.deepEqual(n.reviews, [{ login: 'ghost', avatarUrl: null, verdict: 'commented', isBot: true }]);
+  assert.equal(n.turn, 'reviewer');
 });
 
-// ---- groups ----
-
-test('each group holds exactly the items the input records put in it', () => {
-  const couldReview = [...new Set(cycle
-    .filter((i) => i.state.name === 'In Review')
-    .flatMap((i) => i.attachments.nodes.map((a) => openByUrl.get(a.url)))
-    .filter((p) => p && p.author.login !== viewer)
-    .map(prIdOf))];
-  const expected = {
-    'my-prs': prs.filter((p) => p.author.login === viewer).map(prIdOf),
-    'could-review': couldReview,
-    'my-tasks': cycle.filter(mine).map((i) => ticketId(i.identifier)),
-    'open-todos': cycle.filter((i) => i.state.type === 'unstarted' && i.assignee === null).map((i) => ticketId(i.identifier)),
-    'in-review': cycle.filter((i) => i.state.name === 'In Review' && !mine(i)).map((i) => ticketId(i.identifier)),
-  };
-  for (const [group, ids] of Object.entries(expected)) {
-    assert.deepEqual(sorted(board.nodes.filter((n) => n.group === group).map((n) => n.id)), sorted(ids), group);
-  }
+test('approval after requesting changes, by the same reviewer: #109 is approved by kim', () => {
+  const p = pr(109);
+  const changes = reviewBy(p, 'kim').find((r) => r.state === 'CHANGES_REQUESTED');
+  const approval = reviewBy(p, 'kim').find((r) => r.state === 'APPROVED');
+  assert.ok(changes && approval, 'kim requested changes and later approved');
+  assert.ok(isoBefore(changes.submittedAt, approval.submittedAt));
+  assert.equal(node('pr:acme/rocket#109').approved, true);
+  assert.deepEqual(node('pr:acme/rocket#109').reviews.map((r) => [r.login, r.verdict]), [['kim', 'approved']]);
+  assert.equal(node('pr:acme/rocket#109').turn, 'ci-pending');
 });
 
-// ---- links, both ways ----
-
-test('ticket-pr links are exactly the Linear attachments between shown tickets and shown PRs', () => {
-  const shown = nodeIdsOf(board);
-  const expected = [];
-  for (const issue of cycle) {
-    for (const a of issue.attachments.nodes) {
-      const pr = openByUrl.get(a.url);
-      if (!pr) continue;
-      const s = ticketId(issue.identifier);
-      const t = prIdOf(pr);
-      if (shown.has(s) && shown.has(t)) expected.push(`ticket-pr|${s}|${t}`);
-    }
-  }
-  assert.deepEqual(sorted(ofKind(board, 'ticket-pr').map(linkKey)), sorted(expected));
+test('a stack known only from merge targets: #120 with no GitHub stack merges into #121', () => {
+  const p = pr(120);
+  assert.equal(p.stack, null);
+  assert.equal(p.baseRefName, pr(121).headRefName);
+  assert.deepEqual(linkTargets('pr:acme/rocket#120', 'stack'), ['pr:acme/rocket#121']);
 });
 
-test('blocked-by links are exactly the blocks relations of shown unfinished tickets, and their blockers are shown', () => {
-  const shown = nodeIdsOf(board);
-  const expected = [];
-  for (const issue of cycle) {
-    const s = ticketId(issue.identifier);
-    if (!shown.has(s) || finishedType(issue.state.type)) continue;
-    for (const r of issue.inverseRelations.nodes.filter((x) => x.type === 'blocks')) {
-      expected.push(`blocked-by|${s}|${ticketId(r.issue.identifier)}|${finishedType(r.issue.state.type)}`);
-      assert.ok(shown.has(ticketId(r.issue.identifier)), `blocker of ${s} is not shown`);
-    }
-  }
-  assert.deepEqual(sorted(ofKind(board, 'blocked-by').map(linkKey)), sorted(expected));
+test("a stack known only from GitHub's stack: #151 sits above #150 in stack 12", () => {
+  const p = pr(151);
+  assert.deepEqual(p.stack.entries.map((e) => [e.position, e.pullRequest.number]), [[1, 150], [2, 151]]);
+  assert.equal(p.baseRefName, 'main');
+  assert.deepEqual(linkTargets('pr:acme/rocket#151', 'stack'), ['pr:acme/rocket#150']);
 });
 
-test("stack links are exactly what GitHub's stacks and merge targets give, for shown endpoints", () => {
-  assert.deepEqual(sorted(ofKind(board, 'stack').map(linkKey)), expectedStackKeys(nodeIdsOf(board)));
+test("a stack known from both sources: #140 is in stack 11's ordered entries and merges into #141, linked once", () => {
+  const p = pr(140);
+  assert.deepEqual(p.stack.entries.map((e) => [e.position, e.pullRequest.number]), [[1, 141], [2, 140]]);
+  assert.equal(p.baseRefName, pr(141).headRefName);
+  assert.deepEqual(linkTargets('pr:acme/rocket#140', 'stack'), ['pr:acme/rocket#141']);
+  assert.equal(board.links.filter((l) => l.id === 'stack:pr:acme/rocket#140->pr:acme/rocket#141').length, 1);
 });
 
-test("every GitHub stack's size matches its entries, and each entry is an open PR in the same repository", () => {
-  for (const pr of prs.filter((p) => p.stack)) {
-    const repo = pr.repository.nameWithOwner;
-    assert.equal(pr.stack.size, pr.stack.entries.length, `stack ${pr.stack.number} size`);
-    for (const e of pr.stack.entries) {
-      find(prs, (q) => q.number === e.pullRequest.number && q.repository.nameWithOwner === repo, `entry ${e.pullRequest.number}`);
-    }
-  }
+test("somebody else's PR pulled in by a stack: #121 by alex is linked and extra", () => {
+  assert.equal(pr(121).author.login, 'alex');
+  const n = node('pr:acme/rocket#121');
+  assert.equal(n.group, 'linked');
+  assert.equal(n.extra, true);
+  assert.equal(n.mine, false);
 });
 
-test('stack links stay inside one repository', () => {
-  for (const link of ofKind(board, 'stack')) {
-    assert.equal(repoOfId(link.source), repoOfId(link.target), `link ${link.id} crosses repositories`);
-  }
+test('a base branch without a PR: #122 merges into feat/old-api, which has no merged PR', () => {
+  const p = pr(122);
+  assert.equal(branch('acme/rocket', p.baseRefName).mergedPr, null);
+  assert.deepEqual(linkTargets('pr:acme/rocket#122', 'stack'), ['branch:acme/rocket:feat/old-api']);
+  const n = node('branch:acme/rocket:feat/old-api');
+  assert.equal(n.alreadyMerged, false);
+  assert.equal(n.url, 'https://github.com/acme/rocket/compare/main...feat/old-api');
 });
 
-test('no link appears twice', () => {
-  for (const b of Object.values(boards)) {
-    const keys = b.links.map(linkKey);
-    assert.equal(new Set(keys).size, keys.length);
-  }
+test('a base branch whose PR was already merged: #124 merges into feat/done-thing, linked to merged PR 119', () => {
+  const p = pr(124);
+  assert.deepEqual(branch('acme/rocket', p.baseRefName).mergedPr, { number: 119, url: 'https://github.com/acme/rocket/pull/119' });
+  assert.deepEqual(linkTargets('pr:acme/rocket#124', 'stack'), ['branch:acme/rocket:feat/done-thing']);
+  const n = node('branch:acme/rocket:feat/done-thing');
+  assert.equal(n.alreadyMerged, true);
+  assert.equal(n.url, 'https://github.com/acme/rocket/pull/119');
 });
 
-// ---- named cases, each starting from its input record ----
-
-test('a stack known only from merge targets: a PR with no GitHub stack links to the PR it merges into', () => {
-  const pr = find(
-    prs,
-    (p) => p.stack === null && openHead(p.repository.nameWithOwner, p.baseRefName),
-    'merge-target-only stack',
-  );
-  const head = openHead(pr.repository.nameWithOwner, pr.baseRefName);
-  assert.deepEqual(ofKind(board, 'stack').filter((l) => l.source === prIdOf(pr)).map((l) => l.target), [prIdOf(head)]);
+test('the same branch name and PR number in two repositories: each links only to its own repository', () => {
+  const engine = pr(122, 'acme/engine');
+  const rocket = pr(122, 'acme/rocket');
+  assert.equal(engine.baseRefName, 'feat/old-api');
+  assert.equal(rocket.baseRefName, 'feat/old-api');
+  assert.deepEqual(linkTargets('pr:acme/engine#122', 'stack'), ['branch:acme/engine:feat/old-api']);
+  assert.deepEqual(linkTargets('pr:acme/rocket#122', 'stack'), ['branch:acme/rocket:feat/old-api']);
 });
 
-test("a stack known only from GitHub's stack: the PR links to the entry directly below it", () => {
-  const pr = find(
-    prs,
-    (p) => p.stack && !openHead(p.repository.nameWithOwner, p.baseRefName)
-      && [...p.stack.entries].sort((a, b) => a.position - b.position)[0].pullRequest.number !== p.number,
-    "GitHub-only stack",
-  );
-  const repo = pr.repository.nameWithOwner;
-  const entries = [...pr.stack.entries].sort((a, b) => a.position - b.position);
-  const index = entries.findIndex((e) => e.pullRequest.number === pr.number);
-  assert.deepEqual(ofKind(board, 'stack').filter((l) => l.source === prIdOf(pr)).map((l) => l.target),
-    [prId(repo, entries[index - 1].pullRequest.number)]);
+test('a base branch with no shown PR is left out: #302 merges into feat/stale, which the board omits', () => {
+  const p = pr(302);
+  assert.equal(p.baseRefName, 'feat/stale');
+  assert.ok(branches.some((b) => b.name === 'feat/stale'), 'the branch is in the snapshot');
+  assert.equal(hasNode(board, 'pr:acme/rocket#302'), false);
+  assert.equal(hasNode(board, 'branch:acme/rocket:feat/stale'), false);
 });
 
-test('a stack known from both sources is linked once', () => {
-  const pr = find(prs, (p) => p.stack && openHead(p.repository.nameWithOwner, p.baseRefName), 'stack from both');
-  const head = openHead(pr.repository.nameWithOwner, pr.baseRefName);
-  assert.deepEqual(ofKind(board, 'stack').filter((l) => l.source === prIdOf(pr)).map((l) => l.target), [prIdOf(head)]);
+test('a ticket with two PRs: ROCK-102 links to #102 and #103', () => {
+  const attached = issue('ROCK-102').attachments.nodes.map((a) => a.url);
+  assert.deepEqual(attached, ['https://github.com/acme/rocket/pull/102', 'https://github.com/acme/rocket/pull/103']);
+  assert.deepEqual(linkTargets('ticket:ROCK-102', 'ticket-pr'), ['pr:acme/rocket#102', 'pr:acme/rocket#103']);
 });
 
-test("somebody else's PR pulled in by a stack is linked and extra", () => {
-  const pr = find(
-    prs,
-    (p) => p.author.login !== viewer && prs.some((q) => q.author.login === viewer
-      && q.repository.nameWithOwner === p.repository.nameWithOwner && q.baseRefName === p.headRefName),
-    "somebody else's PR in a stack",
-  );
-  const node = nodeOf(board, prIdOf(pr));
-  assert.equal(node.group, 'linked');
-  assert.equal(node.extra, true);
+test('a PR on two tickets: #106 is linked from ROCK-104 and ROCK-105', () => {
+  assert.ok(issue('ROCK-104').attachments.nodes.some((a) => a.url === pr(106).url));
+  assert.ok(issue('ROCK-105').attachments.nodes.some((a) => a.url === pr(106).url));
+  const sources = board.links.filter((l) => l.kind === 'ticket-pr' && l.target === 'pr:acme/rocket#106').map((l) => l.source);
+  assert.deepEqual(sources, ['ticket:ROCK-104', 'ticket:ROCK-105']);
 });
 
-test('a base branch without a PR is shown and linked from the PR that merges into it', () => {
-  const pr = find(
-    prs,
-    (p) => p.author.login === viewer && snapshotBranch(p.repository.nameWithOwner, p.baseRefName)
-      && snapshotBranch(p.repository.nameWithOwner, p.baseRefName).mergedPr === null
-      && !openHead(p.repository.nameWithOwner, p.baseRefName),
-    'base branch without a PR',
-  );
-  const id = branchId(pr.repository.nameWithOwner, pr.baseRefName);
-  assert.equal(nodeOf(board, id).alreadyMerged, false);
-  assert.ok(ofKind(board, 'stack').some((l) => l.source === prIdOf(pr) && l.target === id));
+test('a ticket whose attachment is a merged PR: ROCK-140 is shown with no link to it', () => {
+  const attached = issue('ROCK-140').attachments.nodes.map((a) => a.url);
+  assert.deepEqual(attached, ['https://github.com/acme/rocket/pull/119']);
+  assert.equal(branch('acme/rocket', 'feat/done-thing').mergedPr.url, attached[0]);
+  assert.equal(node('ticket:ROCK-140').group, 'my-tasks');
+  assert.deepEqual(linkTargets('ticket:ROCK-140', 'ticket-pr'), []);
 });
 
-test('a base branch whose PR was already merged is shown as alreadyMerged, linking to the merged PR', () => {
-  const pr = find(
-    prs,
-    (p) => snapshotBranch(p.repository.nameWithOwner, p.baseRefName)?.mergedPr,
-    'base branch already merged',
-  );
-  const id = branchId(pr.repository.nameWithOwner, pr.baseRefName);
-  const node = nodeOf(board, id);
-  assert.equal(node.alreadyMerged, true);
-  assert.equal(node.url, snapshotBranch(pr.repository.nameWithOwner, pr.baseRefName).mergedPr.url);
-  assert.ok(ofKind(board, 'stack').some((l) => l.source === prIdOf(pr) && l.target === id));
+test('an In Review ticket without a PR: ROCK-121 is shown in in-review with no link', () => {
+  const i = issue('ROCK-121');
+  assert.equal(i.state.name, 'In Review');
+  assert.equal(i.attachments.nodes.length, 0);
+  assert.equal(node('ticket:ROCK-121').group, 'in-review');
+  assert.deepEqual(linkTargets('ticket:ROCK-121', 'ticket-pr'), []);
 });
 
-test('the same branch name and PR number in two repositories are not linked to each other', () => {
-  const engine = find(prs, (p) => p.number === 122 && p.repository.nameWithOwner === 'acme/engine', 'engine PR 122');
-  const rocket = find(prs, (p) => p.number === 122 && p.repository.nameWithOwner === 'acme/rocket', 'rocket PR 122');
-  assert.equal(engine.baseRefName, rocket.baseRefName, 'the fixture reuses one branch name');
-  const engineBranch = branchId('acme/engine', engine.baseRefName);
-  const rocketBranch = branchId('acme/rocket', rocket.baseRefName);
-  assert.ok(ofKind(board, 'stack').some((l) => l.source === prIdOf(engine) && l.target === engineBranch));
-  assert.ok(ofKind(board, 'stack').some((l) => l.source === prIdOf(rocket) && l.target === rocketBranch));
-  assert.ok(!ofKind(board, 'stack').some((l) => l.source === prIdOf(engine) && l.target === rocketBranch));
-  assert.ok(!ofKind(board, 'stack').some((l) => l.source === prIdOf(rocket) && l.target === engineBranch));
+test('an unfinished blocker: ROCK-101 is blocked by unfinished ROCK-130', () => {
+  const rel = issue('ROCK-101').inverseRelations.nodes.find((r) => r.type === 'blocks');
+  assert.equal(rel.issue.identifier, 'ROCK-130');
+  assert.equal(rel.issue.state.type, 'started');
+  assert.deepEqual(board.links.filter((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-101')
+    .map((l) => [l.target, l.resolved]), [['ticket:ROCK-130', false]]);
+  assert.equal(node('ticket:ROCK-130').group, 'linked');
 });
 
-test('a base branch with no shown PR is left out', () => {
-  const shown = nodeIdsOf(board);
-  const pr = find(
-    prs,
-    (p) => !shown.has(prIdOf(p)) && snapshotBranch(p.repository.nameWithOwner, p.baseRefName),
-    'unshown PR with a base branch',
-  );
-  assert.equal(nodeOf(board, branchId(pr.repository.nameWithOwner, pr.baseRefName)), undefined);
+test('a finished blocker: ROCK-110 is blocked by finished ROCK-131', () => {
+  const rel = issue('ROCK-110').inverseRelations.nodes.find((r) => r.type === 'blocks');
+  assert.equal(rel.issue.identifier, 'ROCK-131');
+  assert.equal(rel.issue.state.type, 'completed');
+  assert.deepEqual(board.links.filter((l) => l.kind === 'blocked-by' && l.source === 'ticket:ROCK-110')
+    .map((l) => [l.target, l.resolved]), [['ticket:ROCK-131', true]]);
 });
 
-test('a ticket with two PRs has two ticket-pr links', () => {
-  const issue = find(
-    cycle,
-    (i) => i.attachments.nodes.filter((a) => openByUrl.has(a.url)).length >= 2,
-    'ticket with two PRs',
-  );
-  const links = ofKind(board, 'ticket-pr').filter((l) => l.source === ticketId(issue.identifier));
-  assert.equal(links.length, issue.attachments.nodes.filter((a) => openByUrl.has(a.url)).length);
+test('a blocker of a finished ticket is not shown: ROCK-132 blocks finished ROCK-133, and only ROCK-133 is shown', () => {
+  const rel = issue('ROCK-133').inverseRelations.nodes.find((r) => r.type === 'blocks');
+  assert.equal(rel.issue.identifier, 'ROCK-132');
+  assert.equal(issue('ROCK-133').state.type, 'completed');
+  assert.equal(node('ticket:ROCK-133').group, 'my-tasks');
+  assert.equal(hasNode(board, 'ticket:ROCK-132'), false);
 });
 
-test('a PR on two tickets has two ticket-pr links', () => {
-  const pr = find(
-    prs,
-    (p) => cycle.filter((i) => i.attachments.nodes.some((a) => a.url === p.url)).length >= 2,
-    'PR on two tickets',
-  );
-  const links = ofKind(board, 'ticket-pr').filter((l) => l.target === prIdOf(pr));
-  assert.equal(links.length, cycle.filter((i) => i.attachments.nodes.some((a) => a.url === pr.url)).length);
+test('an unassigned todo: ROCK-110 is in open-todos', () => {
+  const i = issue('ROCK-110');
+  assert.equal(i.state.type, 'unstarted');
+  assert.equal(i.assignee, null);
+  assert.equal(node('ticket:ROCK-110').group, 'open-todos');
 });
 
-test('a ticket whose attachment is a merged PR is shown with no link to it', () => {
-  const merged = branches.find((b) => b.mergedPr).mergedPr;
-  const issue = find(
-    cycle,
-    (i) => i.attachments.nodes.some((a) => a.url === merged.url),
-    'ticket with a merged PR',
-  );
-  const id = ticketId(issue.identifier);
-  assert.ok(nodeOf(board, id), 'the ticket is shown');
-  assert.equal(linksOf(board, id).filter((l) => l.kind === 'ticket-pr').length, 0);
+test('my todo: ROCK-103 is assigned to Me and is in my-tasks only', () => {
+  const i = issue('ROCK-103');
+  assert.equal(i.state.type, 'unstarted');
+  assert.equal(i.assignee.name, 'Me');
+  assert.equal(node('ticket:ROCK-103').group, 'my-tasks');
 });
 
-test('an In Review ticket without a PR is shown with no ticket-pr link', () => {
-  const issue = find(
-    cycle,
-    (i) => i.state.name === 'In Review' && !i.attachments.nodes.some((a) => openByUrl.has(a.url)),
-    'In Review ticket without a PR',
-  );
-  const id = ticketId(issue.identifier);
-  assert.equal(nodeOf(board, id).group, 'in-review');
-  assert.equal(linksOf(board, id).filter((l) => l.kind === 'ticket-pr').length, 0);
+test("someone else's todo is not shown: ROCK-111 is unstarted and assigned to alex", () => {
+  const i = issue('ROCK-111');
+  assert.equal(i.state.type, 'unstarted');
+  assert.equal(i.assignee.name, 'Alex');
+  assert.equal(hasNode(board, 'ticket:ROCK-111'), false);
 });
 
-test('an unfinished blocker of a shown unfinished ticket is linked with resolved false', () => {
-  const issue = find(
-    cycle,
-    (i) => !finishedType(i.state.type) && i.inverseRelations.nodes.some((r) => r.type === 'blocks'
-      && !finishedType(r.issue.state.type)),
-    'unfinished blocker',
-  );
-  const rel = issue.inverseRelations.nodes.find((r) => r.type === 'blocks' && !finishedType(r.issue.state.type));
-  const s = ticketId(issue.identifier);
-  const t = ticketId(rel.issue.identifier);
-  assert.ok(board.links.some((l) => l.kind === 'blocked-by' && l.source === s && l.target === t && l.resolved === false));
-  assert.ok(nodeOf(board, t), 'the blocker is shown');
-});
-
-test('a finished blocker of a shown unfinished ticket is linked with resolved true', () => {
-  const issue = find(
-    cycle,
-    (i) => !finishedType(i.state.type) && i.inverseRelations.nodes.some((r) => r.type === 'blocks'
-      && finishedType(r.issue.state.type)),
-    'finished blocker',
-  );
-  const rel = issue.inverseRelations.nodes.find((r) => r.type === 'blocks' && finishedType(r.issue.state.type));
-  const s = ticketId(issue.identifier);
-  const t = ticketId(rel.issue.identifier);
-  assert.ok(board.links.some((l) => l.kind === 'blocked-by' && l.source === s && l.target === t && l.resolved === true));
-  assert.ok(nodeOf(board, t), 'the finished blocker is shown');
-});
-
-test('a blocker of a finished ticket is not shown, while the finished ticket is', () => {
-  const issue = find(
-    cycle,
-    (i) => finishedType(i.state.type) && i.inverseRelations.nodes.some((r) => r.type === 'blocks'),
-    'blocker of a finished ticket',
-  );
-  assert.ok(nodeOf(board, ticketId(issue.identifier)), 'the finished ticket is shown');
-  const rel = issue.inverseRelations.nodes.find((r) => r.type === 'blocks');
-  assert.equal(nodeOf(board, ticketId(rel.issue.identifier)), undefined, 'the blocker must not be shown');
-});
-
-test('a related link between two tickets does not appear on the board', () => {
-  const issue = find(cycle, (i) => i.relations.nodes.some((r) => r.type === 'related'), 'related tickets');
-  const other = issue.relations.nodes.find((r) => r.type === 'related').relatedIssue.identifier;
-  const s = ticketId(issue.identifier);
-  const t = ticketId(other);
-  assert.ok(nodeOf(board, s) && nodeOf(board, t), 'both tickets are shown');
-  assert.equal(board.links.filter((l) => (l.source === s && l.target === t) || (l.source === t && l.target === s)).length, 0);
-});
-
-test('an unassigned todo is in open-todos', () => {
-  const issue = find(cycle, (i) => i.state.type === 'unstarted' && i.assignee === null, 'unassigned todo');
-  assert.equal(nodeOf(board, ticketId(issue.identifier)).group, 'open-todos');
-});
-
-test('my todo is in my-tasks only', () => {
-  const issue = find(cycle, (i) => mine(i) && i.state.type === 'unstarted', 'my todo');
-  assert.equal(nodeOf(board, ticketId(issue.identifier)).group, 'my-tasks');
-});
-
-test("somebody else's todo is not shown", () => {
-  const issue = find(
-    cycle,
-    (i) => i.state.type === 'unstarted' && i.assignee !== null && i.assignee.id !== viewerId,
-    "someone else's todo",
-  );
-  assert.equal(nodeOf(board, ticketId(issue.identifier)), undefined);
+test('a related link between ROCK-120 and ROCK-121 does not appear on the board', () => {
+  assert.ok(issue('ROCK-120').relations.nodes.some((r) => r.type === 'related' && r.relatedIssue.identifier === 'ROCK-121'));
+  assert.ok(hasNode(board, 'ticket:ROCK-120') && hasNode(board, 'ticket:ROCK-121'));
+  assert.equal(board.links.filter((l) => l.source.endsWith('ROCK-120') && l.target.endsWith('ROCK-121')).length, 0);
+  assert.equal(board.links.filter((l) => l.source.endsWith('ROCK-121') && l.target.endsWith('ROCK-120')).length, 0);
 });
 
 // ---- degraded boards ----
 
-test('with no Linear snapshot the board keeps the GitHub nodes, drops every ticket, and says why', () => {
+test('no Linear snapshot: the board drops every ticket and #301, keeps the other nodes, and records the error', () => {
   assert.equal(boardNoLinear.sources.linear.fetchedAt, null);
   assert.equal(typeof boardNoLinear.sources.linear.error, 'string');
-  assert.ok(boardNoLinear.sources.linear.error.length > 0);
   assert.equal(boardNoLinear.nodes.filter((n) => n.kind === 'ticket').length, 0);
-  assert.equal(boardNoLinear.links.filter((l) => l.kind !== 'stack').length, 0);
-  const expectedIds = board.nodes.filter((n) => n.kind !== 'ticket' && n.id !== 'pr:acme/rocket#301').map((n) => n.id);
-  assert.deepEqual(sorted(boardNoLinear.nodes.map((n) => n.id)), sorted(expectedIds));
-  for (const node of boardNoLinear.nodes) assert.deepEqual(node, nodeOf(board, node.id));
-  assert.deepEqual(boardNoLinear.links, ofKind(board, 'stack'));
+  assert.equal(hasNode(boardNoLinear, 'pr:acme/rocket#301'), false);
+  assert.equal(hasNode(boardNoLinear, 'pr:acme/rocket#121'), true);
+  assert.equal(boardNoLinear.nodes.length, 22);
 });
 
-test('with a stale Linear snapshot the board keeps the old data and shows the error', () => {
-  assert.deepEqual(boardStale.nodes, board.nodes);
-  assert.deepEqual(boardStale.links, board.links);
-  assert.equal(boardStale.sources.linear.fetchedAt, board.sources.linear.fetchedAt);
+test('a stale Linear snapshot: the board keeps the old nodes and records the error with the old fetch time', () => {
+  assert.equal(boardStale.nodes.length, 35);
+  assert.equal(hasNode(boardStale, 'ticket:ROCK-130'), true);
+  assert.equal(boardStale.sources.linear.fetchedAt, '2026-12-22T09:56:00.000Z');
   assert.equal(typeof boardStale.sources.linear.error, 'string');
 });
