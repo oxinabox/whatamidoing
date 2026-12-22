@@ -18,6 +18,9 @@ const ticketId = (identifier) => `ticket:${identifier}`;
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const link = (kind, source, target, extra) => ({ id: `${kind}:${source}->${target}`, source, target, kind, ...extra });
 
+// Encodes each part of a branch name, so # and ? stay in the name, and keeps the slashes.
+const encodeRef = (name) => name.split('/').map(encodeURIComponent).join('/');
+
 const isMine = (issue, viewerId) => !!issue.assignee && issue.assignee.id === viewerId;
 
 // Groups 3 to 5. Returns null for a ticket that is not shown on its own.
@@ -107,7 +110,7 @@ function branchNode(branch) {
     id: branchIdOf(branch),
     kind: 'branch',
     title: branch.name,
-    url: merged ? merged.url : `https://github.com/${repo}/compare/${branch.repository.defaultBranchRef.name}...${branch.name}`,
+    url: merged ? merged.url : `https://github.com/${repo}/compare/${encodeRef(branch.repository.defaultBranchRef.name)}...${encodeRef(branch.name)}`,
     group: 'linked',
     subgroup: null,
     extra: true,

@@ -62,6 +62,19 @@ test('a blocker outside the cycle is built from its relation, with the null fiel
     && l.target === 'ticket:ROCK-999' && l.resolved === false));
 });
 
+test('a branch name with # is encoded in its compare URL, and its slashes are kept', () => {
+  const changed = JSON.parse(JSON.stringify(github));
+  for (const pr of changed.prs) {
+    if (pr.number === 122 && pr.repository.nameWithOwner === 'acme/rocket') pr.baseRefName = 'feat/issue#42';
+  }
+  for (const b of changed.branches) {
+    if (b.name === 'feat/old-api' && b.repository.nameWithOwner === 'acme/rocket') b.name = 'feat/issue#42';
+  }
+  const built = buildBoard({ github: changed, linear, errors: { github: null, linear: null }, now: NOW });
+  const node = built.nodes.find((n) => n.id === 'branch:acme/rocket:feat/issue#42');
+  assert.equal(node.url, 'https://github.com/acme/rocket/compare/main...feat/issue%2342');
+});
+
 test('with no GitHub snapshot the board is tickets only, and says why', () => {
   const built = buildBoard({ github: null, linear, errors: { github: 'GitHub did not answer', linear: null }, now: NOW });
   assert.equal(built.sources.github.fetchedAt, null);
