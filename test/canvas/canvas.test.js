@@ -461,6 +461,22 @@ test('new cards join their group where the group is, far from the origin', () =>
   }
 });
 
+// f1 links to f2, which links to a card on the board: f2 is placed first, however they arrive.
+test('new cards with no group that arrive together are placed nearest their links, whatever order they come in', () => {
+  const storage = storageOf({
+    view: { x: 0, y: 0, k: 1 },
+    nodes: { a: [0, 0, true, 0], far: [5000, 0, true, 0] },
+  });
+  const { canvas, cards } = makeCanvas(storage);
+  const old = [node('a', 'g'), node('far', 'h')];
+  canvas.show(boardOf(old));
+  env.runFrames();
+  canvas.show(boardOf([...old, node('f1', null), node('f2', null)], [link('f1', 'f2'), link('f2', 'a')]));
+  env.runFrames();
+  const f1 = centreOf(slotOf(cards, 'f1')), f2 = centreOf(slotOf(cards, 'f2'));
+  assert.ok(Math.hypot(f1.x - f2.x, f1.y - f2.y) < 700, `f1 is ${Math.round(Math.hypot(f1.x - f2.x, f1.y - f2.y))} px from f2`);
+});
+
 // A cloud's element, as blobs.js will mark it: a path or title carrying its blob id.
 const blobEl = (id) => {
   const el = env.document.createElement('path');

@@ -3,7 +3,7 @@
 // One animation frame does all the work: the layout step, the view's ease or glide, and one paint.
 import {
   CENTRE_GROUP, blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots,
-  placeNew, rectOf, savedOf, unionOf,
+  placeNew, rectOf, savedOf, takeNext, unionOf,
 } from './layout.js';
 import { createMinimap } from './minimap.js';
 import { linkName } from './links.js';
@@ -219,7 +219,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // Never saves a drag in progress: the drop (or cancel) saves what it settles on.
   function persist() {
     if (dragging) return;
-    const nodes = savedOf([...items.values()].map(({ node }) => node));
+    const nodes = savedOf([...items.values()].map(({ node }) => layout.placeOf(node))); // where a drop is easing to
     known = nodes;
     if (viewSet) store.save({ view, nodes, away: layout.away() });
   }
@@ -682,13 +682,16 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       layout.placeAll(nodes);
     } else if (fresh.length) {
       // One at a time, each against the cards that have a place: a card still waiting is not a neighbour.
-      const waiting = new Set(fresh);
-      for (const node of fresh) {
+      const waiting = new Set(fresh), queue = [...fresh];
+      const placed = new Set(nodes.filter((n) => !waiting.has(n)).map((n) => n.id));
+      while (queue.length) {
+        const node = takeNext(queue, placed, links);
         const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, links, new Set(layout.away()));
         node.x = spot.x;
         node.y = spot.y;
         node.tether = spot.tether;
         waiting.delete(node);
+        placed.add(node.id);
         items.get(node.id).slot.classList.add('arriving');
       }
       persist();
