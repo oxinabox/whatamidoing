@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  blobsFor, createLayout, fitRect, frameBoth, GAP, GROUP_TETHER, hintSpots, NO_TETHER, PUSH_AIR, placeNew, savedOf,
-  SUB_TETHER, TETHER,
+  blobGroups, blobsFor, createLayout, DETACHED, fitRect, frameBoth, GAP, GROUP_TETHER, hintSpots, NO_TETHER, PUSH_AIR,
+  placeNew, savedOf, SUB_TETHER, TETHER,
 } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 import { crossingPairs, floatingInClouds, overlappingPairs } from './sweep-board.js';
@@ -351,4 +351,70 @@ test('a card with no group floats near the cards it links to, outside every clou
   rest(layout);
   assert.equal(f.tether, NO_TETHER, 'a dragged card with no group is never tethered');
   assert.equal(f.x, 2000);
+});
+
+test('a group dragged by its cloud moves exactly with the pointer, and the cloud it meets steps aside', () => {
+  const a = card('a', 'g', 0, 0), b = card('b', 'g', 220, 0), x = card('x', 'h', 440, 0);
+  const layout = createLayout();
+  layout.setGraph([a, b, x], [], groups('g', 'h'));
+  layout.holdBlob('g');
+  layout.moveBlob(150, 0);
+  rest(layout);
+  assert.equal(a.x, 150, 'the first card is exactly where the pointer put it');
+  assert.equal(b.x, 370, 'the second card moved with it, exactly');
+  assert.ok(x.x > 440, 'the other group steps aside');
+  assert.deepEqual(overlappingPairs([a, b, x]), []);
+  layout.releaseBlob();
+  assert.deepEqual(crossingPairs([a, b, x], groups('g', 'h')), [], 'the clouds do not cross');
+  assert.equal(a.pinned, true, 'the moved cards are saved as placed');
+});
+
+test('a subgroup dragged far from its group keeps its cloud and hangs on the group by one arm; brought back, it attaches', () => {
+  const sa = card('a', 'g', 0, 0, { subgroup: 'r1' }), sb = card('b', 'g', 220, 0, { subgroup: 'r1' });
+  const loose = card('l', 'g', 0, 300);
+  const nodes = [sa, sb, loose];
+  const layout = createLayout();
+  layout.setGraph(nodes, [], groups('g'));
+  layout.holdBlob('g/r1');
+  layout.moveBlob(0, 900);
+  rest(layout);
+  layout.releaseBlob();
+  assert.equal(sa.tether, DETACHED);
+  assert.equal(sb.tether, DETACHED);
+  assert.equal(loose.tether, NO_TETHER, 'the loose card stays in its group');
+  const shown = blobGroups(nodes, groups('g'));
+  assert.ok(shown.some((b) => b.id === 'g/r1'), 'the subgroup keeps its cloud');
+  const group = shown.find((b) => b.id === 'g');
+  assert.equal(group.tethers.length, 1, 'the group draws one arm, to the subgroup');
+  layout.holdBlob('g/r1');
+  layout.moveBlob(0, -900);
+  rest(layout);
+  layout.releaseBlob();
+  assert.equal(sa.tether, NO_TETHER, 'brought back, the subgroup attaches again');
+  assert.equal(sb.tether, NO_TETHER);
+});
+
+test('the last piece of a group never leaves it: a subgroup that is the whole group stays attached', () => {
+  const sa = card('a', 'g', 0, 0, { subgroup: 'r1' }), sb = card('b', 'g', 220, 0, { subgroup: 'r1' });
+  const layout = createLayout();
+  layout.setGraph([sa, sb], [], groups('g'));
+  layout.holdBlob('g/r1');
+  layout.moveBlob(0, 900);
+  rest(layout);
+  layout.releaseBlob();
+  assert.equal(sa.tether, NO_TETHER, 'the group has no other card, so nothing detaches');
+  assert.equal(sb.tether, NO_TETHER);
+});
+
+test('a cancelled cloud drag puts every card back where it began, tethers included', () => {
+  const sa = card('a', 'g', 0, 0, { subgroup: 'r1' }), sb = card('b', 'g', 220, 0, { subgroup: 'r1' });
+  const loose = card('l', 'g', 0, 300);
+  const layout = createLayout();
+  layout.setGraph([sa, sb, loose], [], groups('g'));
+  layout.holdBlob('g/r1');
+  layout.moveBlob(0, 900);
+  rest(layout);
+  layout.cancelBlob();
+  assert.deepEqual([sa.x, sa.y, sa.tether, sb.x, sb.y, sb.tether, loose.x, loose.y], [0, 0, NO_TETHER, 220, 0, NO_TETHER, 0, 300]);
+  assert.equal(layout.busy(), false);
 });

@@ -7,7 +7,7 @@
 // membership, framing, edge hints and position storage.
 // Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, tether}; x and y are centres.
 // In the page d3 is the vendored global; under node --test it comes from the package.
-import { GROUP_PAD, SUB_PAD, hull } from './blobs.js';
+import { blobShape, GROUP_PAD, SUB_PAD, hull } from './blobs.js';
 
 const d3 = globalThis.d3 ?? (await import('d3'));
 
@@ -19,6 +19,9 @@ export const INSETS = { top: 150, right: 210, bottom: 40, left: 40 }; // the con
 // How far a tethered card sits from its blob: NO_TETHER is in both outlines, SUB_TETHER is off its subgroup's
 // outline only, GROUP_TETHER is off its group's outline (and so off its subgroup's too).
 export const NO_TETHER = 0, SUB_TETHER = 1, GROUP_TETHER = 2;
+// DETACHED: a card of a subgroup that was dragged off its group. The subgroup keeps its cloud and hangs on the group by
+// one arm. Only a subgroup drag makes one; a card dropped away on its own is GROUP_TETHER.
+export const DETACHED = 3;
 export const FOLLOW = 0.4; // a linked card moves at most this share of the held card's move
 const SCALLOP = 20; // shortcut: how far blobs.js scallops bulge past the padded outline, copied from blobs.js
 const ROUND = 12; // sides of the polygon that stands in for a blob's rounded corners
@@ -132,28 +135,141 @@ export function separation(A, B, gap) {
 }
 const clash = (A, B) => Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r && separation(A, B, 0) !== null;
 
-// The space each blob takes up in the layout: the group's cards and, inside it, each subgroup's. Tethered cards are
-// left out: a card is in its group's outline unless its tether is GROUP_TETHER, and in its subgroup's unless it has
-// any tether.
+// Each blob's outline as a polygon, from the path blobShape draws, sampled along its cubic pieces.
+export function outlinePolygon(d) {
+  const nums = d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(Number);
+  let px = nums[0], py = nums[1];
+  const poly = [[px, py]];
+  for (let i = 2; i + 5 < nums.length; i += 6) {
+    const [c1x, c1y, c2x, c2y, ex, ey] = nums.slice(i, i + 6);
+    for (let s = 1; s <= 8; s++) {
+      const t = s / 8, u = 1 - t;
+      poly.push([
+        u * u * u * px + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * ex,
+        u * u * u * py + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ey,
+      ]);
+    }
+    px = ex;
+    py = ey;
+  }
+  return poly;
+}
+
+// Every blob's real outline, as drawn: the cards it holds (tethered cards left out), padded as blobs.js pads.
+export function realOutlines(nodes, groups) {
+  return blobsFor(nodes, groups).filter((b) => b.rects.length).map((b) => {
+    const s = blobShape(b.rects, b.parent === null ? GROUP_PAD : SUB_PAD);
+    const poly = outlinePolygon(s.d);
+    const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+    return {
+      id: b.id, parent: b.parent, cards: b.rects.length, poly,
+      box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
+    };
+  });
+}
+
+const orient = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+function segmentsMeet(p, q, r, s) {
+  if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-3 || Math.hypot(s[0] - r[0], s[1] - r[1]) < 1e-3) return false; // a zero-length edge meets nothing
+  const d1 = orient(r, s, p), d2 = orient(r, s, q), d3 = orient(p, q, r), d4 = orient(p, q, s);
+  return d1 * d2 <= 0 && d3 * d4 <= 0;
+}
+function insidePolygon(pt, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// Two outlines clash when their edges meet, or one holds the other. Nested blobs are allowed to hold each other.
+function outlinesClash(a, b, nested) {
+  const over = {
+    x0: Math.max(a.box.x0, b.box.x0), y0: Math.max(a.box.y0, b.box.y0),
+    x1: Math.min(a.box.x1, b.box.x1), y1: Math.min(a.box.y1, b.box.y1),
+  };
+  if (over.x0 > over.x1 || over.y0 > over.y1) return false;
+  // Two edges can only meet where the two boxes overlap, so only the edges in that overlap are compared.
+  const edgesIn = (poly) => {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      if (Math.max(p[0], q[0]) < over.x0 || Math.min(p[0], q[0]) > over.x1) continue;
+      if (Math.max(p[1], q[1]) < over.y0 || Math.min(p[1], q[1]) > over.y1) continue;
+      out.push([p, q]);
+    }
+    return out;
+  };
+  const ea = edgesIn(a.poly), eb = edgesIn(b.poly);
+  for (const [p, q] of ea) for (const [r, s] of eb) if (segmentsMeet(p, q, r, s)) return true;
+  if (nested) return false;
+  return insidePolygon(a.poly[0], b.poly) || insidePolygon(b.poly[0], a.poly);
+}
+
+// The pairs of blobs whose real outlines cross. A group and its own subgroup may nest; nothing else may touch. A cloud
+// of one card may cross any other: it goes with its card, so it is not checked.
+export function crossingPairs(nodes, groups) {
+  const list = realOutlines(nodes, groups).filter((b) => b.cards > 1);
+  const out = [];
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const a = list[i], b = list[j];
+    const nested = a.id === b.parent || b.id === a.parent;
+    if (outlinesClash(a, b, nested)) out.push(`${a.id}|${b.id}`);
+  }
+  return out;
+}
+
+// The id of a cloud: its group's id, or the group's id and the subgroup's name joined by a slash.
+export function blobIdOf(id) {
+  const i = id.indexOf('/');
+  return i < 0 ? { group: id, sub: null } : { group: id.slice(0, i), sub: id.slice(i + 1) };
+}
+const subgroupsOf = (members) => [...new Set(members.map((m) => m.subgroup).filter(Boolean))];
+// A subgroup whose cards are all tethered off their group is detached: it keeps its own cloud and hangs on the group
+// by one arm. Its cards are not in the group's cloud.
+const detachedSub = (members, s) => {
+  const sub = members.filter((m) => m.subgroup === s);
+  return sub.length > 0 && sub.every((m) => m.tether === DETACHED);
+};
+// The cards of a subgroup's cloud: all of them when it is detached, else the ones not tethered.
+const subCloud = (members, s) => members.filter((m) => m.subgroup === s
+  && (detachedSub(members, s) || m.tether === NO_TETHER));
+// A card tethered off its group on its own, not as part of a detached subgroup. It draws its own arm.
+const lone = (m) => m.tether === GROUP_TETHER;
+const rectAt = (n, p) => ({ x: p.x - n.width / 2, y: p.y - n.height / 2, width: n.width, height: n.height });
+// True when rect r is TETHER or more from the rects in `rest`, measured from their bounding box.
+function farFrom(r, rest) {
+  const x0 = Math.min(...rest.map((q) => q.x)), x1 = Math.max(...rest.map((q) => q.x + q.width));
+  const y0 = Math.min(...rest.map((q) => q.y)), y1 = Math.max(...rest.map((q) => q.y + q.height));
+  const dx = Math.max(x0 - (r.x + r.width), r.x - x1, 0), dy = Math.max(y0 - (r.y + r.height), r.y - y1, 0);
+  return Math.hypot(dx, dy) > TETHER;
+}
+
+// The space each blob takes up in the layout: the group's cards and, inside it, each subgroup's. A card tethered off
+// its group draws its own arm, and a detached subgroup draws one arm to its bounding rect.
 export function blobGroups(nodes, groups) {
   const out = [];
   for (const g of groups) {
     const members = nodes.filter((n) => n.group === g.id);
     if (!members.length) continue;
     const inGroup = members.filter((m) => m.tether < GROUP_TETHER);
-    const far = members.filter((m) => m.tether === GROUP_TETHER);
-    const groupBlob = { id: g.id, title: g.title, group: g.id, parent: null, members: inGroup, tethers: far, pad: GROUP_PAD };
+    const groupBlob = { id: g.id, title: g.title, group: g.id, parent: null, members: inGroup, tethers: [], pad: GROUP_PAD };
+    for (const m of members) if (lone(m)) groupBlob.tethers.push(m);
     if (inGroup.length) out.push(groupBlob);
-    for (const s of [...new Set(members.map((m) => m.subgroup).filter(Boolean))]) {
+    for (const s of subgroupsOf(members)) {
       const sub = members.filter((m) => m.subgroup === s);
+      const title = s.split('/').pop();
+      if (detachedSub(members, s)) {
+        const r = unionOf(sub.map(rectOf));
+        groupBlob.tethers.push({ x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width, height: r.height });
+        out.push({ id: `${g.id}/${s}`, title, group: g.id, parent: g.id, members: sub, tethers: [], pad: SUB_PAD });
+        continue;
+      }
       const inSub = sub.filter((m) => m.tether === NO_TETHER);
       const offSub = sub.filter((m) => m.tether === SUB_TETHER);
       // A subgroup with no outline left draws its tethers from its group's outline instead.
-      if (!inSub.length) { groupBlob.tethers = [...groupBlob.tethers, ...offSub]; continue; }
-      out.push({
-        id: `${g.id}/${s}`, title: s.split('/').pop(), group: g.id, parent: g.id,
-        members: inSub, tethers: offSub, pad: SUB_PAD,
-      });
+      if (!inSub.length) { groupBlob.tethers.push(...offSub); continue; }
+      out.push({ id: `${g.id}/${s}`, title, group: g.id, parent: g.id, members: inSub, tethers: offSub, pad: SUB_PAD });
     }
   }
   return out;
@@ -444,11 +560,12 @@ export function placeNew(node, nodes, groups, links = []) {
 function outlinesOf(nodes, groups) {
   const groupSolids = new Map(), subSolids = [];
   for (const g of groups) {
-    const members = nodes.filter((n) => n.group === g.id && n.tether < GROUP_TETHER);
-    if (members.length) groupSolids.set(g.id, solidOf(members.map(rectOf), GROUP_PAD));
-    for (const s of [...new Set(nodes.filter((n) => n.group === g.id).map((n) => n.subgroup).filter(Boolean))]) {
-      const sub = nodes.filter((n) => n.group === g.id && n.subgroup === s && n.tether === NO_TETHER);
-      if (sub.length) subSolids.push({ key: `${g.id}\u0000${s}`, group: g.id, solid: solidOf(sub.map(rectOf), SUB_PAD) });
+    const members = nodes.filter((n) => n.group === g.id);
+    const inGroup = members.filter((m) => m.tether < GROUP_TETHER);
+    if (inGroup.length) groupSolids.set(g.id, solidOf(inGroup.map(rectOf), GROUP_PAD));
+    for (const s of subgroupsOf(members)) {
+      const cloud = subCloud(members, s);
+      if (cloud.length) subSolids.push({ key: `${g.id}\u0000${s}`, group: g.id, solid: solidOf(cloud.map(rectOf), SUB_PAD) });
     }
   }
   return { groupSolids, subSolids };
@@ -593,12 +710,7 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
   // A card is far when it sits TETHER or more from the rest of its group.
   function farFromGroup(n) {
     const rest = nodes.filter((m) => m !== n && m.group === n.group && m.tether < GROUP_TETHER);
-    if (!rest.length) return false;
-    const r = rectOf(n);
-    const x0 = Math.min(...rest.map((m) => m.x - m.width / 2)), x1 = Math.max(...rest.map((m) => m.x + m.width / 2));
-    const y0 = Math.min(...rest.map((m) => m.y - m.height / 2)), y1 = Math.max(...rest.map((m) => m.y + m.height / 2));
-    const dx = Math.max(x0 - (r.x + r.width), r.x - x1, 0), dy = Math.max(y0 - (r.y + r.height), r.y - y1, 0);
-    return Math.hypot(dx, dy) > TETHER;
+    return rest.length > 0 && farFrom(rectOf(n), rest.map(rectOf));
   }
 
   // After a drop, a group's or subgroup's outline must not cross another's. The first clash is settled by
@@ -655,6 +767,86 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     return null;
   }
 
+  // Clouds: a group, or one subgroup, is dragged as one solid piece. Its cards move exactly with the pointer. Every
+  // other piece steps aside as a solid, the shortest way, only as far as needed: each frame works that out afresh from
+  // the places at the start, so a piece the cloud has passed slides back. A subgroup shows detached while it moves.
+  let cloud = null; // { group, sub, moved, starts, tethers, pieces, delta, pending, pad }
+  const SHOVES = 30; // passes the pieces are shoved in before a frame's places are final
+  // The pieces every card that is not moved belongs to, each a solid at the drag's start. A card that is tethered off
+  // its group is a piece of its own; another group's cards move as its cloud; a subgroup's cards as its subgroup's.
+  function cloudPieces(group, moved, starts) {
+    const movedSet = new Set(moved);
+    const pieces = new Map();
+    const keyed = (key, n, pad) => {
+      if (!pieces.has(key)) pieces.set(key, { list: [], pad });
+      pieces.get(key).list.push(n);
+    };
+    for (const n of nodes) {
+      if (movedSet.has(n)) continue;
+      if (n.group == null || lone(n)) keyed(`c:${n.id}`, n, 0);
+      else if (n.group !== group) keyed(`g:${n.group}`, n, GROUP_PAD);
+      else if (n.subgroup != null) keyed(`s:${n.subgroup}`, n, SUB_PAD);
+      else keyed(`c:${n.id}`, n, 0);
+    }
+    return [...pieces.values()].map((p) => ({ list: p.list, solid: solidOf(p.list.map((n) => rectAt(n, starts.get(n))), p.pad) }));
+  }
+  // The pieces a frame's places come from: each is pushed, the shortest way, clear of the moved cloud and of the
+  // pieces already pushed.
+  // The cloud's solve, a generator: it yields after each pair it checks, so a long drag never holds one frame.
+  function* solveCloud() {
+    const { moved, starts, delta, pad, pieces } = cloud;
+    const at = (n) => ({ x: starts.get(n).x + delta.x, y: starts.get(n).y + delta.y });
+    const mover = solidOf(moved.map((m) => rectAt(m, at(m))), pad);
+    // One solid per piece, moved in place as it is shoved: the solver runs every pair each pass, so no copies per pair.
+    const shift = pieces.map(() => ({ x: 0, y: 0 }));
+    const cur = pieces.map((p) => ({ ...p.solid }));
+    const shoveBy = (i, v) => { shift[i].x += v[0]; shift[i].y += v[1]; cur[i].x += v[0]; cur[i].y += v[1]; };
+    const shove = (A, B) => (Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r + BLOB_GAP ? separation(A, B, BLOB_GAP) : null);
+    for (let pass = 0; pass < SHOVES; pass++) {
+      let again = false;
+      for (let i = 0; i < pieces.length; i++) {
+        const push = shove(cur[i], mover);
+        if (push) { shoveBy(i, push); again = true; }
+        yield;
+        for (let j = 0; j < pieces.length; j++) {
+          if (j === i) continue;
+          const v = shove(cur[j], cur[i]);
+          if (v) { shoveBy(j, v); again = true; }
+          yield;
+        }
+      }
+      if (!again) break;
+    }
+    const place = () => {
+      for (const m of moved) Object.assign(m, at(m));
+      pieces.forEach((p, i) => {
+        for (const n of p.list) Object.assign(n, { x: starts.get(n).x + shift[i].x, y: starts.get(n).y + shift[i].y });
+      });
+    };
+    // A cloud that grows over a card with no group pushes it out, the shortest way, as a piece: the cloud's outline is
+    // only known once the cards are placed, so this runs on the placed cards, a pass at a time.
+    const loose = pieces.map((p, i) => i).filter((i) => pieces[i].list.length === 1 && pieces[i].list[0].group == null);
+    for (let pass = 0; pass < 4 && loose.length; pass++) { // shortcut: 4 passes settle the sweep's boards, a cloud pushing a card out of another cloud's reach is rare; upgrade if a sweep shows a card left inside a cloud
+      place();
+      const { groupSolids, subSolids } = outlinesOf(nodes, groups);
+      const clouds = [...groupSolids.values(), ...subSolids.map((s) => s.solid)];
+      let again = false;
+      for (const i of loose) {
+        yield;
+        const card = solidOf([rectOf(pieces[i].list[0])], 0);
+        for (const c of clouds) {
+          const v = shove(card, c);
+          if (!v) continue;
+          shift[i].x += v[0];
+          shift[i].y += v[1];
+          again = true;
+          break;
+        }
+      }
+      if (!again) break;
+    }
+    place();
+  }
   function finishJob() {
     job = null;
     onEnd();
@@ -720,6 +912,64 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       moving = new Set();
       onEnd();
     },
+    // A cloud is dragged: `id` is its blob id. Nothing happens until the pointer moves it (moveBlob).
+    holdBlob(id) {
+      if (job || held || cloud) return;
+      const { group, sub } = blobIdOf(id);
+      const members = nodes.filter((n) => n.group === group);
+      const moved = members.filter((m) => (sub == null || m.subgroup === sub) && !lone(m));
+      if (!moved.length) return;
+      const starts = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }]));
+      const tethers = new Map(nodes.map((m) => [m, m.tether]));
+      const pad = sub == null ? GROUP_PAD : SUB_PAD;
+      cloud = { group, sub, moved, starts, tethers, pad, pieces: cloudPieces(group, moved, starts), delta: { x: 0, y: 0 }, pending: false, solve: null };
+      if (sub != null) for (const m of moved) m.tether = DETACHED; // a subgroup shows detached while it moves
+    },
+    // The pointer has moved the cloud this far from where the drag began (px, in the board's units).
+    moveBlob(dx, dy) {
+      if (!cloud) return;
+      cloud.delta = { x: dx, y: dy };
+      cloud.pending = true;
+      cloud.solve = null; // a solve under way is for the old place: it starts again
+    },
+    // A drop keeps the places the drag worked out. A subgroup stays detached only when it is far from the rest of its
+    // group and the group has other cards left: the last piece of a group never leaves it.
+    releaseBlob() {
+      if (!cloud) return;
+      if (cloud.pending) drain(solveCloud());
+      const c = cloud;
+      cloud = null;
+      if (c.sub != null) {
+        // Far from the rest of its group, a subgroup stays detached, clear of it. Near, it joins its group's cloud again,
+        // and a drop that would make two clouds cross goes back to where the drag began.
+        const restore = (m) => (c.tethers.get(m) === DETACHED ? NO_TETHER : c.tethers.get(m));
+        const rest = nodes.filter((m) => m.group === c.group && m.subgroup !== c.sub && m.tether < GROUP_TETHER).map(rectOf);
+        if (rest.length > 0 && farFrom(unionOf(c.moved.map(rectOf)), rest)) {
+          for (const m of c.moved) m.tether = DETACHED;
+        } else {
+          for (const m of c.moved) m.tether = restore(m);
+        }
+      }
+      // The drawn outlines: a drop may not leave the moved cloud, or its group's, crossing another. If it would, the
+      // drop goes back to where the drag began, as a cancel does.
+      const ids = [c.group, c.sub == null ? null : `${c.group}/${c.sub}`];
+      if (crossingPairs(nodes, groups).some((p) => p.split('|').some((id) => ids.includes(id)))) {
+        for (const [m, s0] of c.starts) { m.x = s0.x; m.y = s0.y; m.tether = c.tethers.get(m); }
+        onEnd();
+        return;
+      }
+      // Attaching a subgroup grows its group's cloud, which may now cover a card with no group: that card moves out.
+      floatsOut(null);
+      for (const m of c.moved) m.pinned = true;
+      onEnd();
+    },
+    // A cancelled cloud drag puts every card back where the drag began, tethers included.
+    cancelBlob() {
+      if (!cloud) return;
+      for (const [m, s0] of cloud.starts) { m.x = s0.x; m.y = s0.y; m.tether = cloud.tethers.get(m); }
+      cloud = null;
+      onEnd();
+    },
     // Does the layout's work for up to `budget` ms, and eases the drawn cards `dt` ms on. Returns true when it did
     // any work.
     step(budget = STEP_MS, dt = FRAME_MS) {
@@ -732,12 +982,21 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
         }
       }
       let did = false;
+      if (cloud && cloud.pending) {
+        const t0 = now();
+        cloud.solve ??= solveCloud();
+        for (;;) {
+          if (cloud.solve.next().done) { cloud.solve = null; cloud.pending = false; break; }
+          if (now() - t0 >= budget) break;
+        }
+        did = true;
+      }
       if (pending && held) { applyMove(); did = true; }
       if (easing && held) { ease(dt); did = true; }
       return did;
     },
     busy() {
-      return job !== null || (held !== null && (pending || easing));
+      return job !== null || (cloud !== null && cloud.pending) || (held !== null && (pending || easing));
     },
   };
 }

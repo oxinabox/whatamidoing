@@ -163,6 +163,7 @@ class FakeElement extends FakeTarget {
   matches(selector) {
     return selector.split(',').some((part) => {
       const s = part.trim();
+      if (s.startsWith('[')) return this.getAttribute(s.slice(1, -1)) !== null;
       return s.startsWith('.') ? this.classList.contains(s.slice(1)) : this.localName === s;
     });
   }

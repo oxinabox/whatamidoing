@@ -5,7 +5,9 @@
 /* global console, performance */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayout, createPositionStore, PUSH_AIR, savedOf } from '../../web/layout.js';
+import {
+  blobIdOf, createLayout, createPositionStore, GROUP_TETHER, PUSH_AIR, savedOf,
+} from '../../web/layout.js';
 import { createCanvas } from '../../web/canvas.js';
 import { installDom } from './fake-dom.js';
 import {
@@ -21,6 +23,8 @@ const MAX_MOVED = 15; // most other cards that may move during one drag
 const SHARE_MOVED = 8; // at least SHARE_LIMIT of the drags move no more than this many cards
 const SHARE_LIMIT = 0.99;
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const DRAG_CLOUD = 400; // px each group or subgroup is dragged by its cloud, then dropped
+const reverts = { count: 0, drops: 0 }; // cloud drops that went back to where the drag began, out of all drops
 const LAYOUT_MS = 4; // the canvas gives the layout this much of each frame
 const CALL_MS = 8; // a whole frame may not take longer than this for the layout's work
 
@@ -45,10 +49,16 @@ function assertSettled(nodes, groups, label) {
   assert.deepEqual(nodes.filter((n) => n.group == null && n.tether !== 0).map((n) => n.id), [], `${label}: a card with no group is tethered`);
 }
 
-// Cards with no group are placed outside every cloud. A drag may push one into a cloud (it moves like any card); the
-// clouds' own drag, which moves other clouds and ungrouped cards aside, is what keeps them out after that.
+// Cards with no group are placed outside every cloud, and a drop or a cloud's drag moves them out of any cloud it
+// reaches.
 function assertFloatingPlaced(nodes, groups, label) {
   assert.deepEqual(floatingInClouds(nodes, groups), [], `${label}: a card with no group is inside a cloud`);
+}
+
+// A store in memory with the browser's getItem and setItem.
+function memoryStorage() {
+  const map = new Map();
+  return { map, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)) };
 }
 
 // The canvas, on a real store: shows the board, runs its frames, and reports each card's centre as the page draws it.
@@ -130,7 +140,7 @@ function runSeed(seed) {
   assert.ok(stats.callMs <= CALL_MS, `seed ${seed}: a layout call during a drag took ${stats.callMs.toFixed(1)} ms`);
 
   // Save to the real store, then show the board through the canvas: the same cards at the same places, nothing moves.
-  const storage = { map: new Map(), getItem(k) { return this.map.get(k) ?? null; }, setItem(k, v) { this.map.set(k, String(v)); } };
+  const storage = memoryStorage();
   const store = createPositionStore(storage);
   store.save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes) });
   const reload = mount(storage, board);
@@ -215,4 +225,64 @@ test('a card dragged through the 16-card cluster and out the far side leaves unt
     && !touches(card, atStart(m)) && Math.hypot(m.x - start.get(m).x, m.y - start.get(m).y) > 0.5);
   assert.deepEqual(off.map((m) => `${m.id} moved ${Math.hypot(m.x - start.get(m).x, m.y - start.get(m).y).toFixed(1)} px`), [],
     'cards the drag does not touch at the end are where they started');
+});
+
+// Every group and every subgroup dragged 400 px by its cloud, one after another, on each board. The cards of the cloud
+// move exactly with the pointer, nothing overlaps or crosses, no group loses its cloud, every frame of the drag is as
+// quick as a card's, and the board saves and comes back the same through the canvas.
+test('20 seeded boards: every group and every subgroup dragged 400 px by its cloud', () => {
+  for (const seed of SEEDS) {
+    const board = makeBoard(seed);
+    const groups = board.groups;
+    const nodes = board.nodes.map(layoutNode);
+    const layout = createLayout({ reduced: true });
+    layout.setGraph(nodes, board.links, groups);
+    layout.placeAll(nodes);
+    settle(layout);
+    const ids = [
+      ...groups.map((g) => g.id),
+      ...[...new Set(nodes.filter((n) => n.subgroup).map((n) => `${n.group}/${n.subgroup}`))],
+    ];
+    let callMs = 0;
+    ids.forEach((id, k) => {
+      const { group, sub } = blobIdOf(id);
+      // The cards the cloud holds: a card tethered off its group on its own is not part of the cloud.
+      const members = nodes.filter((n) => n.group === group && (sub === null || n.subgroup === sub) && n.tether !== GROUP_TETHER);
+      const start = new Map(members.map((n) => [n, { x: n.x, y: n.y }]));
+      const [dx, dy] = DIRS[k % DIRS.length];
+      layout.holdBlob(id);
+      for (let s = 1; s <= DRAG_CLOUD / STEP; s++) {
+        layout.moveBlob(dx * STEP * s, dy * STEP * s);
+        callMs = Math.max(callMs, settle(layout));
+      }
+      layout.releaseBlob();
+      callMs = Math.max(callMs, settle(layout));
+      // A drop that would tangle two clouds goes back to where the drag began; that is counted, not passed as a move.
+      const back = members.every((n) => Math.hypot(n.x - start.get(n).x, n.y - start.get(n).y) < 0.5);
+      reverts.drops += 1;
+      if (back) reverts.count += 1;
+      else {
+        for (const n of members) {
+          const s0 = start.get(n);
+          const off = Math.hypot(n.x - s0.x - dx * DRAG_CLOUD, n.y - s0.y - dy * DRAG_CLOUD);
+          assert.ok(off <= 0.5, `seed ${seed}: ${n.id} is ${off.toFixed(2)} px from where the cloud ${id} put it`);
+        }
+      }
+      assertSettled(nodes, groups, `seed ${seed} after dragging ${id}`);
+      assertFloatingPlaced(nodes, groups, `seed ${seed} after dragging ${id}`);
+    });
+    assert.ok(callMs <= CALL_MS, `seed ${seed}: a layout call while dragging a cloud took ${callMs.toFixed(1)} ms`);
+
+    // Saved, then shown again through the canvas: the same cards, places and tethers.
+    const storage = memoryStorage();
+    createPositionStore(storage).save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes) });
+    const shown = mount(storage, board);
+    for (const n of nodes) {
+      const at = shown.at.get(n.id);
+      assert.ok(Math.abs(at.x - n.x) < 0.01 && Math.abs(at.y - n.y) < 0.01, `seed ${seed}: ${n.id} moved on reload`);
+      assert.equal(createPositionStore(storage).load().nodes[n.id][3], n.tether, `seed ${seed}: ${n.id} kept its tether`);
+    }
+    assert.ok(shown.longest <= CALL_MS, `seed ${seed}: a frame on reload took ${shown.longest.toFixed(1)} ms`);
+  }
+  console.log(`sweep clouds: ${SEEDS.length} boards, ${reverts.drops} cloud drops, ${reverts.count} went back to where the drag began`);
 });

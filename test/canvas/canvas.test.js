@@ -438,3 +438,58 @@ test('two new cards given together each find a place of their own, not the origi
   for (const id of ['a', 'b', 'c']) assert.ok(apart(n2, centreOf(slotOf(first.cards, id))), `n2 does not overlap ${id}`);
   assert.ok(topLeft(slotOf(first.cards, 'n1')).x !== 0 || topLeft(slotOf(first.cards, 'n1')).y !== 0, 'n1 is not at the origin');
 });
+
+// A cloud's element, as blobs.js will mark it: a path or title carrying its blob id.
+const blobEl = (id) => {
+  const el = env.document.createElement('path');
+  el.setAttribute('data-blob', id);
+  return el;
+};
+
+test('pressing a cloud and moving drags the whole group with the pointer, cards and all', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0], b: [220, 450, false, 0] } });
+  const { canvas, root, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  root.dispatchEvent(new FakeEvent('pointerdown', { pointerId: 1, button: 0, clientX: 0, clientY: 450, timeStamp: 0, target: blobEl('g') }));
+  moveTo(40, 450, 5);
+  env.flush(16);
+  moveTo(190, 450, 20);
+  env.runFrames();
+  up(190, 450);
+  env.runFrames();
+  const s = saved({ map: storage.map }).nodes;
+  assert.deepEqual([s.a[0], s.b[0]], [190, 410], 'both cards moved by the pointer\'s 190 px');
+  assert.equal(s.a[2], true, 'the moved card is saved as placed');
+  assert.deepEqual(topLeft(slotOf(cards, 'a')), { x: 190 - CARD.width / 2, y: 450 - CARD.height / 2 });
+});
+
+test('a cloud pressed without moving does nothing, and its click is not swallowed', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0] } });
+  const { canvas, root } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g')]));
+  env.runFrames();
+  const el = blobEl('g');
+  root.dispatchEvent(new FakeEvent('pointerdown', { pointerId: 1, button: 0, clientX: 0, clientY: 450, timeStamp: 0, target: el }));
+  up(0, 450);
+  const click = new FakeEvent('click', { target: el });
+  root.dispatchEvent(click);
+  assert.equal(click.defaultPrevented, false);
+  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0]);
+});
+
+test('the middle button pans from over a card, and leaves the card where it is', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0] } });
+  const { canvas, root, world, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g')]));
+  env.runFrames();
+  const before = worldOf(world);
+  root.dispatchEvent(new FakeEvent('pointerdown', { pointerId: 2, button: 1, clientX: 100, clientY: 100, timeStamp: 0, target: slotOf(cards, 'a').firstChild }));
+  env.window.dispatchEvent(new FakeEvent('pointermove', { pointerId: 2, clientX: 160, clientY: 130, timeStamp: 10 }));
+  env.flush(16);
+  const after = worldOf(world);
+  assert.deepEqual([after.x - before.x, after.y - before.y], [60, 30], 'the view panned with the pointer');
+  env.window.dispatchEvent(new FakeEvent('pointerup', { pointerId: 2, clientX: 160, clientY: 130, timeStamp: 20 }));
+  env.runFrames();
+  assert.deepEqual(saved({ map: storage.map }).nodes.a, [0, 450, false, 0], 'the card did not move');
+});

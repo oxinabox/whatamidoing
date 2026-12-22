@@ -2,8 +2,8 @@
 // view and the card positions, the only things it stores. It draws the board it is given and never changes it.
 // One animation frame does all the work: the layout step, the view's ease or glide, and one paint.
 import {
-  CENTRE_GROUP, blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots, placeNew,
-  rectOf, savedOf, unionOf,
+  CENTRE_GROUP, DETACHED, blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots,
+  placeNew, rectOf, savedOf, unionOf,
 } from './layout.js';
 import { createMinimap } from './minimap.js';
 import { linkName } from './links.js';
@@ -183,7 +183,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       targets.push({ id: `group:${g.id}`, label: g.title, x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => goGroup(g.id) });
     }
     for (const { node, data } of items.values()) {
-      if (!node.tether) continue;
+      if (!node.tether || node.tether === DETACHED) continue;
       const sr = screenOf(rectOf(node));
       if (meets(sr)) continue;
       targets.push({ id: `card:${node.id}`, label: clip(data.title), x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => jump(centreRect(rectOf(node), view.k, size())) });
@@ -455,11 +455,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       root.classList.remove('dragging');
       if (cancelled) layout.cancel(n);
       else { swallowClick(); layout.release(n); }
-      if (pendingBoard) {
-        const board = pendingBoard;
-        pendingBoard = null;
-        show(board);
-      }
+      applyPending();
       paint('nodes');
     };
     const up = (ev) => end(ev, false);
@@ -473,13 +469,75 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     };
   }
 
+  // A board given during a drag is applied when the drag ends.
+  function applyPending() {
+    if (!pendingBoard) return;
+    const board = pendingBoard;
+    pendingBoard = null;
+    show(board);
+  }
+
+  // Cloud press: a group or subgroup, found by its blob id (data-blob). Past SLOP it is dragged as one piece, and the
+  // layout moves what it must. The press only tells the layout how far the pointer has come, in board units.
+  function blobGesture(e, id) {
+    const pid = e.pointerId;
+    const grab = { x: e.clientX, y: e.clientY };
+    let pointer = grab;
+    let moved = false;
+    const move = (ev) => {
+      if (ev.pointerId !== pid) return;
+      pointer = { x: ev.clientX, y: ev.clientY };
+      if (!moved) {
+        if (Math.hypot(pointer.x - grab.x, pointer.y - grab.y) < SLOP) return;
+        moved = true;
+        dragging = true;
+        layout.holdBlob(id);
+        root.classList.add('dragging');
+      }
+      layout.moveBlob((pointer.x - grab.x) / view.k, (pointer.y - grab.y) / view.k);
+      paint('nodes');
+    };
+    const end = (ev, cancelled = false) => {
+      if (ev.pointerId !== pid) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', down);
+      gesture = null;
+      if (!moved) return;
+      dragging = false;
+      root.classList.remove('dragging');
+      if (cancelled) layout.cancelBlob();
+      else { swallowClick(); layout.releaseBlob(); }
+      applyPending();
+      paint('nodes');
+    };
+    const up = (ev) => end(ev, false);
+    const down = (ev) => end(ev, true);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', down);
+    return { nodeId: null, cancel: () => end({ pointerId: pid }, true) };
+  }
+
+  // Space held pans from anywhere, as the middle button does. Space on a control still presses that control.
+  let spaceDown = false;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === ' ' && !TYPING.test(e.target.tagName) && !e.target.closest?.(CONTROL)) { spaceDown = true; e.preventDefault(); }
+  });
+  document.addEventListener('keyup', (e) => { if (e.key === ' ') spaceDown = false; });
+
   root.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest?.(CONTROL)) return;
+    if ((e.button !== 0 && e.button !== 1) || e.target.closest?.(CONTROL)) return;
+    if (e.button === 1) e.preventDefault(); // the middle button pans; it does not scroll the page
     stopMotion();
     gesture?.cancel();
     dropped = false;
-    const item = itemOf(e.target);
-    gesture = item ? cardGesture(e, item) : panGesture(e);
+    const panning = e.button === 1 || spaceDown;
+    const item = panning ? null : itemOf(e.target);
+    const blob = panning || item ? null : e.target.closest?.('[data-blob]');
+    if (item) gesture = cardGesture(e, item);
+    else if (blob) gesture = blobGesture(e, blob.getAttribute('data-blob'));
+    else gesture = panGesture(e);
   });
   root.addEventListener('click', (e) => {
     if (!dropped) return;
