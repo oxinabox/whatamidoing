@@ -49,6 +49,8 @@ const textPairs = [
   ...badges.map((b) => [`--${b}-ink`, `--${b}-bg`]),
   // Group titles sit on the blob fill, so they are tested on every group colour.
   ...groups.map((g) => ['--page-ink', `--group-${g}-bg`]),
+  // Title pills: a group's is button ink on a yellow button, a subgroup's is ink on a white card.
+  ['--ink', '--card-ticket-bg'],
 ];
 
 test('the theme declares every token in tokens.md and no other', () => {

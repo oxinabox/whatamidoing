@@ -1,37 +1,37 @@
-/* Links and group blobs. Paints only with tokens from css/tokens.md. */
+/* Links and group blobs. Paints only with tokens from css/tokens.md.
+   Line widths, dash patterns and sizes that depend on the zoom are set in links.js and blobs.js. */
 
 /* Links: each kind differs by shape as well as colour. */
 .link { outline: none; }
 .link .line { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.link .hit { fill: none; stroke: none; stroke-width: 24px; pointer-events: stroke; cursor: pointer; }
+.link .hit { fill: none; stroke: none; pointer-events: stroke; cursor: pointer; }
 /* Focus ring: a halo in white or black outside the focus colour, so it shows against any link colour. */
-.link .halo, .link .focus { fill: none; stroke: none; stroke-linecap: round; }
-.link .halo { stroke-width: 20px; }
-.link .focus { stroke-width: 12px; }
+.link .halo, .link .ring { fill: none; stroke: none; stroke-linecap: round; }
 .link:focus-visible .halo { stroke: var(--focus-halo); }
-.link:focus-visible .focus { stroke: var(--focus); }
+.link:focus-visible .ring { stroke: var(--focus); }
 
-.link[data-kind="blocked-by"] .line { stroke: var(--link-blocked-by); stroke-width: 7px; }
-.link[data-kind="blocked-by"][data-done="yes"] .line { stroke: var(--link-blocker-done); stroke-width: 3px; opacity: 0.45; }
-.link[data-kind="stack"] .line { stroke: var(--link-stack); stroke-width: 4px; stroke-dasharray: 16 5 3 5; }
-.link[data-kind="ticket-pr"] .line { stroke: var(--link-ticket-pr); stroke-width: 2.5px; stroke-dasharray: 1 7; }
+.link[data-kind="blocked-by"] .line { stroke: var(--link-blocked-by); }
+.link[data-kind="blocked-by"][data-done="yes"] .line { stroke: var(--link-blocker-done); opacity: 0.45; }
+.link[data-kind="stack"] .line { stroke: var(--link-stack); }
+.link[data-kind="ticket-pr"] .line { stroke: var(--link-ticket-pr); }
 
-/* A finished blocker keeps a tick at its midpoint, drawn at full strength. */
-.link .tick { fill: none; stroke: var(--link-blocker-done); stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; display: none; }
+/* A finished blocker keeps a tick by its midpoint. The mark (tick and label) keeps its size on screen. */
+.link .mark { pointer-events: none; }
+.link .tick { fill: none; stroke: var(--link-blocker-done); stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; display: none; }
 .link[data-done="yes"] .tick { display: inline; }
 
-/* Arrowheads, one marker per colour. */
-.mk-blocked path { fill: var(--link-blocked-by); }
-.mk-done path { fill: var(--link-blocker-done); }
-.mk-stack path { fill: var(--link-stack); }
-.mk-ticket circle { fill: var(--link-ticket-pr); }
+/* Arrowheads: the class sits on the marker's own shape, so the fill goes on it. */
+.mk-blocked { fill: var(--link-blocked-by); }
+.mk-done { fill: var(--link-blocker-done); }
+.mk-stack { fill: var(--link-stack); }
+.mk-ticket { fill: var(--link-ticket-pr); }
 
 /* The label shows on hover or keyboard focus. */
 .link .label { opacity: 0; pointer-events: none; transition: opacity 0.15s; }
 .link:hover .label,
 .link:focus-visible .label,
 .link.is-clone .label { opacity: 1; }
-.link .pill { fill: var(--focus-halo); stroke-width: 3px; }
+.link .pill { fill: var(--focus-halo); rx: var(--radius); stroke-width: 3px; }
 .link[data-kind="blocked-by"] .pill { stroke: var(--link-blocked-by); }
 .link[data-kind="stack"] .pill { stroke: var(--link-stack); }
 .link[data-kind="ticket-pr"] .pill { stroke: var(--link-ticket-pr); }
@@ -57,8 +57,15 @@
 .blob[data-group="linked"] .shape { fill: var(--group-linked-bg); }
 /* A subgroup sits inside its group's colour, with a dashed edge. */
 .blob[data-sub="yes"] .shape { fill: none; stroke-width: 3px; stroke-dasharray: 10 7; }
-.blob-title { fill: var(--page-ink); font-family: var(--font-head); font-size: 15px; font-weight: 800; text-anchor: middle; dominant-baseline: hanging; }
-.blob[data-sub="yes"] .blob-title { font-size: 13px; }
+
+/* Titles: candy pills on the outline's top. A group's is yellow, a subgroup's is a small white pill. */
+.blob-title { pointer-events: none; }
+.blob-title.is-hidden, .blob-title.is-empty, .blob-title.is-crowded { display: none; }
+.blob-title .pill { fill: var(--button-bg); stroke: var(--button-ink); stroke-width: 3px; rx: var(--radius); }
+.blob-title .blob-text { fill: var(--button-ink); font-family: var(--font-head); font-weight: 800; text-anchor: middle; dominant-baseline: central; }
+.blob-title[data-sub="yes"] .pill { fill: var(--card-ticket-bg); stroke: var(--ink); stroke-width: 2px; }
+.blob-title[data-sub="yes"] .blob-text { fill: var(--ink); }
+
 .tether { fill: none; stroke: var(--outline); stroke-width: 2px; stroke-dasharray: 6 4; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {

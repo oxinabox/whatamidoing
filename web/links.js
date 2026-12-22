@@ -1,5 +1,14 @@
 // Links between cards: smooth curves from the nearest side of each card.
-// The geometry is pure (tested in node). createLinks reuses one element per link on every frame.
+// createLinks(svg, { onFollow, front }) returns { update({ links, rects, activeId, scale }) }:
+//   svg       holds the links, under the cards.
+//   front     a second svg above the cards. The active card's links, and any link under the pointer or
+//             keyboard focus, are copied there so they come to the front. Required.
+//   onFollow  called with the link on a click, or Enter on it.
+//   links     [{ id, source, target, kind: 'blocked-by' | 'stack' | 'ticket-pr', resolved? }]
+//   rects     Map of card id to { x, y, width, height }, in world units.
+//   activeId  the hovered or focused card, or null.
+//   scale     the zoom. Lines keep a minimum width on screen; labels and ticks keep their size.
+// update() runs every frame and reuses one element per link. The geometry is pure (tested in node).
 
 const NS = 'http://www.w3.org/2000/svg';
 const f = (v) => Math.round(v * 10) / 10;
@@ -63,11 +72,38 @@ function labelFor(link) {
   return LABEL[link.kind] ?? link.kind;
 }
 
-// Which marker a link uses: a blocker's arrow changes colour once it is finished.
-function markerKey(link) {
+// Which style a link has: a blocker's colour and arrow change once it is finished.
+function styleKey(link) {
   if (link.kind === 'stack') return 'stack';
   if (link.kind === 'ticket-pr') return 'ticket';
   return isDone(link) ? 'done' : 'blocked';
+}
+
+// Each style's width in world units at zoom 1, the least it keeps on screen in px, and its dash pattern.
+const LINE = {
+  blocked: { width: 7, min: 4, dash: null },
+  done: { width: 3, min: 2.5, dash: null },
+  stack: { width: 4, min: 3, dash: [16, 5, 3, 5] },
+  ticket: { width: 2.5, min: 2.5, dash: [1, 7] },
+};
+// The focus ring and its halo sit around the line at every zoom: the ring is 8 px wider than the line, the halo
+// 6 px wider than that. The invisible hit stroke is 24 px.
+const RING_GAP_PX = 8;
+const HALO_GAP_PX = 14;
+const HIT_PX = 24;
+
+// A line as drawn at this zoom: its width in world units, its dash pattern scaled to match, and the widths of
+// the focus ring and halo around it.
+export function lineStyle(link, scale) {
+  const spec = LINE[styleKey(link)];
+  const width = Math.max(spec.width, spec.min / scale);
+  const k = width / spec.width;
+  return {
+    width,
+    dash: spec.dash ? spec.dash.map((v) => f(v * k)).join(' ') : 'none',
+    ring: width + RING_GAP_PX / scale,
+    halo: width + HALO_GAP_PX / scale,
+  };
 }
 
 function el(doc, tag, attrs = {}, children = []) {
@@ -96,14 +132,18 @@ function writeLabel(label, text) {
   pill.setAttribute('x', -width / 2);
 }
 
-// svg holds every link, under the cards. front (optional) is a second svg placed above the cards. A link that
-// is active (its card is hovered or focused) or hovered or focused itself is copied there, so it comes to the
-// front. Without front the copies go into svg.
-export function createLinks(svg, { onFollow, front: frontSvg = svg }) {
+function setLine(path, d, ls) {
+  path.setAttribute('d', d);
+  path.setAttribute('stroke-width', ls.width);
+  path.setAttribute('stroke-dasharray', ls.dash);
+}
+
+export function createLinks(svg, { onFollow, front: above }) {
+  if (!above) throw new TypeError('createLinks needs { front }: the svg above the cards');
   const doc = svg.ownerDocument;
   const prefix = `links-${(instances += 1)}`;
-  const under = el(doc, 'g', { class: 'links-under' });
-  const front = el(doc, 'g', { class: 'links-front', 'aria-hidden': 'true' });
+  const underLayer = el(doc, 'g', { class: 'links-under' });
+  const frontLayer = el(doc, 'g', { class: 'links-front', 'aria-hidden': 'true' });
   const defs = el(doc, 'defs', {}, [
     arrow(doc, `${prefix}-blocked`, 'mk-blocked'),
     arrow(doc, `${prefix}-done`, 'mk-done'),
@@ -111,17 +151,17 @@ export function createLinks(svg, { onFollow, front: frontSvg = svg }) {
     dot(doc, `${prefix}-ticket`, 'mk-ticket'),
   ]);
   svg.style.pointerEvents = 'none';
-  frontSvg.style.pointerEvents = 'none';
-  svg.append(defs, under);
-  frontSvg.append(front);
+  above.style.pointerEvents = 'none';
+  svg.append(defs, underLayer);
+  above.append(frontLayer);
   const entries = new Map();
-  let last = { rects: new Map(), activeId: null };
+  let last = { rects: new Map(), activeId: null, scale: 1 };
 
   function style(entry) {
     const { link } = entry;
     entry.sig = sigOf(link);
     const attr = link.kind === 'stack' ? 'marker-end' : 'marker-start';
-    const marker = `url(#${prefix}-${markerKey(link)})`;
+    const marker = `url(#${prefix}-${styleKey(link)})`;
     const done = isDone(link) ? 'yes' : 'no';
     const text = labelFor(link);
     entry.g.dataset.kind = link.kind;
@@ -139,40 +179,40 @@ export function createLinks(svg, { onFollow, front: frontSvg = svg }) {
 
   function build(link) {
     const halo = el(doc, 'path', { class: 'halo' });
-    const focus = el(doc, 'path', { class: 'focus' });
+    const ring = el(doc, 'path', { class: 'ring' });
     const line = el(doc, 'path', { class: 'line' });
-    const tick = el(doc, 'path', { class: 'tick' });
     const hit = el(doc, 'path', { class: 'hit' });
+    const tick = el(doc, 'path', { class: 'tick', d: 'M-5 0 L-1.5 3.5 L5 -3.5' });
     const text = el(doc, 'text', { class: 'label-text' });
-    const pill = el(doc, 'rect', { class: 'pill', y: -13, height: 26, rx: 13 });
+    const pill = el(doc, 'rect', { class: 'pill', y: -13, height: 26 });
     const label = el(doc, 'g', { class: 'label' }, [pill, text]);
-    const g = el(doc, 'g', { class: 'link', tabindex: '-1', role: 'button' }, [halo, focus, line, tick, hit, label]);
-    const entry = { link, g, line, tick, hit, halo, focus, label, clone: null, sig: '', hovered: false };
+    const mark = el(doc, 'g', { class: 'mark' }, [tick, label]);
+    const g = el(doc, 'g', { class: 'link', tabindex: '-1', role: 'button' }, [halo, ring, line, hit, mark]);
+    const entry = { link, g, line, hit, halo, ring, mark, label, clone: null, sig: '', pointed: false, focused: false };
     g.addEventListener('click', () => onFollow(entry.link));
     g.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return;
       event.preventDefault();
       onFollow(entry.link);
     });
-    g.addEventListener('pointerenter', () => hover(entry, true));
-    g.addEventListener('pointerleave', () => hover(entry, false));
-    g.addEventListener('focus', () => hover(entry, true));
-    g.addEventListener('blur', () => hover(entry, false));
+    g.addEventListener('pointerenter', () => setState(entry, 'pointed', true));
+    g.addEventListener('pointerleave', () => setState(entry, 'pointed', false));
+    g.addEventListener('focus', () => setState(entry, 'focused', true));
+    g.addEventListener('blur', () => setState(entry, 'focused', false));
     return entry;
   }
 
-  function hover(entry, on) {
-    entry.hovered = on;
-    place(entry, last.rects, last.activeId);
+  // Pointer and keyboard are kept apart, so leaving a link with the pointer does not drop its focus.
+  function setState(entry, key, on) {
+    entry[key] = on;
+    place(entry, last);
   }
 
-  // The visual copy of a link that is active, hovered or focused. It sits above the cards and takes no pointer.
-  function syncClone(entry, show, d) {
+  // The visual copy of a link that is active, under the pointer or focused. It sits above the cards and takes no pointer.
+  function syncClone(entry, show, d, ls) {
     if (show && !entry.clone) {
-      const line = el(doc, 'path', { class: 'line' });
-      const label = entry.label.cloneNode(true);
-      entry.clone = el(doc, 'g', { class: 'link is-clone', 'aria-hidden': 'true' }, [line, label]);
-      front.append(entry.clone);
+      entry.clone = el(doc, 'g', { class: 'link is-clone', 'aria-hidden': 'true' }, [el(doc, 'path', { class: 'line' }), entry.mark.cloneNode(true)]);
+      frontLayer.append(entry.clone);
       style(entry);
     }
     if (!show && entry.clone) {
@@ -180,12 +220,12 @@ export function createLinks(svg, { onFollow, front: frontSvg = svg }) {
       entry.clone = null;
     }
     if (entry.clone) {
-      entry.clone.querySelector('.line').setAttribute('d', d);
-      entry.clone.querySelector('.label').setAttribute('transform', entry.label.getAttribute('transform'));
+      setLine(entry.clone.querySelector('.line'), d, ls);
+      entry.clone.querySelector('.mark').setAttribute('transform', entry.mark.getAttribute('transform'));
     }
   }
 
-  function place(entry, rects, activeId) {
+  function place(entry, { rects, activeId, scale }) {
     const { link } = entry;
     const from = rects.get(link.source);
     const to = rects.get(link.target);
@@ -194,19 +234,26 @@ export function createLinks(svg, { onFollow, front: frontSvg = svg }) {
     entry.g.classList.toggle('is-active', touches);
     entry.g.classList.toggle('is-dim', activeId !== null && !touches);
     if (!from || !to) {
-      syncClone(entry, false, '');
+      syncClone(entry, false);
       return;
     }
     const { d, mid } = linkCurve(from, to);
-    for (const path of [entry.halo, entry.focus, entry.line, entry.hit]) path.setAttribute('d', d);
-    const [mx, my] = mid.map(f);
-    entry.tick.setAttribute('d', `M${f(mx - 5)} ${f(my)} l3.5 3.5 l6.5 -7`);
-    entry.label.setAttribute('transform', `translate(${mx} ${my})`);
-    syncClone(entry, touches || entry.hovered, d);
+    const ls = lineStyle(link, scale);
+    setLine(entry.line, d, ls);
+    entry.halo.setAttribute('d', d);
+    entry.ring.setAttribute('d', d);
+    entry.hit.setAttribute('d', d);
+    entry.halo.setAttribute('stroke-width', ls.halo);
+    entry.ring.setAttribute('stroke-width', ls.ring);
+    entry.hit.setAttribute('stroke-width', HIT_PX / scale);
+    // The tick and label are drawn at 1 / scale, so they keep their size on screen.
+    entry.mark.setAttribute('transform', `translate(${f(mid[0])} ${f(mid[1])}) scale(${1 / scale})`);
+    syncClone(entry, touches || entry.pointed || entry.focused, d, ls);
   }
 
-  function update({ links, rects, activeId = null }) {
-    last = { rects, activeId };
+  function update({ links, rects, activeId = null, scale }) {
+    if (!(scale > 0)) throw new TypeError('update needs scale, the zoom');
+    last = { rects, activeId, scale };
     const keep = new Set();
     let prev = null;
     for (const link of links) {
@@ -214,13 +261,13 @@ export function createLinks(svg, { onFollow, front: frontSvg = svg }) {
       if (!entry) {
         entry = build(link);
         entries.set(link.id, entry);
-        under.insertBefore(entry.g, prev ? prev.g.nextSibling : under.firstChild);
+        underLayer.insertBefore(entry.g, prev ? prev.g.nextSibling : underLayer.firstChild);
       }
       entry.link = link;
       keep.add(link.id);
       prev = entry;
       if (entry.sig !== sigOf(link)) style(entry);
-      place(entry, rects, activeId);
+      place(entry, last);
     }
     for (const [id, entry] of entries) {
       if (keep.has(id)) continue;
