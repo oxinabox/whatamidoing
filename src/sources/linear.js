@@ -48,9 +48,14 @@ export const schema = {
 // A snapshot that says Linear had nothing to show: a notice and no data.
 const noticeSchema = { fetchedAt: date, source: str, notice: str };
 
-// The one check for a Linear snapshot, from a saved file or from Linear. One with a notice is checked as a notice.
+// The one check for a Linear snapshot, from a saved file or from Linear. It has a notice or data, never both.
 export function checkSnapshot(source, value, top = 'the top level') {
-  check(source, value, value?.notice === undefined ? schema : noticeSchema, '', top);
+  if (value?.notice === undefined) {
+    check(source, value, schema, '', top);
+    return;
+  }
+  check(source, value, noticeSchema, '', top);
+  if (value.data !== undefined) fail(source, top, 'has both a notice and data, and must have one or the other');
 }
 
 // The paging fields of one connection, as Linear's answers give them.

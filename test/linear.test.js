@@ -110,6 +110,12 @@ test('a notice that is not a string throws and says which field', async () => {
   await assert.rejects(readLinear({ path }), (err) => err.message === `Linear file ${path} has the wrong shape: notice is missing or has the wrong type`);
 });
 
+test('a file with a notice and a data field is refused, whatever the data holds', async () => {
+  const both = { fetchedAt: '2026-12-22T09:10:00.000Z', source: 'linear-api', notice: 'Linear has no active cycle right now.', data: {} };
+  const path = await writeTemp('both.json', JSON.stringify(both));
+  await assert.rejects(readLinear({ path }), (err) => err.message === `Linear file ${path} has the wrong shape: the file has both a notice and data, and must have one or the other`);
+});
+
 test('a file with neither data nor notice still throws and says the data is missing', async () => {
   const path = await writeTemp('neither.json', JSON.stringify({ fetchedAt: '2026-12-22T09:10:00.000Z', source: 'linear-api' }));
   await assert.rejects(readLinear({ path }), (err) => err.message.includes('data'));
