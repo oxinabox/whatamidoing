@@ -48,24 +48,45 @@ export function initials(name) {
 }
 
 const ciOf = (ci) => CI[ci] ?? CI.none;
+const shortRepo = (repo) => String(repo ?? '').split('/').pop();
+const reviewText = (review) => `${review.login}: ${(VERDICTS[review.verdict] ?? VERDICTS.commented).text}`;
+const labelNames = (list) => list.map((label) => label.name).join(', ');
 
-// The text a screen reader gets for the whole card, in the same words the card shows.
-export function cardLabel(node) {
+// What a screen reader hears first: kind, number, title, turn, CI and approval.
+function cardName(node) {
   const ci = ciOf(node.ci).text;
   if (node.kind === 'pr') {
     const turn = (TURNS[node.turn] ?? { text: node.turn }).text;
-    const reviews = node.reviews.length
-      ? 'Reviews: ' + node.reviews.map((r) => `${r.login} ${(VERDICTS[r.verdict]?.text ?? r.verdict).toLowerCase()}`).join(', ')
-      : 'No reviews';
-    return `PR ${node.repo} #${node.number}, ${node.title}. ${turn}. ${node.approved ? 'Approved. ' : ''}${ci}. ${reviews}.`;
+    return `PR ${shortRepo(node.repo)} #${node.number}, ${node.title}. ${turn}. ${node.approved ? 'Approved. ' : ''}${ci}.`;
+  }
+  if (node.kind === 'ticket') return `Ticket ${node.identifier}, ${node.title}. ${node.status}.`;
+  const state = node.alreadyMerged ? 'Already merged' : 'No PR';
+  return `Branch ${shortRepo(node.repo)} ${node.title}. ${state}. ${ci}.`;
+}
+
+// Everything else the card shows, read after the name.
+function cardDetail(node) {
+  if (node.kind === 'pr') {
+    const reviews = node.reviews.length ? `Reviews: ${node.reviews.map(reviewText).join('; ')}.` : 'No reviews.';
+    return [
+      `${node.repo} #${node.number}.`,
+      `By ${node.author ?? 'ghost'}.`,
+      node.description,
+      node.labels.length ? `Labels: ${labelNames(node.labels)}.` : '',
+      `${node.comments} comments. +${node.additions} \u2212${node.deletions} lines.`,
+      reviews,
+    ].filter(Boolean).join(' ');
   }
   if (node.kind === 'ticket') {
-    const who = node.mine ? 'Assigned to you' : node.assignee ? `Assigned to ${node.assignee}` : 'Unassigned';
-    const priority = node.priority ? ` Priority ${node.priority}.` : '';
-    return `Ticket ${node.identifier}, ${node.title}. ${node.status}. ${who}.${priority}`;
+    const who = node.mine ? 'Assigned to you.' : node.assignee ? `Assigned to ${node.assignee}.` : 'Unassigned.';
+    return [
+      who,
+      node.priority ? `Priority ${node.priority}.` : '',
+      node.labels.length ? `Labels: ${labelNames(node.labels)}.` : '',
+      node.description,
+    ].filter(Boolean).join(' ');
   }
-  const state = node.alreadyMerged ? 'Already merged' : 'No PR';
-  return `Branch ${node.repo} ${node.title}. ${state}. ${ci}.`;
+  return `${node.repo}. By ${node.author ?? 'ghost'}.`;
 }
 
 function el(tag, className, text) {
@@ -110,9 +131,16 @@ function avatar(name, url, extraClass = '') {
   return span;
 }
 
-function head(kindName, code) {
+// The repo may shorten; the number or ticket id after it is never cut.
+function head(kindName, repo, keep, full) {
   const row = el('span', 'card-head');
-  row.append(el('span', 'kind', kindName), el('span', 'code', code));
+  row.append(el('span', 'kind', kindName));
+  if (repo) {
+    const name = el('span', 'repo', repo);
+    if (full) name.title = full;
+    row.append(name);
+  }
+  if (keep) row.append(el('span', 'keep', keep));
   return row;
 }
 
@@ -123,15 +151,12 @@ function labels(list) {
   return row;
 }
 
+// Every reviewer gets an avatar and a mark. The names and verdicts show as text on hover and focus.
 function reviewers(list) {
   const row = el('span', 'reviewers');
-  for (const review of list.slice(0, 5)) {
+  for (const review of list) {
     const verdict = VERDICTS[review.verdict] ?? VERDICTS.commented;
     const who = el('span', 'reviewer');
-    const name = `${review.login}: ${verdict.text}`;
-    who.setAttribute('role', 'img');
-    who.setAttribute('aria-label', name);
-    who.title = name;
     who.append(avatar(review.login, review.avatarUrl, review.isBot ? 'avatar--bot' : ''));
     const mark = el('span', `mark mark--${verdict.cls}`);
     mark.setAttribute('aria-hidden', 'true');
@@ -139,7 +164,11 @@ function reviewers(list) {
     who.append(mark);
     row.append(who);
   }
-  if (list.length > 5) row.append(el('span', 'more', `+${list.length - 5}`));
+  if (list.length) {
+    const names = el('span', 'reviewer-list');
+    for (const review of list) names.append(el('span', 'reviewer-line', reviewText(review)));
+    row.append(names);
+  }
   return row;
 }
 
@@ -150,13 +179,15 @@ function fillPr(card, node) {
   if (turn.icon) line.append(icon(turn.icon));
   line.append(el('span', null, turn.text));
 
+  const top = head('PR', shortRepo(node.repo), `#${node.number}`, node.repo);
+
   const meta = el('span', 'card-meta');
   meta.append(avatar(node.author, node.avatarUrl), el('span', 'login', node.author ?? 'ghost'));
+  if (node.labels.length) meta.append(labels(node.labels));
   const stats = el('span', 'stats');
-  stats.append(el('span', null, `+${node.additions}`), el('span', null, `\u2212${node.deletions}`));
   const comments = el('span', 'comments');
   comments.append(icon('bubble'), el('span', null, String(node.comments)));
-  stats.append(comments);
+  stats.append(el('span', null, `+${node.additions}`), el('span', null, `\u2212${node.deletions}`), comments);
   meta.append(stats);
 
   const badges = el('span', 'badges');
@@ -165,15 +196,16 @@ function fillPr(card, node) {
   badges.append(badge(ci.cls, ci.text, ci.icon));
 
   const foot = el('span', 'card-foot');
-  foot.append(labels(node.labels), reviewers(node.reviews));
+  foot.append(badges, reviewers(node.reviews));
 
-  card.append(head('PR', `${node.repo} #${node.number}`), line, el('span', 'card-title', node.title),
-    el('span', 'card-desc', node.description), meta, badges, foot);
+  const parts = [top, line, el('span', 'card-title', node.title)];
+  if (node.description) parts.push(el('span', 'card-desc', node.description));
+  card.append(...parts, meta, foot);
 }
 
 function fillTicket(card, node) {
   if (node.mine) card.dataset.mine = '';
-  const top = head('Ticket', node.identifier);
+  const top = head('Ticket', null, node.identifier);
   top.append(el('span', 'status', node.status));
 
   const meta = el('span', 'card-meta');
@@ -183,8 +215,9 @@ function fillTicket(card, node) {
     meta.append(el('span', 'avatar avatar--none'), el('span', 'login', 'Unassigned'));
   }
   if (node.priority) meta.append(el('span', 'stats', node.priority));
+  if (node.labels.length) meta.append(labels(node.labels));
 
-  card.append(top, el('span', 'card-title', node.title), meta, labels(node.labels));
+  card.append(top, el('span', 'card-title', node.title), meta);
 }
 
 function fillBranch(card, node) {
@@ -196,15 +229,21 @@ function fillBranch(card, node) {
   const ci = ciOf(node.ci);
   const badges = el('span', 'badges');
   badges.append(badge(ci.cls, ci.text, ci.icon));
-  card.append(head('Branch', node.repo), el('span', 'card-title code', node.title), meta, badges);
+  card.append(head('Branch', shortRepo(node.repo), null, node.repo), el('span', 'card-title mono', node.title), meta, badges);
 }
+
+let detailSeq = 0;
 
 export function renderCard(node) {
   const card = el('a', 'card');
   card.dataset.id = node.id;
   card.dataset.kind = node.kind;
   card.draggable = false;
-  card.setAttribute('aria-label', cardLabel(node));
+  card.setAttribute('aria-label', cardName(node));
+
+  const detail = el('span', 'sr-only', cardDetail(node));
+  detail.id = `card-detail-${++detailSeq}`;
+  card.setAttribute('aria-describedby', detail.id);
 
   const url = safeUrl(node.url);
   if (url) {
@@ -220,5 +259,6 @@ export function renderCard(node) {
   if (node.kind === 'pr') fillPr(card, node);
   else if (node.kind === 'ticket') fillTicket(card, node);
   else fillBranch(card, node);
+  card.append(detail);
   return card;
 }
