@@ -44,7 +44,7 @@ LINEAR_API_KEY=your-read-only-key
 - Arrow keys pan. `+` and `=` zoom in, `-` zooms out, `0` shows everything, and `b` goes back to the last view.
 - The `−`, `+`, `All` and `Back` buttons at the top right do the same. Click the minimap to move there.
 - The labels at the screen edges name a group or card that is off screen. Click one to go there.
-- Click a link line, or a card's link button (Tab reaches it after the card), to frame both ends of the link.
+- Click a link line, or a card's link button (Tab reaches it after the card), to frame both ends of the link at a zoom where the titles are readable. If both ends don't fit at that zoom, the page centres on one end instead, at that zoom. A line click goes to the end that is not fully on screen (to the source, if both are on screen). A card's link button goes to the other card. `b` or the Back button returns to where you were.
 - Panning with a trackpad does not work yet (issue #9).
 
 ## Status
