@@ -192,8 +192,8 @@ test('a subgroup outline that would cross a sibling is tethered at subgroup leve
 test('a saved tether comes back with the position', () => {
   const nodes = [card('a', 'g', 0, 0), card('far', 'g', 900, 0, { pinned: true, tether: GROUP_TETHER })];
   const saved = savedOf(nodes);
-  assert.deepEqual(saved.far, [900, 0, true, GROUP_TETHER, 'g/']);
-  assert.deepEqual(saved.a, [0, 0, false, NO_TETHER, 'g/']);
+  assert.deepEqual(saved.far, [900, 0, true, GROUP_TETHER, 'g/', 200, 110]);
+  assert.deepEqual(saved.a, [0, 0, false, NO_TETHER, 'g/', 200, 110]);
 });
 
 test('a new card goes to the free space nearest its repo, and overlaps nothing', () => {

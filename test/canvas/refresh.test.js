@@ -149,25 +149,12 @@ test('a card that grew without touching another moves nobody', () => {
   assert.deepEqual(view.at(), before);
 });
 
-test('of two cards found lying on each other the taller stays, whether or not the board changed', () => {
-  const view = open(boardOf(change(COLUMN, 'under', { height: 160 })), { ...COLUMN_AT, under: [0, 60, true, 0] });
-  assert.deepEqual(view.at().under, [0, 60]);
-  assert.ok(view.at().top[1] < 0, `the shorter card moved, to ${view.at().top}`);
-  assert.deepEqual(view.at().far, [900, 0]);
-  assert.deepEqual(overlapping(view), []);
-});
-
-test('cards that are new or changed at one refresh are placed in the board\'s order', () => {
-  const moved = card('b', 'my-tasks', 180, { subgroup: 'Todo' });
-  const added = card('n', 'my-tasks', 180, { subgroup: 'Todo' });
-  const places = (first, second) => {
-    const view = open(boardOf(APART), APART_AT);
-    view.show(boardOf([first, ...APART.filter((n) => n.id !== 'b'), second]));
-    return view.at();
-  };
-  const one = places(added, moved), other = places(moved, added);
-  assert.deepEqual(one.n, other.b, 'the first in the board takes the first spot');
-  assert.deepEqual(one.b, other.n);
+test('a card that changed without growing moves nothing, even next to one it already lies on', () => {
+  const places = { ...COLUMN_AT, under: [0, 60, true, 0] }; // left like that by the person
+  const view = open(boardOf(COLUMN), places);
+  const before = view.at();
+  view.show(boardOf(change(COLUMN, 'top', { title: 'new title', height: 90 })));
+  assert.deepEqual(view.at(), before);
 });
 
 test('what changed while the page was closed is handled when it opens', () => {
@@ -182,8 +169,8 @@ test('what changed while the page was closed is handled when it opens', () => {
   assert.deepEqual(overlapping(view), []);
 });
 
-test('a save from before groups were kept moves nothing', () => {
-  const view = open(boardOf(change(APART, 'b', { group: 'my-tasks' })), APART_AT);
+test('a save from before groups and sizes were kept moves nothing', () => {
+  const view = open(boardOf(change(APART, 'b', { group: 'my-tasks', height: 400 })), APART_AT);
   assert.deepEqual(view.at(), Object.fromEntries(Object.entries(APART_AT).map(([id, [x, y]]) => [id, [x, y]])));
 });
 
@@ -197,6 +184,19 @@ test('a press that the refresh moves the card under still drags it from where it
   env.window.dispatchEvent(new FakeEvent('pointerup', { pointerId: 1, clientX: 30, clientY: 200 }));
   env.runFrames();
   assert.deepEqual(view.at().b, [moved[0] + 30, moved[1]]);
+});
+
+test('cards that are new or changed at one refresh are placed in the board\'s order', () => {
+  const moved = card('b', 'my-tasks', 180, { subgroup: 'Todo' });
+  const added = card('n', 'my-tasks', 180, { subgroup: 'Todo' });
+  const places = (first, second) => {
+    const view = open(boardOf(APART), APART_AT);
+    view.show(boardOf([first, ...APART.filter((n) => n.id !== 'b'), second]));
+    return view.at();
+  };
+  const one = places(added, moved), other = places(moved, added);
+  assert.deepEqual(one.n, other.b, 'the first in the board takes the first spot');
+  assert.deepEqual(one.b, other.n);
 });
 
 test('a board that comes during the first placing starts the placing again with it', () => {
@@ -229,24 +229,30 @@ const TICKETS = [
 const TICKETS_AT = { 'ticket:A': [0, 0, false, 0], 'ticket:B': [0, 200, true, 0], 'ticket:M': [900, 0, false, 0], 'pr:x': [1800, 0, false, 0] };
 const good = (nodes) => ({ ...boardOf(nodes), sources: { linear: { fetchedAt: '2026-12-22T10:00:00Z', error: null } } });
 const failing = (nodes, fetchedAt = null) => ({ ...boardOf(nodes), sources: { linear: { fetchedAt, error: 'Linear did not answer' } } });
+const spots = (places) => Object.fromEntries(Object.entries(places).map(([id, [x, y]]) => [id, [x, y]]));
 
 test('a source that fails keeps the saved places of its cards, and a change is seen once it answers', () => {
   for (const fetchedAt of [null, '2026-12-21T10:00:00Z']) {
     const storage = memoryStorage();
     open(failing(TICKETS.filter((n) => n.id === 'pr:x'), fetchedAt), TICKETS_AT, storage);
     const back = open(good(TICKETS), null, storage);
-    assert.deepEqual(back.at(), Object.fromEntries(Object.entries(TICKETS_AT).map(([id, [x, y]]) => [id, [x, y]])));
+    assert.deepEqual(back.at(), spots(TICKETS_AT));
     const moved = open(good(change(TICKETS, 'ticket:B', { group: 'my-tasks', subgroup: 'Todo' })), null, storage);
     assert.ok(distance(moved.at()['ticket:B'], [900, 0]) < 600, `B is by its new group, not at ${moved.at()['ticket:B']}`);
   }
 });
 
-test('a source that fails and answers again in one session puts its cards back where they were', () => {
-  const view = open(good(TICKETS), TICKETS_AT);
-  const before = view.at();
-  view.show(failing(TICKETS.filter((n) => n.id === 'pr:x')));
-  view.show(good(TICKETS));
-  assert.deepEqual(view.at(), before);
+test('a card that comes back to a place taken while its source failed has it again, and nothing overlaps', () => {
+  const places = { ...TICKETS_AT, 'pr:x': [0, -130, false, 0] };
+  const taller = change(TICKETS, 'pr:x', { height: 300 }); // now over the place of ticket:A
+  for (const reload of [false, true]) {
+    let view = open(good(TICKETS), places);
+    view.show(failing(taller.filter((n) => n.id === 'pr:x')));
+    if (reload) view = open(good(taller), null, view.storage);
+    else view.show(good(taller));
+    assert.deepEqual(view.at()['ticket:A'], [0, 0]);
+    assert.deepEqual(overlapping(view), [], `reload ${reload}`);
+  }
 });
 
 test('a good answer without a card forgets its place', () => {
@@ -256,18 +262,19 @@ test('a good answer without a card forgets its place', () => {
   assert.deepEqual(Object.keys(saved(view.storage).nodes).sort(), ['pr:x', 'ticket:B', 'ticket:M']);
 });
 
-// Several cards change group, grow, come and go at once, some of them pulled out, on refreshes and reloads.
+// Several cards change group, grow, come and go at once, some of them pulled out, on refreshes and reloads. In one
+// round a source fails, so some cards are away and come back in the next.
 function churn(seed) {
   const rand = mulberry32(seed);
   const pick = (list) => list[Math.floor(rand() * list.length)];
   const board = makeBoard(seed);
   const groups = board.groups;
-  let nodes = board.nodes;
+  let nodes = board.nodes, away = [];
   let view = open(boardOf(nodes, groups));
   const stored = saved(view.storage);
   const right = Math.max(...Object.values(stored.nodes).map(([x]) => x));
   nodes.filter((n) => n.group != null).slice(0, 4).forEach((n, k) => {
-    stored.nodes[n.id] = [right + 900 + 600 * k, 0, true, GROUP_TETHER, stored.nodes[n.id][4]];
+    stored.nodes[n.id] = [right + 900 + 600 * k, 0, true, GROUP_TETHER, ...stored.nodes[n.id].slice(4)];
   });
   view.storage.setItem(KEY, JSON.stringify(stored));
   view = open(boardOf(nodes, groups), null, view.storage);
@@ -281,17 +288,21 @@ function churn(seed) {
       nodes = change(nodes, n.id, { height: n.height + 40 + Math.floor(rand() * 80) });
     }
     const gone = new Set([pick(nodes).id, pick(nodes).id]);
-    nodes = nodes.filter((n) => !gone.has(n.id));
+    nodes = [...nodes.filter((n) => !gone.has(n.id)), ...away];
+    away = round === 1 ? [...new Set([pick(nodes), pick(nodes), pick(nodes)])] : [];
+    nodes = nodes.filter((n) => !away.includes(n));
     for (let k = 0; k < 2; k++) {
       const group = pick(groups).id;
       nodes.splice(Math.floor(rand() * nodes.length), 0, card(`new${round}-${k}`, group, 130, { subgroup: subgroupOf(group, 'acme/new', k) }));
     }
-    if (round % 2) view = open(boardOf(nodes, groups), null, view.storage);
-    else view.show(boardOf(nodes, groups));
+    const next = { ...boardOf(nodes, groups), sources: away.length ? { github: { fetchedAt: null, error: 'GitHub did not answer' } } : {} };
+    if (round % 2) view = open(next, null, view.storage);
+    else view.show(next);
     assert.deepEqual(overlapping(view), [], label);
     // A card that grew without touching anything moves nobody, so two clouds may come to cross. That is not this check.
     assert.deepEqual(faults(view).filter((f) => !f.includes('is drawn inside')), [], label);
-    for (const [id, [x, y]] of pulled) if (!gone.has(id)) assert.deepEqual(view.at()[id], [x, y], `${label}: ${id} was pulled out`);
+    const here = view.at();
+    for (const [id, [x, y]] of pulled) if (!gone.has(id) && here[id]) assert.deepEqual(here[id], [x, y], `${label}: ${id} was pulled out`);
   }
   return view.at();
 }
