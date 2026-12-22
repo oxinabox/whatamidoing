@@ -117,7 +117,7 @@ function branchNode(branch) {
     avatarUrl: commit.author.avatarUrl,
     repo,
     ci: branch.ci,
-    author: commit.author.login || commit.author.name,
+    author: commit.author.login || commit.author.name || 'unknown',
     alreadyMerged: !!merged,
   };
 }
