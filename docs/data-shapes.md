@@ -84,7 +84,7 @@ A branch is a candidate when it is the `baseRefName` of an open PR, has no open 
 | `data.viewer` | `{ id, name }` | no | `name` is `Me`. |
 | `data.cycle` | `{ id, name, number, startsAt, endsAt }` | no | The current cycle. |
 | `data.issues.nodes` | array of Issue | no | The tickets of the current cycle. |
-| `notice` | string, optional | no | Left out when there is nothing to say, and never null. Set when Linear answered with nothing to show, now "no active cycle". The snapshot then has no `data`, and `fetchedAt` is when Linear answered. |
+| `notice` | string, optional | no | Left out when there is nothing to say, and never null. Set when Linear answered with nothing to show, now "no active cycle". The snapshot then has no `data`, and `fetchedAt` is when Linear answered. A saved file may hold a notice snapshot too, and is checked as one. |
 
 Issue:
 
@@ -124,7 +124,7 @@ Issue:
 Source failures. A source module throws an `Error` whose message a person can read. The server keeps the last good snapshot for each source. `buildBoard` receives a snapshot or null for each source, plus `errors`, which holds a message or null for each source.
 
 - A null snapshot gives no nodes from that source. The board still builds. For Linear, a snapshot with no `data` gives no nodes too.
-- A snapshot with a `notice` shows it on its source line, with no nodes from it and no error. If a later load fails, the store drops the notice and keeps the time, so the page shows the error and no notice.
+- A snapshot with a `notice` shows it on its source line, with no nodes from it and no error. If a later load fails, the notice has no data to keep, so the source's `fetchedAt` is null and the page shows the error, not the notice.
 - A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
 
 Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for an extra node), `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).

@@ -1,6 +1,6 @@
 // Reads the active cycle and its tickets from Linear's GraphQL API. Sends queries only, never a mutation.
 import { setTimeout as wait } from 'node:timers/promises';
-import { checkShape, pageRule, pick, readLinear, schema } from './linear.js';
+import { checkShape, checkSnapshot, pageRule, pick, readLinear, schema } from './linear.js';
 
 const ENDPOINT = 'https://api.linear.app/graphql';
 const RETRY_WAITS_MS = [100, 200];
@@ -167,7 +167,7 @@ async function readSnapshot(apiKey, fetch, now) {
     source: 'linear-api',
     data: { viewer: { id: viewer?.id, name: 'Me' }, cycle, issues: { nodes: issues.map(issueOut) } },
   }, schema);
-  checkShape('Linear answer', snapshot);
+  checkSnapshot('Linear answer', snapshot);
   return snapshot;
 }
 
