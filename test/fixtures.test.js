@@ -16,7 +16,7 @@ const TURNS = ['ready', 'ci-pending', 'ci-failing', 'reviewer', 'author', 'draft
 const CI_VALUES = ['SUCCESS', 'FAILURE', 'PENDING', null];
 const NODE_KINDS = ['pr', 'ticket', 'branch'];
 const LINK_KINDS = ['ticket-pr', 'blocked-by', 'stack'];
-const STATUS_TYPES = ['triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled'];
+const STATUS_TYPES = ['triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled', 'duplicate'];
 const VERDICTS = ['approved', 'changes', 'commented'];
 const TIMESTAMP_START = /^\d{4}-\d{2}-\d{2}T/;
 

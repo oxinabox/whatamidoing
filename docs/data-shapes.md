@@ -97,7 +97,7 @@ Issue:
 | `estimate` | number | yes | |
 | `dueDate` | string | yes | |
 | `updatedAt` | string | no | |
-| `state` | `{ name, type }` | no | `type` is `triage`, `backlog`, `unstarted`, `started`, `completed` or `canceled`. Any other value is allowed too and counts as unfinished. |
+| `state` | `{ name, type }` | no | `type` is `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
 | `assignee` | `{ id, name, displayName, avatarUrl }` or null | yes | |
 | `labels` | `{ nodes: [{ name, color }] }` | no | |
 | `project` | `{ name }` | yes | |
@@ -152,7 +152,7 @@ Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `grou
 |---|---|---|---|
 | `identifier` | string | no | |
 | `status` | string | no | State name, such as `In Review`. |
-| `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed` or `canceled`. Any other value is allowed too and counts as unfinished. Only `completed` and `canceled` are resolved. |
+| `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
 | `assignee` | string or null | yes | Assignee's name. |
 | `mine` | bool | no | Assignee is the viewer. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
@@ -182,7 +182,7 @@ Links:
 | `source` | string | no | |
 | `target` | string | no | |
 | `kind` | string | no | `ticket-pr`, `blocked-by` or `stack`. |
-| `resolved` | bool | only `blocked-by` | True when the blocker is `completed` or `canceled`. |
+| `resolved` | bool | only `blocked-by` | True when the blocker is finished: `completed`, `canceled` or `duplicate`. |
 
 Direction:
 - `ticket-pr`: source is the ticket, target is the PR.
@@ -237,7 +237,7 @@ Each node goes in the first group it fits, in the order below.
 3. `my-tasks`: current-cycle tickets assigned to the viewer. The subgroup is the status name.
 4. `open-todos`: current-cycle tickets with `statusType` `unstarted` and no assignee.
 5. `in-review`: current-cycle tickets with status `In Review`, except the viewer's.
-6. `linked`: the rest of any stack a shown PR belongs to, and the branches it merges into. Also the blockers of unfinished tickets (`statusType` not `completed` or `canceled`) that are shown in groups 1 to 5. Blockers are not followed further.
+6. `linked`: the rest of any stack a shown PR belongs to, and the branches it merges into. Also the blockers of unfinished tickets (`statusType` not `completed`, `canceled` or `duplicate`) that are shown in groups 1 to 5. Blockers are not followed further.
 
 A PR is linked to a ticket through the ticket's attachments. A blocker comes from `inverseRelations` with type `blocks`. `related` entries make no link.
 
