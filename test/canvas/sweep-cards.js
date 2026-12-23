@@ -12,7 +12,7 @@ import {
   assertFloatingPlaced, assertSettled, awayOfSaved, CALL_MS, cpuMs, drawnFaults, drawnOverlaps, memoryStorage, mount, newOverlaps, settle,
 } from './sweep-helpers.js';
 import { touchingNow } from './clashes.js';
-import { CARDS_ALONE, CARDS_MOVED, dropMoves } from './drop-moves.js';
+import { CARDS_ALONE, CARDS_MOVED, coveredMates, dropMoves } from './drop-moves.js';
 
 const DRAG = 250; // px each card is dragged, then dropped
 const STEP = 10; // px per pointer move
@@ -55,13 +55,14 @@ function runSeed(env, seed, width) {
       layout.move(n, sx + dx * STEP * s, sy + dy * STEP * s);
       stats.callMs = Math.max(stats.callMs, settle(layout));
     }
+    const atRelease = new Map(nodes.map((m) => [m.id, { x: m.x, y: m.y }]));
     layout.release(n);
     stats.callMs = Math.max(stats.callMs, settle(layout));
     stats.dragMs = Math.max(stats.dragMs, cpuMs() - t0);
     const want = { x: sx + dx * DRAG, y: sy + dy * DRAG };
     const err = Math.hypot(n.x - want.x, n.y - want.y);
     stats.dragErr = Math.max(stats.dragErr, err);
-    const check = dropMoves(before, nodes, groups, new Set(layout.away()), n);
+    const check = dropMoves(before, nodes, groups, new Set(layout.away()), n, coveredMates(nodes, n, atRelease));
     stats.dragMoved.push(check.units);
     assert.ok(err <= 0.5, `seed ${seed}: ${n.id} is ${err.toFixed(2)} px from where it was dropped`);
     assertSettled(nodes, groups, layout.away(), `seed ${seed} after dropping ${n.id}`);

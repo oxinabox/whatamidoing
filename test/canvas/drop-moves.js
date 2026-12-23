@@ -51,9 +51,19 @@ export function touchesNow(nodes, groups, away, memberIds) {
     && all.some((x) => x !== top && !nested(top, x) && separation(top.solid, x.solid, airOf(top, x)) !== null));
 }
 
+// The mates of `n` in its own subgroup whose card, at release, lies within the card air of `n`'s card: they may step aside from
+// the dropped bundle, so they are not held to their subgroup's move. `atRelease` maps id to {x, y} just before the release.
+export function coveredMates(nodes, n, atRelease) {
+  const rect = (m) => rectOf({ ...m, ...atRelease.get(m.id) });
+  const here = solidOf([rect(n)], 0);
+  return new Set(nodes.filter((m) => m !== n && m.group === n.group && m.subgroup != null && m.subgroup === n.subgroup
+    && separation(here, solidOf([rect(m)], 0), PUSH_AIR) !== null).map((m) => m.id));
+}
+
 // The faults of a drop of `n`, how many cards moved, and how many of those moved on their own. `snap` maps each bundle's id
 // to its state before the drag began: {id, x, y, group, subgroup, tether}. `awayAfter` is the away set as the drop left it.
-export function dropMoves(snap, nodes, groups, awayAfter, n) {
+// `covered` are the mates of `n` that may step aside (see coveredMates).
+export function dropMoves(snap, nodes, groups, awayAfter, n, covered = new Set()) {
   const faults = [];
   const others = nodes.filter((m) => m !== n);
   const moved = others.filter((m) => movedAt(shift(m, snap)));
@@ -84,7 +94,8 @@ export function dropMoves(snap, nodes, groups, awayAfter, n) {
   const wholeClouds = [];
   for (const c of cloudsOf(nodes, groups, awayAfter)) {
     if (c.kind === 'float') continue;
-    const ms = others.filter((m) => c.ids.includes(m.id));
+    const own = c.kind !== 'body' && c.kind !== 'little' && c.name === `${n.group}/${n.subgroup}`;
+    const ms = others.filter((m) => c.ids.includes(m.id) && !(own && covered.has(m.id)));
     const vs = ms.map((m) => shift(m, snap));
     const whole = ms.length && vs.every(movedAt) && vs.every((v) => sameVector(v, vs[0]));
     if (whole) { for (const m of ms) wholeOf.add(m.id); wholeClouds.push(c); }

@@ -1172,7 +1172,8 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
   // parts holding a `fixed` bundle stay where they are. Only the body's own parts move.
   function settleBodyInside(group, fixed) {
     const bundles = nodes.filter((m) => m.group === group && m.tether === NO_TETHER && !awayOf(m, away));
-    settleApart(bundles, fixed);
+    // Only loose bundles and the dropped bundle's own subgroup step aside one by one; a neighbour's subgroup moves as a part below.
+    settleApart(bundles.filter((b) => b.subgroup == null || fixed.some((f) => f.group === b.group && f.subgroup === b.subgroup)), fixed);
     const parts = partsOf({ bundles, group }).map((p) => ({
       ...p, forced: true, fixed: p.bundles.some((b) => fixed.includes(b)), dropInto: new Set(),
     }));
