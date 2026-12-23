@@ -118,7 +118,7 @@ Issue:
 | `builtAt` | string | no | Equal to `now`. |
 | `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error, notice? }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. `notice` is a string, left out when the source has nothing to say (see the Linear snapshot). |
 
-| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review". |
+| `groups` | array of `{ id, title }` | no | In this order: `my-in-progress` "My Inprogress/TODO", `my-in-review` "My stuff in review", `could-review` "Could review", `could-pick-up` "Could pick up", `my-other-prs` "My Other CBH PRs", `my-done` "My Done". |
 | `nodes` | array | no | Each item appears once. |
 | `links` | array | no | |
 
@@ -128,9 +128,9 @@ Source failures. A source module throws an `Error` whose message a person can re
 - A snapshot with a `notice` shows it on its source line, with no nodes from it and no error. If a later load fails, the notice has no data to keep, so the source's `fetchedAt` is null and the page shows the error, not the notice.
 - A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
 
-Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for an extra node), `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).
+Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for a context node), `subgroup` (string or null), `extra` (bool), `bundle` (string, see [Bundles](#bundles)), and `avatarUrl` (string or null).
 
-`extra` is true when the node is shown only because something links to it. An extra node has `group` null, `subgroup` null and `extra` true, and it comes after every grouped node in `nodes`, sorted by `id`.
+`extra` is true for a context node: a node shown only as context for a grouped bundle (see [Context](#context)). A context node has `group` null, `subgroup` null and `extra` true, and it comes after every grouped node in `nodes`, sorted by `id`. All nodes of a bundle have the same `group`, `subgroup`, `extra` and `bundle`.
 
 `pr` nodes add:
 
@@ -176,7 +176,7 @@ A ticket that is only a blocker outside the cycle is built from its inverse-rela
 
 A branch's `title` is its name. Its `url` is `https://github.com/<owner>/<repo>/compare/<default>...<name>`, or the merged PR's url when `alreadyMerged`. Its `avatarUrl` is the head commit author's avatar, or null.
 
-A PR's `avatarUrl` is its author's avatar. A ticket's is its assignee's avatar. A PR's `subgroup` is its repo in `my-prs`. A ticket's `subgroup` is its status name in `my-tasks`. Everything else has a `subgroup` of null.
+A PR's `avatarUrl` is its author's avatar. A ticket's is its assignee's avatar. The `subgroup` comes from the bundle's group choice (see [Groups](#groups)). Context nodes have a `subgroup` of null.
 
 Links:
 
@@ -185,15 +185,14 @@ Links:
 | `id` | string | no | `<kind>:<source>-><target>`. |
 | `source` | string | no | |
 | `target` | string | no | |
-| `kind` | string | no | `ticket-pr`, `blocked-by` or `stack`. |
+| `kind` | string | no | `blocked-by` or `stack`. |
 | `resolved` | bool | only `blocked-by` | True when the blocker is finished: `completed`, `canceled` or `duplicate`. |
 
 Direction:
-- `ticket-pr`: source is the ticket, target is the PR.
 - `blocked-by`: source is blocked by target.
 - `stack`: source merges into target.
 
-A `ticket-pr` link exists when a ticket's attachments include the PR's url and both ends are shown.
+A `blocked-by` link exists when both tickets are shown and the blocked one is unfinished. A `stack` link exists when both ends are shown. There are no links between a ticket and a PR: the bundle says which PRs belong to a ticket.
 
 ## Rules
 
@@ -234,22 +233,54 @@ One entry per person: their latest review that passes the review filter in step 
 
 `verdict` is `approved` for `APPROVED`, `changes` for `CHANGES_REQUESTED`, and `commented` for `COMMENTED`.
 
+### Bundles
+
+A bundle is the tickets and open PRs joined through ticket attachments, directly or through each other. A PR is attached to a ticket when the ticket's `attachments` include the PR's url. A ticket, PR or branch with no such link is a bundle of one. A blocker outside the cycle is in no bundle.
+
+A bundle's `id` is its first ticket by `id`, or its first PR by `id` when it has no ticket. A branch's bundle is its own id.
+
 ### Groups
 
-Each node goes in the first group it fits, in the order below.
+`chooseGroup(bundle)` in `src/model/grouping.js` answers the chart's questions in order, for one bundle. It returns `{ group, subgroup }`, or null when the bundle has no group. The chart is `.village/grouping-chart/build.py`.
 
-1. `my-prs`: open PRs whose author is the viewer.
-2. `could-review`: open PRs linked to a current-cycle ticket whose status is `In Review`, unless already in `my-prs`.
-3. `my-tasks`: current-cycle tickets assigned to the viewer. The subgroup is the status name.
-4. `open-todos`: current-cycle tickets with `statusType` `unstarted` and no assignee.
-5. `in-review`: current-cycle tickets with status `In Review`, except the viewer's.
-A node that fits none of these groups but is linked from a shown node is extra: `group` null, `subgroup` null, `extra` true. Extra nodes are:
-- the rest of any stack a shown PR belongs to, and the branches it merges into;
-- the unfinished blockers (`statusType` not `completed`, `canceled` or `duplicate`) of unfinished tickets that are shown in groups 1 to 5. Blockers are not followed further.
+- **Mine**: a ticket assigned to the viewer, or a PR written by the viewer.
+- **Finished**: state type `completed`, `canceled` or `duplicate`. Any other state is unfinished.
+- **Turn**: the PR's `turn`, from [Turn](#turn).
+- **Reviewed by a person**: a review by someone who is not a bot and not a deleted account.
+- **Commented**: a review or a plain comment by a person other than the PR's author. Bots and deleted accounts don't count.
 
-Finished tickets (`statusType` `completed`, `canceled` or `duplicate`) are shown only when they are the viewer's (`mine`). A viewer's finished ticket stays in `my-tasks`, and a blocked-by link to it stays, with `resolved` true. A finished blocker that is not the viewer's gives no node and no link. A blocker outside the cycle has no known assignee, so a finished one is never shown.
+The tree:
 
-A PR is linked to a ticket through the ticket's attachments. A blocker comes from `inverseRelations` with type `blocks`. `related` entries make no link. A blocker in the cycle takes its state and card from the cycle's ticket, not from the relation; only a blocker outside the cycle uses the relation's state.
+- **Mine?**
+  - **In the current cycle?** No: `my-other-prs`, with the PR's repo as subgroup.
+  - Yes, and **in progress or to do?** That is a PR whose turn is not `reviewer`, or a ticket with no open PR that is unfinished and not In Review. A ticket with an open PR goes by the PR, never by its status.
+    - **PR back on me?** A PR with turn `author` or `ci-failing`: `my-in-progress`, "PR back on me".
+    - **PR ready to merge?** A PR with turn `ready` or `ci-pending`: `my-in-progress`, "PR ready to merge".
+    - **Started?** A PR with turn `draft`, or a ticket with no open PR whose state type is `started` and that is not In Review: `my-in-progress`, "In progress".
+    - Otherwise: `my-in-progress`, "Not started".
+  - Otherwise, **does it have any open PRs?**
+    - **Any PR not reviewed by a person?** `my-in-review`, "Needs first review".
+    - Otherwise: `my-in-review`, "Needs re-review".
+  - Otherwise, **is any ticket In Review?** `my-in-review`, "Outside of github".
+  - Otherwise: `my-done`, with no subgroup.
+- Not mine. **Is any PR waiting for a reviewer (turn `reviewer`), with a ticket In Review?**
+  - **Does any waiting PR have no comments yet?** `could-review`, "Needs reviewer".
+  - Otherwise, **have I commented on a waiting PR?** `could-review`, "I am reviewer".
+  - Otherwise: `could-review`, "Someone else".
+- Otherwise, **is any ticket an unassigned to-do?** A ticket with no assignee and state type `unstarted`: `could-pick-up`, with no subgroup.
+- Otherwise: no group. The bundle may still be context (below).
+
+A blocker in the cycle takes its state from the cycle's ticket, not from the relation. A blocker outside the cycle uses the relation's state, and if several relations name it, one that says finished settles it. A blocker comes from `inverseRelations` with type `blocks`. `related` entries make no link.
+
+### Context
+
+A bundle with no group is still shown, as context, if one of these holds. Each holds for a grouped bundle only: a context bundle never brings in more context.
+
+- **Stack**: the whole stack of each grouped PR, branches included. Each bundle in the stack is context.
+- **Blocks**: an unfinished ticket that blocks an unfinished ticket in a grouped bundle, in or out of the cycle.
+- **Blocked**: an unfinished ticket of this cycle that is blocked by an unfinished ticket in a grouped bundle, whoever it belongs to.
+
+A context bundle is shown whole. Its nodes have `group` null, `subgroup` null and `extra` true. A finished blocker is never context. So a finished ticket that is not the viewer's gives no node and no link, and the viewer's finished tickets are shown by their own bundle, usually `my-done`. Anything that is neither grouped nor context is not on the board.
 
 ### Stacks
 
@@ -257,7 +288,7 @@ Stack links join a PR to the PR or branch that it merges into. They come from tw
 - a PR whose `baseRefName` is the `headRefName` of another open PR that is not from a fork (`isCrossRepository` false), or the name of a candidate branch.
 - GitHub's own stack (see below).
 
-A stack is a connected set of PRs and branches joined by these links. Any shown PR pulls in its whole stack.
+A stack is a connected set of PRs and branches joined by these links. A grouped PR pulls in its whole stack, as context (see [Context](#context)).
 
 Matching is always within one repository (`nameWithOwner`). A branch name or PR number is only meaningful with its repository. Two repositories can share both, so a branch lookup and a PR-number lookup must both include the repository. Every stack link has the same repository at both ends.
 
@@ -288,6 +319,7 @@ Names and arguments only.
 - `src/sources/linear.js`: `readLinear({ path })`, returns the Linear snapshot. Throws an `Error` with a readable message on failure.
 - `src/model/turn.js`: `prTurn(pr)`, returns `{ turn, approved, reviews }`.
 - `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids. Matches within one repository only.
+- `src/model/grouping.js`: `chooseGroup(bundle)`, returns `{ group, subgroup }`, or null. `bundle` is `{ viewer: { id, login }, tickets, prs }`, where each ticket carries `prs` (its open PRs) and each PR carries `turn` and `reviews`. `isFinished(ticket)`, returns whether the ticket is finished.
 - `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null; for Linear, a snapshot with no `data` gives no nodes. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
 - `src/server.js`: `startServer({ port, store, webDir })`, serves the files of `webDir`, `GET /api/board` and `POST /api/refresh`. `POST /api/refresh` answers 500 with `{ error }` when the board cannot be built, and `GET /api/board` keeps the last good board. The last good snapshot per source is kept by `createStore` in `src/store.js`.
 
@@ -311,21 +343,21 @@ The test in `test/fixtures.test.js` finds each case by its input record (PR numb
 | Somebody else's PR pulled in by a stack | `pr:acme/rocket#121` (`alex`) |
 | Base branch without a PR | `branch:acme/rocket:feat/old-api` |
 | Already-merged base branch | `branch:acme/rocket:feat/done-thing` |
-| Ticket with two PRs | `ticket:ROCK-102` with `#102` and `#103` |
-| PR on two tickets | `pr:acme/rocket#106` with `ROCK-104` and `ROCK-105` |
-| Ticket with a merged PR, no link | `ticket:ROCK-140`, whose attachment is `acme/rocket#119`, merged per `branch:acme/rocket:feat/done-thing` |
+| Ticket with two PRs, one bundle | `ticket:ROCK-102` with `#102` and `#103` |
+| PR on two tickets, one bundle | `pr:acme/rocket#106` with `ROCK-104` and `ROCK-105` |
+| Ticket with a merged PR, no PR node | `ticket:ROCK-140`, whose attachment is `acme/rocket#119`, merged per `branch:acme/rocket:feat/done-thing`. In progress. |
 | Same branch name and PR number in two repositories, no link between them | `pr:acme/engine#122` and `pr:acme/rocket#122`, both on base `feat/old-api`. Each links only to its own repository's branch. |
-| No Linear snapshot | `board-linear-error.json`: no ticket nodes, no ticket-pr or blocked-by links, `sources.linear` has a null `fetchedAt` and an error |
+| No Linear snapshot | `board-linear-error.json`: no ticket nodes, no blocked-by links, `sources.linear` has a null `fetchedAt` and an error |
 | Stale Linear snapshot | `board-stale-linear.json`: the same nodes as `board.json`, `sources.linear` keeps its `fetchedAt` and has an error |
 | Timestamps with and without milliseconds | Linear's `fetchedAt` has milliseconds, GitHub's does not |
-| In Review ticket without a PR | `ticket:ROCK-121` |
+| Someone else's In Review ticket without a PR, not on the board | `ticket:ROCK-121` (Sam) |
 | Backlog blocker, unresolved | `ticket:ROCK-103` (unstarted, mine) blocked by `ROCK-150` (`backlog`, outside the cycle). `ticket:ROCK-150` is an extra node, and the link is unresolved. |
 | Fork PR from `main` into `main` | `pr:acme/rocket#160` (`sam`, `isCrossRepository` true, no pushes). Not on the board, and its head `main` is not a merge target. |
 | Unfinished blocker | `ticket:ROCK-130` blocks `ticket:ROCK-101` |
 | Finished blocker of someone else's, not shown | `ticket:ROCK-131` (Kim, completed) blocks `ticket:ROCK-110`. No node, no link. |
 | Viewer's own finished blocker, shown | `ticket:ROCK-133` (mine, completed) blocks `ticket:ROCK-101`. Link `resolved` true. |
 | Blocker of a finished ticket, not shown | `ticket:ROCK-132` blocks `ticket:ROCK-133` |
-| Unassigned todo | `ticket:ROCK-110` |
-| My todo, in `my-tasks` only | `ticket:ROCK-103` |
+| Unassigned todo, in `could-pick-up` | `ticket:ROCK-110` |
+| My todo, not started, in `my-in-progress` | `ticket:ROCK-103` |
 | Someone else's todo, not shown | `ROCK-111` (in the Linear snapshot only) |
 | Base branch with no shown PR, not shown | `branch:acme/rocket:feat/stale` (its PR `#302` is not shown) |

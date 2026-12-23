@@ -163,7 +163,7 @@ test("the viewer's own finished blocker keeps resolved true, even when its relat
   const built = buildChanged((nodes) => {
     issueOf(nodes, 'ROCK-101').inverseRelations.nodes.find((r) => r.issue.identifier === 'ROCK-133').issue.state = { name: 'In Progress', type: 'started' };
   });
-  assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-133').group, 'my-tasks');
+  assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-133').group, 'my-done');
   assert.equal(built.links.find((l) => l.id === 'blocked-by:ticket:ROCK-101->ticket:ROCK-133').resolved, true);
 });
 
