@@ -123,3 +123,30 @@ export function crossingPairs(nodes, groups, away = new Set(), min = 2, { exact 
   }
   return out;
 }
+
+// Every cloud's path as the page has drawn it, read from the DOM under `root`: [{id, d}]. createBlobs keeps a cloud's
+// scallop counts from draw to draw, so during a drag this can differ from the outline worked out from its cards.
+export function drawnPaths(root) {
+  const here = root.classList?.contains('blob-body') ? [{ id: root.getAttribute('data-blob'), d: root.getAttribute('d') }] : [];
+  return [...here, ...root.children.flatMap(drawnPaths)];
+}
+// The pairs of drawn paths that cross, sampled CURVE_STEPS a piece. A group and its own subgroup (`group/sub`) may nest.
+export function pathCrossings(paths) {
+  const list = paths.map(({ id, d }) => {
+    const n = d.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
+    const poly = [];
+    for (let i = 0; i + 7 < n.length; i += 6) {
+      for (let s = 1; s <= CURVE_STEPS; s++) {
+        const t = s / CURVE_STEPS, u = 1 - t;
+        poly.push([0, 1].map((k) => u * u * u * n[i + k] + 3 * u * u * t * n[i + 2 + k] + 3 * u * t * t * n[i + 4 + k] + t * t * t * n[i + 6 + k]));
+      }
+    }
+    return { id, poly, box: boxOf(poly) };
+  });
+  const out = [];
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const [a, b] = [list[i], list[j]];
+    if (outlinesClash(a, b, b.id.startsWith(`${a.id}/`) || a.id.startsWith(`${b.id}/`))) out.push(`${a.id}|${b.id}`);
+  }
+  return out;
+}

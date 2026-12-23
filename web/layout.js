@@ -674,14 +674,13 @@ function orderPieces(pieces) {
   });
 }
 
-// A cloud as it is drawn, grown by half of BLOB_GAP and taken as its convex hull: two such shapes apart keep BLOB_GAP between
-// their drawn outlines. A cloud so big that its samples fall further inside its curve than that is grown by their error.
-// Its anchor is the mean centre of its bundles, as solidOf's is.
+// A cloud as it is drawn, grown by half of BLOB_GAP and by what its samples may miss of its curve, and taken as its convex
+// hull: two such shapes apart keep BLOB_GAP between their drawn outlines. Its anchor is the mean centre of its bundles, as solidOf's is.
 function drawnShape(rects, pad) {
   const cx = rects.reduce((s, r) => s + r.x + r.width / 2, 0) / rects.length;
   const cy = rects.reduce((s, r) => s + r.y + r.height / 2, 0) / rects.length;
-  let outline = blobOutline(rects, pad + BLOB_GAP / 2);
-  if (outline.error(8) > BLOB_GAP / 2) outline = blobOutline(rects, pad + outline.error(8));
+  const inside = blobOutline(rects, pad + BLOB_GAP / 2).error(8);
+  const outline = blobOutline(rects, pad + BLOB_GAP / 2 + inside);
   const poly = hull(outline.polygon(8)).map(([x, y]) => [x - cx, y - cy]);
   return { x: cx, y: cy, poly, r: Math.max(...poly.map(([x, y]) => Math.hypot(x, y))) };
 }

@@ -427,7 +427,7 @@ export function createBlobs(svg, { titles } = {}) {
       rimLayer.append(rim);
     }
     (sub ? subTitles : groupTitles).append(title);
-    return { body, rim, title, pill, text, size, arms: [], hull: null, key: null, geom: null, counts: null, scale: 0, crest: null, width: 0, box: [0, 0], seen: 0 };
+    return { body, rim, title, pill, text, size, arms: [], hull: null, key: null, geom: null, counts: null, kept: false, scale: 0, crest: null, width: 0, box: [0, 0], seen: 0 };
   }
 
   // An arm is a rim, under the bodies, and a paint, at its own level. The rim is what shows past the arm's edge.
@@ -449,14 +449,17 @@ export function createBlobs(svg, { titles } = {}) {
     return far !== null && far[0] === rect.x && far[1] === rect.y && far[2] === rect.width && far[3] === rect.height;
   }
 
-  // Redraws only what changed: the outline when the cards move, the title's transform when the zoom does.
-  function draw(entry, blob, scale) {
+  // Redraws only what changed: the outline when the cards move, the title's transform when the zoom does. Scallop counts are
+  // kept from the last draw only with `keep`, for a drag. Without it the outline is the one a new page draws, which is what
+  // the layout works with, so a cloud last drawn with kept counts is drawn again.
+  function draw(entry, blob, scale, keep) {
     const pad = blob.parent === null ? GROUP_PAD : SUB_PAD;
     let moved = false;
-    if (!sameRects(entry.key, blob.rects, pad)) {
+    if ((entry.kept && !keep) || !sameRects(entry.key, blob.rects, pad)) {
       moved = true;
+      entry.kept = keep;
       entry.key = rectsKey(blob.rects, pad);
-      entry.geom = blobShape(blob.rects, pad, entry.counts);
+      entry.geom = blobShape(blob.rects, pad, keep ? entry.counts : null);
       entry.counts = entry.geom ? entry.geom.counts : null;
       entry.crest = entry.geom ? entry.geom.crest : null;
       const d = entry.geom ? entry.geom.d : '';
@@ -499,7 +502,7 @@ export function createBlobs(svg, { titles } = {}) {
     });
   }
 
-  function update(blobs, scale) {
+  function update(blobs, scale, { keep = false } = {}) {
     if (!(scale > 0)) throw new TypeError('update needs scale, the zoom');
     frame += 1;
     for (const blob of blobs) {
@@ -509,7 +512,7 @@ export function createBlobs(svg, { titles } = {}) {
         entries.set(blob.id, entry);
       }
       entry.seen = frame;
-      draw(entry, blob, scale);
+      draw(entry, blob, scale, keep);
     }
     // A subgroup's title gives way when it would touch its group's title.
     for (const blob of blobs) {

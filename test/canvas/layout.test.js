@@ -561,6 +561,7 @@ test('two clouds closer than BLOB_GAP and not crossing do not move when a card e
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [], groups('G', 'H', 'K'));
   layout.separate();
+  Object.assign(nodes[1], { x: 397, y: -34 }); // as saved by hand: a settle keeps more air than this
   const outs = realOutlines(nodes, groups('G', 'H', 'K'), new Set());
   const gap = drawnGap(outs.find((o) => o.id === 'G'), outs.find((o) => o.id === 'H'));
   assert.ok(gap > 10 && gap < BLOB_GAP, `the clouds are ${gap.toFixed(1)} px apart: more than twice the margin, less than BLOB_GAP`);
@@ -570,4 +571,22 @@ test('two clouds closer than BLOB_GAP and not crossing do not move when a card e
   layout.setGraph(nodes, [], groups('G', 'H', 'K'));
   layout.separate();
   assert.deepEqual(nodes.map(({ x, y }) => [x, y]), before.map(({ x, y }) => [x, y]));
+});
+
+// Codex 16.3: the air a changed cloud keeps comes on top of what its samples may miss of its curve. Two tickets, each with a
+// stack loop: the second gets a fourth PR and grows towards the first, which is pinned.
+test('a big cloud that grew keeps BLOB_GAP of drawn air from the cloud beside it', () => {
+  const nodes = [bare('a', 'a', 0, 0, 652, true), bare('b', 'b', 631, 752, 652, true)];
+  nodes[0].height = 585;
+  nodes[1].height = 444;
+  const all = groups('a', 'b');
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], all);
+  layout.separate();
+  for (const n of nodes) n.changed = false;
+  nodes[1].height = 585;
+  layout.setGraph(nodes, [], all);
+  layout.separate();
+  const [a, b] = realOutlines(nodes, all, new Set());
+  assert.ok(drawnGap(a, b) >= BLOB_GAP, `the drawn gap is ${drawnGap(a, b).toFixed(2)} px`);
 });

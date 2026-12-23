@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas } from '../../web/canvas.js';
 import { GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
-import { floatingInClouds, makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
-import { awayOfSaved, drawnFaults, drawnOverlaps, memoryStorage, newOverlaps } from './sweep-helpers.js';
-import { crossingPairs } from './outlines.js';
+import { bundleLayoutNodes, floatingInClouds, makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
+import { awayOfSaved, drawnFaults, drawnOverlaps, memoryStorage, mount, newOverlaps } from './sweep-helpers.js';
+import { createBlobs } from '../../web/blobs.js';
+import { crossingPairs, drawnPaths, pathCrossings } from './outlines.js';
 
 const env = installDom();
 const KEY = 'whatamievendoing.canvas.3';
@@ -27,7 +28,7 @@ const whole = (places, board) => Object.fromEntries(Object.entries(places).map((
 }));
 // Records with their away flag: true for the homes in `away`, as a save has them.
 const flagged = (records, away = []) => Object.fromEntries(Object.entries(records).map(([id, r]) => [id, Array.isArray(r) && r.length === 7 ? [...r, away.includes(r[4])] : r]));
-function open(board, places = null, storage = memoryStorage(), { run = true, away = [] } = {}) {
+function open(board, places = null, storage = memoryStorage(), { run = true, away = [], draw = false } = {}) {
   if (places) storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: flagged(whole(places, board), away) }));
   const root = env.newRoot();
   const canvas = createCanvas({
@@ -40,7 +41,7 @@ function open(board, places = null, storage = memoryStorage(), { run = true, awa
       return el;
     },
     createLinks: () => ({ update() {} }),
-    createBlobs: () => ({ update() {} }),
+    createBlobs: draw ? createBlobs : () => ({ update() {} }),
     storage,
     reduced: true,
   });
@@ -937,4 +938,89 @@ test('a source that fails, answers and fails again: each new board is settled, a
   check(good(nodes), 'answered again');
   check(down, 'failed again');
   check(good(nodes), 'and answered');
+});
+
+// Codex's round 16. A tab may only leave a board signature that belongs to the places it writes.
+const TODOS = [card('a', 'could-pick-up', 120, { kind: 'ticket' }), card('b', 'could-pick-up', 120, { kind: 'ticket' })];
+const TODOS_AT = { a: [0, 0, true, 0], b: [600, 0, true, 0] };
+const overlapsOf = (board, storage) => {
+  const shown = mount(env, storage, board);
+  return [...drawnOverlaps(bundleLayoutNodes(board).map((n) => ({ ...n, ...shown.at.get(n.id) })), board.groups, new Set())];
+};
+test('codex 16.1: a tab with an older board drags, and the newer board opens with nothing overlapping', () => {
+  const storage = memoryStorage();
+  const older = open(boardOf(TODOS), TODOS_AT, storage);
+  const tab = open(boardOf(TODOS), null, storage);
+  const pr = card('p', 'could-pick-up', 144);
+  const newer = builtAt(3, { ...boardOf([...TODOS, pr]), bundles: [{ id: 'a', tickets: ['a'], prs: ['p'] }, ...singles([TODOS[1]])] });
+  tab.canvas.show(newer);
+  env.runFrames();
+  dragTo(older, 'b', 300, 0);
+  assert.deepEqual(overlapsOf(newer, storage), []);
+});
+
+test('two tabs on one board, each dragging without having seen the other: the next opening has nothing overlapping', () => {
+  const storage = memoryStorage();
+  const one = open(boardOf(TODOS), TODOS_AT, storage);
+  const two = open(boardOf(TODOS), null, storage);
+  dragTo(one, 'a', 1200, 0);
+  dragTo(two, 'b', 1200, 0);
+  assert.deepEqual(overlapsOf(boardOf(TODOS), storage), []);
+});
+
+test('a drag keeps the board signature, in one tab and in a tab with an older copy of the same board', () => {
+  const storage = memoryStorage();
+  open(builtAt(3, boardOf(TODOS)), TODOS_AT, storage);
+  const signature = saved(storage).board;
+  assert.ok(signature);
+  const older = open(builtAt(1, boardOf(TODOS)), null, storage);
+  dragTo(older, 'b', 900, 0);
+  assert.equal(saved(storage).board, signature);
+});
+
+// Codex 16.2: a cloud keeps its scallop counts while it is dragged, and nothing else. A refresh draws what the layout worked
+// out, as a new opening does. Two tickets with two draft PRs each, 492 px wide; the first was 340 px tall and is now 310.
+test('codex 16.2: after a refresh the clouds drawn do not cross, though one was drawn taller before', () => {
+  const groups = [{ id: 'my-in-progress', title: 'A' }, { id: 'could-pick-up', title: 'B' }, { id: 'my-done', title: 'C' }];
+  const two = (id, group, height) => [card(id, group, 120), card(`${id}1`, group, Math.floor(height / 2)), card(`${id}2`, group, Math.ceil(height / 2))];
+  const board = (a, c) => {
+    const third = card('c', 'my-done', c);
+    const bundles = [...['a', 'b'].map((id) => ({ id, tickets: [id], prs: [`${id}1`, `${id}2`] })), ...singles([third])];
+    return { ...boardOf([], groups), nodes: [...two('a', 'my-in-progress', a), ...two('b', 'could-pick-up', 295), third], bundles };
+  };
+  const at = (storage, id) => saved(storage).nodes[id].slice(0, 2);
+  const storage = memoryStorage();
+  const view = open(board(325, 120), { a: [0, 0, true, 0], b: [1500, 0, true, 0], c: [-1500, 0, true, 0] }, storage, { draw: true });
+  view.show(board(295, 120));
+  assert.deepEqual([saved(storage).nodes.a[5], saved(storage).nodes.a[6]], [492, 310]);
+  const other = open(board(295, 120), null, storage);
+  const [x, y] = at(storage, 'b');
+  drag(other, 'b', 45 - x, 560 - y);
+  view.show(board(295, 170));
+  assert.deepEqual([at(storage, 'a'), at(storage, 'b')], [[0, 0], [45, 560]], 'the two are clear, so neither moves');
+  assert.equal(drawnPaths(view.root).length, 3);
+  assert.deepEqual(pathCrossings(drawnPaths(view.root)), []);
+});
+
+// The kept count is what stops a drag from flickering: a scallop's edge that goes back and forth over the length where the
+// count would round the other way stays as it is, until the drop.
+test('a drag keeps each cloud\'s scallops while its edge wavers, and the drop draws what a new opening draws', () => {
+  const nodes = [card('a', 'my-in-review'), card('b', 'my-in-review')];
+  const storage = memoryStorage();
+  const view = open(boardOf(nodes), { a: [0, 0, true, 0], b: [372, 0, true, 0] }, storage, { draw: true });
+  const pieces = () => drawnPaths(view.root)[0].d.split(' C').length;
+  const card1 = cardIn(view.slot('b'));
+  const at = (x) => ({ pointerId: 1, button: 0, clientX: x, clientY: 300, target: card1 });
+  view.root.dispatchEvent(new FakeEvent('pointerdown', at(400)));
+  const seen = [];
+  for (const dx of [8, 1, 8, 1, 8, 1, 8]) {
+    env.window.dispatchEvent(new FakeEvent('pointermove', at(400 + dx)));
+    env.runFrames();
+    seen.push(pieces());
+  }
+  env.window.dispatchEvent(new FakeEvent('pointerup', at(408)));
+  env.runFrames();
+  assert.equal(new Set(seen).size, 1, `the outline flickered: ${seen}`);
+  const fresh = open(boardOf(nodes), null, storage, { draw: true });
+  assert.deepEqual(drawnPaths(view.root), drawnPaths(fresh.root));
 });

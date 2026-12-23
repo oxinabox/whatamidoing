@@ -222,7 +222,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       }
     }
     blobList = blobsFor(nodes, groups, new Set(layout.away()));
-    blobs.update(blobList, view.k);
+    blobs.update(blobList, view.k, { keep: dragging });
     lines.update({ links, rects, activeId: activeId(), scale: view.k });
     minimap.cards([...cards.values()].map((card) => ({ rect: cardRect(card), group: card.item.node.group })));
   }
@@ -313,16 +313,18 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     let gone = failed ? [] : Object.keys(known).filter((id) => !items.has(id));
     const viewChanged = !sameJson(view, knownView);
     const older = Date.parse(builtAt) < Date.parse(stored.builtAt);
-    const board = older ? stored.board : shownBoard;
-    if (!changed.length && !gone.length && !viewChanged && board === stored.board) return;
     changed = changed.filter(([id]) => held.has(id)
       || (!older && (!stored.nodes?.[id] || sameJson(stored.nodes[id], seen[id]))));
     if (older) gone = [];
     const nodes = { ...stored.nodes, ...Object.fromEntries(changed) };
-    for (const id of gone) {
-      delete nodes[id];
-      delete known[id];
-    }
+    for (const id of gone) delete nodes[id];
+    // A signature says these places were settled as this board, so it is left only with the places it belongs to: every
+    // bundle stored as this tab has it, and not the newer board's from an older one. A tab that writes places it cannot
+    // vouch for removes it, and the next opening settles once.
+    const vouched = Object.entries(now).every(([id, record]) => sameJson(nodes[id], record)) && (!older || stored.board === shownBoard);
+    const board = vouched ? shownBoard : changed.length || gone.length ? undefined : stored.board;
+    if (!changed.length && !gone.length && !viewChanged && board === stored.board) return;
+    for (const id of gone) delete known[id];
     const wrote = store.save({
       view: viewChanged || !stored.view ? view : stored.view,
       nodes,
