@@ -286,7 +286,7 @@ A bundle with no group is still shown, as context, if one of these holds. Each h
 - **Blocks**: an unfinished ticket that blocks an unfinished ticket in a grouped bundle, in or out of the cycle.
 - **Blocked**: an unfinished ticket of this cycle that is blocked by an unfinished ticket in a grouped bundle, whoever it belongs to.
 
-A context bundle is shown whole, and its nodes have `group` null, `subgroup` null and `extra` true. A finished blocker is never context, so a finished blocker on its own gives no node and no link. A finished ticket can still show when its bundle is shown, for example one that shares a bundle with a grouped PR, and then a blocked-by link to it is there with `resolved` true. Anything that is neither grouped nor context is not on the board.
+A context bundle is shown whole, and its nodes have `group` null, `subgroup` null and `extra` true. A finished blocker never brings its bundle onto the board. If its bundle is there for another reason, for example it shares a bundle with a grouped PR, its card shows, and the blocked-by link to it is resolved (`resolved` true). Anything that is neither grouped nor context is not on the board.
 
 ### Stacks
 
