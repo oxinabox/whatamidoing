@@ -28,7 +28,7 @@ const toNode = (pr) => ({
   headRefName: pr.headRefName,
   isCrossRepository: pr.isCrossRepository ?? false,
   author: pr.author,
-  comments: pr.comments,
+  comments: { totalCount: pr.comments.totalCount, pageInfo: NO_MORE, nodes: pr.commentAuthors.map((author) => ({ author })) },
   labels: pr.labels,
   repository: pr.repository,
   commits: { nodes: [{ commit: { statusCheckRollup: pr.ci === null ? null : { state: pr.ci } } }] },
@@ -53,7 +53,7 @@ function takePage(queues, id, cursor) {
 // - `nodes`: GraphQL PR nodes. `isCrossRepository` is served only if the search query asks for it.
 // - `branches`: fixture branches.
 // - `activity`: repo -> push events, newest first. The fake filters by `ref` as GitHub does, and pages by `pageSize`.
-// - `more`: later timeline and stack pages by PR id.
+// - `more`: later timeline, stack and comment pages by PR id.
 // Search serves pages of the size the query asks for. It fails for a size over 20, or for a cursor it did not give,
 // or for a query that does not use its cursor.
 // The PR fields the fake gives only when the query's selection names them, so a query that leaves one out gets none.
@@ -63,7 +63,12 @@ const ASKABLE = ['id', 'state', 'number', 'title', 'url', 'bodyText', 'isDraft',
 const project = (node, selection) => Object.fromEntries(Object.entries(node)
   .filter(([k]) => !ASKABLE.includes(k) || new RegExp(`\\b${k}\\b`).test(selection)));
 
-function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {} } }) {
+// The comments a query must ask for, on the first page and on a later one. Whitespace may differ.
+const commentFields = (args) => new RegExp(`comments\\(${args}\\)\\s*\\{\\s*totalCount\\s+pageInfo\\s*\\{\\s*hasNextPage\\s+endCursor\\s*\\}\\s*nodes\\s*\\{\\s*author\\s*\\{\\s*__typename\\s+login\\s*\\}\\s*\\}\\s*\\}`);
+const FIRST_COMMENTS = commentFields('first:\\s*100');
+const LATER_COMMENTS = commentFields('first:\\s*100,\\s*after:\\s*\\$cursor');
+
+function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
   const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], inFlight: 0, maxInFlight: 0 };
   let searchExpect = null;
   const graphql = async (query, vars = {}) => {
@@ -87,6 +92,7 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
       };
     }
     if (query.includes('nodes(ids')) {
+      if (!FIRST_COMMENTS.test(query)) throw new Error('details query does not ask for the comment fields');
       // A PR id the fake does not have answers null, as GitHub does for one that is gone.
       const selection = query.slice(query.indexOf('nodes(ids'), query.indexOf('commits('));
       return { nodes: vars.ids.map((id) => { const n = nodes.find((x) => x.id === id); return n ? project(n, selection) : null; }) };
@@ -128,6 +134,10 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     if (query.includes('entries(first: 100, after')) {
       if (!query.includes('after: $cursor')) throw new Error('stack query does not use its cursor');
       return { node: { stack: { entries: takePage(more.stacks, vars.id, vars.cursor) } } };
+    }
+    if (query.includes('comments(first: 100, after')) {
+      if (!LATER_COMMENTS.test(query)) throw new Error('comments page does not ask for the comment fields');
+      return { node: { comments: takePage(more.comments, vars.id, vars.cursor) } };
     }
     throw new Error(`fake GitHub has no answer for: ${query.slice(0, 60)}`);
   };
@@ -409,6 +419,69 @@ test('a timeline and a stack longer than one page are read to the end, with each
     baseRefName: 'main',
     entries: [{ position: 1, pullRequest: { number: 8 } }, { position: 2, pullRequest: { number: 9 } }],
   });
+});
+
+// A PR node whose first page of plain comments is `nodes`, out of `totalCount`. Later pages come from `more.comments`.
+const withComments = (nodes, totalCount, pageInfo = NO_MORE) => ({
+  ...toNode(fixture.prs[0]),
+  comments: { totalCount, pageInfo, nodes },
+});
+const comment = (login, __typename = 'User') => ({ author: login === null ? null : { __typename, login } });
+
+test('a PR with no comments has no comment authors', async () => {
+  const api = fakeGithub({ nodes: [withComments([], 0)] });
+
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+
+  assert.deepEqual(pr.commentAuthors, []);
+  assert.deepEqual(pr.comments, { totalCount: 0 });
+});
+
+test('one author with several comments is listed once', async () => {
+  const api = fakeGithub({ nodes: [withComments([comment('alex'), comment('alex'), comment('alex')], 3)] });
+
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+
+  assert.deepEqual(pr.commentAuthors, [{ __typename: 'User', login: 'alex' }]);
+  assert.deepEqual(pr.comments, { totalCount: 3 });
+});
+
+test('a bot is listed with its type, and a deleted account is left out', async () => {
+  const api = fakeGithub({ nodes: [withComments([comment('sam'), comment(null), comment('review-bot[bot]', 'Bot')], 3)] });
+
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+
+  assert.deepEqual(pr.commentAuthors, [
+    { __typename: 'Bot', login: 'review-bot[bot]' },
+    { __typename: 'User', login: 'sam' },
+  ]);
+});
+
+test('comments longer than one page are read to the end, each page by its cursor, and each author is listed once', async () => {
+  const node = withComments([comment('sam'), comment('alex')], 5, { hasNextPage: true, endCursor: 'c1' });
+  const api = fakeGithub({
+    nodes: [node],
+    more: {
+      timelines: {},
+      stacks: {},
+      comments: {
+        [node.id]: [
+          { after: 'c1', page: { pageInfo: { hasNextPage: true, endCursor: 'c2' }, nodes: [comment('kim'), comment('alex')] } },
+          { after: 'c2', page: { pageInfo: NO_MORE, nodes: [comment('review-bot[bot]', 'Bot')] } },
+        ],
+      },
+    },
+  });
+
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+
+  assert.deepEqual(pr.commentAuthors, [
+    { __typename: 'User', login: 'alex' },
+    { __typename: 'User', login: 'kim' },
+    { __typename: 'Bot', login: 'review-bot[bot]' },
+    { __typename: 'User', login: 'sam' },
+  ]);
+  assert.deepEqual(pr.comments, { totalCount: 5 });
 });
 
 test('more than 1000 open PRs is a failure, not a partial list', async () => {

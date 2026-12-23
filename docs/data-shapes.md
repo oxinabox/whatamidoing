@@ -44,7 +44,8 @@ Names are GitHub's GraphQL names.
 | `baseRefName` | string | no | Branch this PR merges into. |
 | `headRefName` | string | no | This PR's own branch. |
 | `author` | `{ __typename, login, avatarUrl }` | yes | `null` when the account is gone. `__typename` is `User` or `Bot`. |
-| `comments` | `{ totalCount }` | no | |
+| `comments` | `{ totalCount }` | no | Every plain comment on the PR, not only the first page. |
+| `commentAuthors` | array of `{ __typename, login }` | no | One per distinct author of a plain comment, sorted by `login`. `__typename` is `User` or `Bot`. A deleted account has no author, so it is left out. May be empty. |
 | `labels` | `{ nodes: [{ name, color }] }` | no | `color` is six hex digits, no `#`. |
 | `repository` | `{ name, nameWithOwner, defaultBranchRef: { name } }` | no | |
 | `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | Status of the head commit. GitHub's `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. `null` means there is no CI. |
