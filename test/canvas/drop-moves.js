@@ -43,7 +43,7 @@ const airOf = (a, b) => (a.kind === 'float' && b.kind === 'float' ? PUSH_AIR : B
 
 // Whether a card of `memberIds` overlaps a card, or a cloud holding one of them comes within the air of another cloud, as
 // the board now stands. The board is clean after a drop, so a touch found here is one the put-back made.
-function touchesNow(nodes, groups, away, memberIds) {
+export function touchesNow(nodes, groups, away, memberIds) {
   const all = cloudsOf(nodes, groups, away);
   const nested = (top, x) => x.group === top.group && ((top.kind === 'body' && x.kind === 'sub') || (top.kind === 'sub' && x.kind === 'body'));
   if (overlappingPairs(nodes).some((p) => p.split('+').some((id) => memberIds.has(id)))) return true;
@@ -79,13 +79,16 @@ export function dropMoves(snap, nodes, groups, awayAfter, n) {
   }
 
   // Cards that moved on their own: a bundle with no group, or one whose cloud moved apart from the rest of it.
+  // A whole cloud counts as one unit, a card pushed on its own as one; a subgroup inside a body that moved whole is in the body.
   const wholeOf = new Set();
+  const wholeClouds = [];
   for (const c of cloudsOf(nodes, groups, awayAfter)) {
     if (c.kind === 'float') continue;
     const ms = others.filter((m) => c.ids.includes(m.id));
     const vs = ms.map((m) => shift(m, snap));
-    if (ms.length && vs.every(movedAt) && vs.every((v) => sameVector(v, vs[0]))) for (const m of ms) wholeOf.add(m.id);
+    if (ms.length && vs.every(movedAt) && vs.every((v) => sameVector(v, vs[0]))) { for (const m of ms) wholeOf.add(m.id); wholeClouds.push(c); }
   }
   const alone = moved.filter((m) => !wholeOf.has(m.id)).length;
-  return { faults, moved: moved.length, alone };
+  const clouds = wholeClouds.filter((c) => !(c.kind === 'sub' && wholeClouds.some((o) => o.kind === 'body' && o.group === c.group))).length;
+  return { faults, moved: moved.length, alone, units: clouds + alone };
 }

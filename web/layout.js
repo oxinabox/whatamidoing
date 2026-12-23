@@ -537,12 +537,12 @@ function* placeBoard(list, links, groups) {
   }
 }
 
-// A bundle with no group floats: the free spot nearest the middle of its linked bundles, outside every cloud and clear of
-// every bundle. With no linked bundle it goes to the right of the board. Yields every few spots, so a search is never long.
-function* floatSpot(node, others, clouds, links) {
+// A bundle with no group floats: the free spot nearest the middle of its linked bundles (or nearest `from`, when given),
+// outside every cloud and clear of every bundle. With no linked bundle it goes to the right of the board. Yields every few spots, so a search is never long.
+function* floatSpot(node, others, clouds, links, from = null) {
   const linked = others.filter((o) => links.some((l) => (l.source === node.id && l.target === o.id)
     || (l.target === node.id && l.source === o.id)));
-  const anchor = linked.length ? centreOf(linked) : cornerRight(others);
+  const anchor = from ?? (linked.length ? centreOf(linked) : cornerRight(others));
   for (let i = 0; i < FAR; i++) {
     if (i % 16 === 15) yield;
     const spot = spiralAt(i, SPIRAL, anchor);
@@ -1205,7 +1205,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     const clouds = [...groupSolids.values(), ...subSolids.map((s) => s.solid)];
     for (const f of nodes) {
       if (f.group != null || f === dropped || !clouds.some((s) => clash(solidOf([rectOf(f)], 0), s))) continue;
-      const spot = drain(floatSpot(f, nodes.filter((m) => m !== f), clouds, links));
+      const spot = drain(floatSpot(f, nodes.filter((m) => m !== f), clouds, links, { x: f.x, y: f.y })); // the shortest way out of the cloud
       f.x = spot.x;
       f.y = spot.y;
     }
@@ -1306,6 +1306,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     release(n) {
       if (n !== held) return;
       if (pending) applyMove();
+      const shown = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }])); // where the bundles are drawn now
       settleAtGoals();
       n.pinned = true;
       n.tether = n.group != null && farFromCloud(n) ? GROUP_TETHER : NO_TETHER;
@@ -1314,6 +1315,12 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       followers = [];
       moving = new Set();
       settleDrop(n, pulled);
+      // The places are final at once, and saved so; the drawing glides from where it is to them, as a cloud drag's does.
+      if (!reduced) {
+        goals = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }]));
+        for (const [m, s] of shown) { m.x = s.x; m.y = s.y; }
+        easing = true;
+      }
       onEnd([n]); // what the person dragged: what the drop moved besides is placed automatically
     },
     separate() {

@@ -62,7 +62,7 @@ function runSeed(env, seed, width) {
     const err = Math.hypot(n.x - want.x, n.y - want.y);
     stats.dragErr = Math.max(stats.dragErr, err);
     const check = dropMoves(before, nodes, groups, new Set(layout.away()), n);
-    stats.dragMoved.push(check.moved);
+    stats.dragMoved.push(check.units);
     assert.ok(err <= 0.5, `seed ${seed}: ${n.id} is ${err.toFixed(2)} px from where it was dropped`);
     assertSettled(nodes, groups, layout.away(), `seed ${seed} after dropping ${n.id}`);
     assert.deepEqual(touchingNow(nodes, groups, new Set(layout.away())), [], `seed ${seed} after dropping ${n.id}: things touch`);
@@ -255,11 +255,11 @@ export function runAndCheck(env, seeds, width = CARD_WIDTH) {
   const dragMs = Math.max(...all.map((s) => s.dragMs));
   const dragErr = Math.max(...all.map((s) => s.dragErr));
   console.log(`sweep: ${seeds.length} seeds, ${moved.length} drags`);
-  console.log(`sweep: other cards moved per drag, average ${avg.toFixed(2)}, worst ${worst} (limit ${MAX_MOVED}), ${(within * 100).toFixed(1)}% at ${SHARE_MOVED} or fewer`);
+  console.log(`sweep: units moved per drag (a whole cloud is one), average ${avg.toFixed(2)}, worst ${worst} (limit ${MAX_MOVED}), ${(within * 100).toFixed(1)}% at ${SHARE_MOVED} or fewer`);
   console.log(`sweep: worst share of a card in a row after placing ${Math.max(...all.map((s) => s.rows))} (limit ${ROWS_MAX})`);
   console.log(`sweep: slowest placement call (layout only) ${placeMs.toFixed(1)} ms, slowest drag, layout only ${dragMs.toFixed(1)} ms, worst drop error ${dragErr.toFixed(3)} px`);
   console.log(`sweep: total ${(total / 1000).toFixed(1)} s`);
-  assert.ok(worst <= MAX_MOVED, `a drag moved ${worst} other cards`);
+  assert.ok(worst <= MAX_MOVED, `a drag moved ${worst} units`);
   assert.ok(within >= SHARE_LIMIT, `only ${(within * 100).toFixed(1)}% of drags moved ${SHARE_MOVED} cards or fewer`);
   assert.ok(total < 30000, `the sweep took ${(total / 1000).toFixed(1)} s`); // was 15 s before cards with no group were moved out of clouds during a drag
 }

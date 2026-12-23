@@ -127,7 +127,8 @@ test('a drop stays exactly where it was put, and the card it lies on moves aside
   assert.equal(a.x, 300);
   assert.equal(a.y, 0);
   assert.equal(a.pinned, true);
-  assert.deepEqual(overlappingPairs([a, b]), []);
+  // The places are final at once; the drawing may still glide there, so the final places are read through placeOf.
+  assert.deepEqual(overlappingPairs([a, b].map((n) => layout.placeOf(n))), []);
 });
 
 test('a card dropped far from its group leaves the group outline and keeps a tether', () => {
@@ -295,7 +296,7 @@ test('a drawn card eases towards its place over frames, and a drop sets every ca
 test('a drop while the cards are still easing sets them at their final places, and saves those', () => {
   const a = card('a', 'g', 0, 0), b = card('b', 'g', 300, 0);
   let saved = null;
-  const layout = createLayout({ onEnd: () => { saved = savedOf([a, b]); } });
+  const layout = createLayout({ onEnd: () => { saved = savedOf([a, b].map((n) => layout.placeOf(n))); } });
   layout.setGraph([a, b], [], groups('g'));
   layout.hold(a);
   layout.move(a, 150, 0);
@@ -303,8 +304,10 @@ test('a drop while the cards are still easing sets them at their final places, a
   const place = 300 + (200 + PUSH_AIR - 150);
   assert.ok(b.x > 300 && b.x < place, 'b is still easing');
   layout.release(a);
-  assert.equal(b.x, place, 'b is at its place at once');
+  assert.equal(layout.placeOf(b).x, place, 'b is at its place at once');
   assert.deepEqual(saved.b.slice(0, 4), [place, 0, false, NO_TETHER], 'and saved there');
+  layout.settle();
+  assert.equal(b.x, place, 'and drawn there once the glide ends');
   assert.equal(layout.busy(), false);
 });
 

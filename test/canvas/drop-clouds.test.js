@@ -129,6 +129,25 @@ test('a bundle alone in its cloud, dropped between two clouds: both move, each a
   }
 });
 
+// A drop's places are final at once, and saved so; only the drawing glides there, from where it was on the last drag frame.
+test('a drop glides: the drawing stays where it was until settled, and the places saved are final at once', () => {
+  const nodes = [card('d', 'D', -900, 0), card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0), ...FAR];
+  const layout = createLayout({ reduced: false });
+  layout.setGraph(nodes, [], GROUPS, []);
+  settle(layout);
+  const d = nodes.find((n) => n.id === 'd');
+  layout.hold(d);
+  layout.move(d, TARGET.x, TARGET.y);
+  settle(layout);
+  const shown = nodes.map((n) => ({ x: n.x, y: n.y }));
+  layout.release(d);
+  assert.deepEqual(nodes.map((n) => ({ x: n.x, y: n.y })), shown, 'the drawing moved at once');
+  const saved = nodes.map((n) => layout.placeOf(n));
+  assert.ok(saved.some((p, i) => p.x !== shown[i].x || p.y !== shown[i].y), 'nothing moved, so there is no glide to test');
+  settle(layout);
+  assert.deepEqual(nodes.map((n) => ({ x: n.x, y: n.y })), saved.map((p) => ({ x: p.x, y: p.y })), 'the glide did not end where it was saved');
+});
+
 // A lone bundle's drag pulls its linked bundles softly, as before: a linked bundle in another cluster, with no cloud in the
 // way, ends where the pull put it. The drop does not change that.
 test('a linked bundle in another cluster stays where the soft pull put it when a lone bundle is dropped, with no cloud in the way', () => {
