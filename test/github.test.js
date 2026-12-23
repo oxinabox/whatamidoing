@@ -13,7 +13,14 @@ const ORIGIN = 'https://api.github.com';
 const NO_CHECKS = { passed: 0, skipped: 0, failed: [], failedCount: 0, running: [], runningCount: 0 };
 // Database ids grow with each run, as GitHub's do, so a later call of checkRun has a larger id.
 let runIds = 0;
-const checkRun = (name, status, conclusion = null, databaseId = (runIds += 1)) => ({ __typename: 'CheckRun', databaseId, name, status, conclusion });
+const checkRun = (name, status, conclusion = null, databaseId = (runIds += 1), checkSuite = undefined) => ({
+  __typename: 'CheckRun', databaseId, name, status, conclusion, checkSuite,
+});
+// The suite of a check run that a workflow made, as GitHub's checkSuite gives it: the app and the workflow run.
+const APP = { slug: 'github-actions', name: 'GitHub Actions', databaseId: 15 };
+const inWorkflow = (name, event, workflowId = 1) => ({ app: APP, workflowRun: { event, workflow: { databaseId: workflowId, name } } });
+// The suite of a check run that an app made without a workflow run: the app is the only name it has.
+const fromApp = (slug, name) => ({ app: { slug, name, databaseId: 9 }, workflowRun: null });
 const statusContext = (context, state, createdAt = '2026-12-16T10:00:00Z') => ({ __typename: 'StatusContext', context, state, createdAt });
 
 // The rollup a fixture's `ci` and `checks` stand for. Each passed, skipped, failed or running check is one node.
@@ -111,7 +118,7 @@ const commentFields = (args) => new RegExp(`comments\\(${args}\\)\\s*\\{\\s*tota
 const FIRST_COMMENTS = commentFields('first:\\s*100');
 const LATER_COMMENTS = commentFields('first:\\s*100,\\s*after:\\s*\\$cursor');
 // The checks must be asked for by run, with the fields that tell the latest run of a name, on the list and on the branch.
-const CHECK_RUNS = /contexts\(first: 100\)[\s\S]*databaseId[\s\S]*createdAt/;
+const CHECK_RUNS = /contexts\(first: 100\)[\s\S]*checkSuite[\s\S]*workflowRun[\s\S]*databaseId[\s\S]*createdAt/;
 
 function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
   const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], checkPages: 0, inFlight: 0, maxInFlight: 0 };
@@ -562,7 +569,7 @@ test('a check run counts as passed, skipped, failed or running by its conclusion
     checkRun('f-cancel', 'COMPLETED', 'CANCELLED'),
     checkRun('f-action', 'COMPLETED', 'ACTION_REQUIRED'),
     checkRun('f-startup', 'COMPLETED', 'STARTUP_FAILURE'),
-    checkRun('f-stale', 'COMPLETED', 'STALE'),
+    checkRun('stale', 'COMPLETED', 'STALE'),
     checkRun('r-requested', 'REQUESTED'),
     checkRun('r-queued', 'QUEUED'),
     checkRun('r-progress', 'IN_PROGRESS'),
@@ -574,13 +581,14 @@ test('a check run counts as passed, skipped, failed or running by its conclusion
 
   const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
 
+  // A stale check is still running, as gh shows it: GitHub stopped hearing from it, and it has not ended.
   assert.deepEqual(prs[0].checks, {
     passed: 1,
     skipped: 2,
-    failed: ['f-failure', 'f-timeout', 'f-cancel', 'f-action', 'f-startup', 'f-stale'],
-    failedCount: 6,
-    running: ['r-requested', 'r-queued', 'r-progress', 'r-waiting', 'r-pending'],
-    runningCount: 5,
+    failed: ['f-failure', 'f-timeout', 'f-cancel', 'f-action', 'f-startup'],
+    failedCount: 5,
+    running: ['stale', 'r-requested', 'r-queued', 'r-progress', 'r-waiting', 'r-pending'],
+    runningCount: 6,
   });
 });
 
@@ -801,6 +809,83 @@ test('check names stay plain text, whatever they hold', async () => {
 
   assert.deepEqual(prs[0].checks.failed, hostile);
   assert.equal(prs[0].checks.failedCount, hostile.length);
+});
+
+test('two workflows with a job of the same name: a failure in one is not hidden by a pass in the other, in either order', async () => {
+  const ci = checkRun('build', 'COMPLETED', 'FAILURE', 10, inWorkflow('CI', 'push', 1));
+  const deploy = checkRun('build', 'COMPLETED', 'SUCCESS', 11, inWorkflow('Deploy', 'push', 2));
+  const first = prWithChecks('FAILURE', [[ci, deploy]], 311);
+  const second = prWithChecks('FAILURE', [[deploy, ci]], 312);
+  const api = fakeGithub({ nodes: [first.pr, second.pr], more: { checks: { ...first.more.checks, ...second.more.checks } } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  for (const p of prs) {
+    assert.deepEqual([p.checks.passed, p.checks.failed, p.checks.failedCount], [1, ['build'], 1], `PR ${p.number}`);
+  }
+});
+
+test('two workflows that both fail the same job are told apart by workflow name', async () => {
+  const ci = checkRun('build', 'COMPLETED', 'FAILURE', 10, inWorkflow('CI', 'push', 1));
+  const deploy = checkRun('build', 'COMPLETED', 'FAILURE', 11, inWorkflow('Deploy', 'push', 2));
+  const first = prWithChecks('FAILURE', [[ci, deploy]], 313);
+  const second = prWithChecks('FAILURE', [[deploy, ci]], 314);
+  const api = fakeGithub({ nodes: [first.pr, second.pr], more: { checks: { ...first.more.checks, ...second.more.checks } } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks.failed, ['CI / build', 'Deploy / build']);
+  assert.deepEqual(prs[1].checks.failed, ['Deploy / build', 'CI / build']);
+  assert.equal(prs[0].checks.failedCount, 2);
+});
+
+test('the same job on push and on pull_request is two checks, and a pass on one does not hide a failure on the other', async () => {
+  const onPush = checkRun('build', 'COMPLETED', 'SUCCESS', 10, inWorkflow('CI', 'push', 1));
+  const onPr = checkRun('build', 'COMPLETED', 'FAILURE', 11, inWorkflow('CI', 'pull_request', 1));
+  const first = prWithChecks('FAILURE', [[onPush, onPr]], 315);
+  const second = prWithChecks('FAILURE', [[onPr, onPush]], 316);
+  const api = fakeGithub({ nodes: [first.pr, second.pr], more: { checks: { ...first.more.checks, ...second.more.checks } } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  for (const p of prs) assert.deepEqual([p.checks.passed, p.checks.failed], [1, ['build']], `PR ${p.number}`);
+});
+
+test('the same job failing on push and on pull_request, in one workflow, is told apart by event', async () => {
+  const onPush = checkRun('build', 'COMPLETED', 'FAILURE', 10, inWorkflow('CI', 'push', 1));
+  const onPr = checkRun('build', 'COMPLETED', 'FAILURE', 11, inWorkflow('CI', 'pull_request', 1));
+  const { pr, more } = prWithChecks('FAILURE', [[onPush, onPr]], 317);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks.failed, ['CI (push) / build', 'CI (pull_request) / build']);
+});
+
+test('a real rerun of a job, in the same workflow and event, counts once, by its newer run, in either order', async () => {
+  const older = checkRun('build', 'COMPLETED', 'FAILURE', 10, inWorkflow('CI', 'push', 1));
+  const newer = checkRun('build', 'COMPLETED', 'SUCCESS', 20, inWorkflow('CI', 'push', 1));
+  const first = prWithChecks('SUCCESS', [[older, newer]], 318);
+  const second = prWithChecks('SUCCESS', [[newer, older]], 319);
+  const api = fakeGithub({ nodes: [first.pr, second.pr], more: { checks: { ...first.more.checks, ...second.more.checks } } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  for (const p of prs) assert.deepEqual([p.checks.passed, p.checks.failedCount], [1, 0], `PR ${p.number}`);
+});
+
+test('checks from two apps with no workflow run are told apart by app name when both fail, and kept apart when one passes', async () => {
+  const failing = checkRun('deploy', 'COMPLETED', 'FAILURE', 10, fromApp('ci-tool', 'CI Tool'));
+  const otherFailing = checkRun('deploy', 'COMPLETED', 'FAILURE', 11, fromApp('other-tool', 'Other Tool'));
+  const otherPassing = checkRun('deploy', 'COMPLETED', 'SUCCESS', 12, fromApp('other-tool', 'Other Tool'));
+  const both = prWithChecks('FAILURE', [[failing, otherFailing]], 320);
+  const oneFails = prWithChecks('FAILURE', [[otherPassing, failing]], 321);
+  const api = fakeGithub({ nodes: [both.pr, oneFails.pr], more: { checks: { ...both.more.checks, ...oneFails.more.checks } } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks.failed, ['CI Tool / deploy', 'Other Tool / deploy']);
+  assert.deepEqual([prs[1].checks.passed, prs[1].checks.failed], [1, ['deploy']]);
 });
 
 test('a base branch gets its checks from its head commit, a page at a time', async () => {

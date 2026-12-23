@@ -32,11 +32,12 @@ const LIST = `query($q: String!, $cursor: String) {
   }
 }`;
 
-// A commit's check runs and statuses, a page at a time. A job that ran again is listed once per run, so each run
-// carries what tells the latest one of a name: a check run's databaseId, a status's createdAt.
+// A commit's check runs and statuses, a page at a time. A job that ran again is listed once per run. Each run
+// carries what tells it apart from other jobs (its app, workflow and event) and which run is the later one:
+// a check run's databaseId, a status's createdAt.
 const contextSelection = (after = '') => `contexts(first: 100${after}) {
   pageInfo { hasNextPage endCursor }
-  nodes { __typename ... on CheckRun { databaseId name status conclusion } ... on StatusContext { context state createdAt } }
+  nodes { __typename ... on CheckRun { databaseId name status conclusion checkSuite { app { slug name databaseId } workflowRun { event workflow { databaseId name } } } } ... on StatusContext { context state createdAt } }
 }`;
 const CHECKS_PAGE = `query($id: ID!, $cursor: String) {
   node(id: $id) { ... on Commit { statusCheckRollup { ${contextSelection(', after: $cursor')} } } }
@@ -101,7 +102,8 @@ const BUCKET = new Map([
   ['NEUTRAL', 'skipped'],
   ['SKIPPED', 'skipped'],
   ['FAILURE', 'failed'], ['ERROR', 'failed'], ['TIMED_OUT', 'failed'], ['CANCELLED', 'failed'],
-  ['ACTION_REQUIRED', 'failed'], ['STARTUP_FAILURE', 'failed'], ['STALE', 'failed'],
+  ['ACTION_REQUIRED', 'failed'], ['STARTUP_FAILURE', 'failed'],
+  ['STALE', 'running'], // gh shows a stale check as running, so it is not a failure
   ['REQUESTED', 'running'], ['QUEUED', 'running'], ['IN_PROGRESS', 'running'], ['WAITING', 'running'],
   ['PENDING', 'running'], ['EXPECTED', 'running'],
 ]);
@@ -113,16 +115,42 @@ const stateOfCheck = (node) => {
 };
 const nameOfCheck = (node) => (node.__typename === 'StatusContext' ? node.context : node.name);
 
-// One check or status per name: its key. A check run and a status with the same name are two checks.
-const keyOf = (node) => (node.__typename === 'StatusContext' ? `status ${node.context}` : `check ${node.name}`);
+// One check per job: the app, workflow, event and name of a check run. A job that ran again in the same workflow and
+// event has all four the same, so only a real rerun shares a key. The same name in another workflow or event does not.
+// JSON keeps the parts apart, whatever characters a name holds. A run with no workflow run has a null workflow and event.
+const keyOf = (node) => {
+  if (node.__typename === 'StatusContext') return JSON.stringify(['status', node.context]);
+  const suite = node.checkSuite;
+  const run = suite?.workflowRun;
+  return JSON.stringify(['check', suite?.app?.slug ?? null, run?.workflow?.databaseId ?? run?.workflow?.name ?? null, run?.event ?? null, node.name]);
+};
+// Where a check ran: its workflow, else its app. Null when GitHub gives neither.
+const whoOf = (node) => node.checkSuite?.workflowRun?.workflow?.name ?? node.checkSuite?.app?.name ?? null;
+const eventOf = (node) => node.checkSuite?.workflowRun?.event ?? null;
+// The names to show for failed and running checks, in the same order. A name two of them share gets its workflow (or
+// app) in front: "workflow / name". If two labels still match, the event goes in too. Other names stay as they are.
+function labelsFor(nodes) {
+  const countOf = (values) => {
+    const counts = new Map();
+    for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+    return counts;
+  };
+  const names = nodes.map(nameOfCheck);
+  const sameName = countOf(names);
+  const withWho = names.map((name, i) => (sameName.get(name) > 1 && whoOf(nodes[i]) ? `${whoOf(nodes[i])} / ${name}` : name));
+  const sameLabel = countOf(withWho);
+  return withWho.map((label, i) => (sameLabel.get(label) > 1 && whoOf(nodes[i]) && eventOf(nodes[i])
+    ? `${whoOf(nodes[i])} (${eventOf(nodes[i])}) / ${names[i]}`
+    : label));
+}
 // The later of two runs of one name: a check run by its databaseId, which grows with each run, a status by its time.
 const isNewer = (a, b) => (a.__typename === 'StatusContext'
   ? Date.parse(a.createdAt) > Date.parse(b.createdAt)
   : a.databaseId > b.databaseId);
 
-// The checks of one commit, or null when it has no CI. Each name counts once, by its latest run, as GitHub's own
+// The checks of one commit, or null when it has no CI. Each job counts once, by its latest run, as GitHub's own
 // checks list shows it. Names are text from GitHub, so they are kept as they are. Every page is read, since the latest
-// run of a name may be on any page.
+// run of a job may be on any page.
 // shortcut: a commit with thousands of checks costs one request per 100 of them, and a page that fails fails the refresh. Upgrade if refreshes slow down.
 async function checksOf(graphql, commit) {
   const rollup = commit?.statusCheckRollup;
@@ -139,13 +167,18 @@ async function checksOf(graphql, commit) {
     if (!page.pageInfo.hasNextPage) break;
     page = await graphql(CHECKS_PAGE, { id: commit.id, cursor: page.pageInfo.endCursor }, (d) => d.node.statusCheckRollup.contexts);
   }
+  const all = [...latest.values()];
+  const kinds = all.map((node) => bucketOf(stateOfCheck(node)));
+  // Labels are made over every failed and running check, not only the ones kept, so a name shared by two is told apart.
+  const shown = all.map((_, i) => i).filter((i) => kinds[i] === 'failed' || kinds[i] === 'running');
+  const labelOf = new Map(labelsFor(shown.map((i) => all[i])).map((label, j) => [shown[j], label]));
   const counts = { passed: 0, skipped: 0, failed: 0, running: 0 };
   const names = { failed: [], running: [] };
-  for (const node of latest.values()) {
-    const kind = bucketOf(stateOfCheck(node));
+  all.forEach((_, i) => {
+    const kind = kinds[i];
     counts[kind] += 1;
-    if ((kind === 'failed' || kind === 'running') && names[kind].length < LIST_CAP) names[kind].push(String(nameOfCheck(node)));
-  }
+    if ((kind === 'failed' || kind === 'running') && names[kind].length < LIST_CAP) names[kind].push(String(labelOf.get(i)));
+  });
   return {
     passed: counts.passed,
     skipped: counts.skipped,

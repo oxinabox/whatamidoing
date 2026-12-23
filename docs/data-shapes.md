@@ -66,23 +66,23 @@ Timeline nodes, by `__typename`:
 
 ### Checks
 
-`checks` is what the head commit's checks say, read from GitHub's `statusCheckRollup`. Check runs and old commit statuses both count. A job that ran again is listed once per run, so each name counts once, by its latest run (a check run's higher `databaseId`, a status's later `createdAt`). This matches GitHub's own checks list. Every page is read. Names are text from GitHub: they are kept as they are, and never read as markup or keys.
+`checks` is what the head commit's checks say, read from GitHub's `statusCheckRollup`. Check runs and old commit statuses both count. A job is one check, found by its app, workflow, event and name (a check run's `checkSuite`). A job that ran again in the same workflow and event is listed once per run, so it counts once, by its latest run (a higher `databaseId`). The same name in another workflow or event is a different job. A status is one check by its context. Every page is read. Names are text from GitHub: they are kept as they are, and never read as markup or keys.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `passed` | int | Checks that passed. |
 | `skipped` | int | Checks that were skipped or neutral. |
-| `failed` | array of string | Names of failed checks, at most 20, in GitHub's order. |
+| `failed` | array of string | Names of failed checks, at most 20, in GitHub's order. A name two failed or running checks share is `workflow / name`, or `workflow (event) / name` if the workflows match too. |
 | `failedCount` | int | Every failed check, not only the names kept. |
-| `running` | array of string | Names of checks still running or waiting, at most 20. |
+| `running` | array of string | Names of checks still running or waiting, at most 20. Same labels as `failed`. |
 | `runningCount` | int | Every running check. |
 
 A check run is judged by its conclusion once it is complete, and by its status until then. A status context is judged by its state.
 
 - Passed: `SUCCESS`, state `SUCCESS`.
 - Skipped: `NEUTRAL`, `SKIPPED`.
-- Running: status `QUEUED`, `IN_PROGRESS`, `WAITING`, `PENDING` or `REQUESTED`; state `PENDING` or `EXPECTED`.
-- Failed: `FAILURE`, `TIMED_OUT`, `CANCELLED`, `ACTION_REQUIRED`, `STARTUP_FAILURE`, `STALE`; state `FAILURE` or `ERROR`. Any state not listed here is failed, so an unknown state never reads as a pass.
+- Running: status `QUEUED`, `IN_PROGRESS`, `WAITING`, `PENDING` or `REQUESTED`, or conclusion `STALE` (gh shows it as running); state `PENDING` or `EXPECTED`.
+- Failed: `FAILURE`, `TIMED_OUT`, `CANCELLED`, `ACTION_REQUIRED`, `STARTUP_FAILURE`; state `FAILURE` or `ERROR`. Any state not listed here is failed, so an unknown state never reads as a pass.
 
 A snapshot saved before `checks` existed has no such field. It still loads, and its nodes get `checks` null.
 
