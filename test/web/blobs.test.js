@@ -369,13 +369,13 @@ test('a cloud body and its title carry exactly their blob id, and an arm carries
   const draw = createBlobs(svg, { titles });
   const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
   draw.update([
-    { id: 'group:my-prs', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [rect(900, 400, 200, 100)] },
-    { id: 'sub:my-prs:acme', title: 'Sub', group: 'my-in-progress', parent: 'group:my-prs', rects: [cards[0]], tethers: [rect(-600, 0, 200, 100)] },
+    { id: 'group:my-in-progress', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [rect(900, 400, 200, 100)] },
+    { id: 'sub:my-in-progress:acme', title: 'Sub', group: 'my-in-progress', parent: 'group:my-in-progress', rects: [cards[0]], tethers: [rect(-600, 0, 200, 100)] },
   ], 1);
   const all = (n) => [n, ...n.children.flatMap(all)];
   const ids = (nodes) => nodes.map((n) => n.getAttribute('data-blob'));
-  assert.deepEqual(ids(all(svg).filter((n) => n.classes.has('blob-body'))), ['group:my-prs', 'sub:my-prs:acme']);
-  assert.deepEqual(ids(all(titles).filter((n) => n.classes.has('blob-title'))), ['group:my-prs', 'sub:my-prs:acme']);
+  assert.deepEqual(ids(all(svg).filter((n) => n.classes.has('blob-body'))), ['group:my-in-progress', 'sub:my-in-progress:acme']);
+  assert.deepEqual(ids(all(titles).filter((n) => n.classes.has('blob-title'))), ['group:my-in-progress', 'sub:my-in-progress:acme']);
   const arms = all(svg).filter((n) => n.classes.has('arm-rim') || (n.classes.has('paint') && !n.classes.has('blob-body')));
   assert.equal(arms.length, 4, 'two arms, each a rim and a paint');
   assert.deepEqual(ids(arms), [null, null, null, null]);
@@ -389,7 +389,7 @@ test('removing one tether keeps its blob: body and title stay, and both paths of
   const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
   const far1 = rect(900, 400, 200, 100);
   const far2 = rect(-600, 300, 200, 100);
-  const blob = (tethers) => ({ id: 'group:my-prs', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers });
+  const blob = (tethers) => ({ id: 'group:my-in-progress', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers });
   const all = (n) => [n, ...n.children.flatMap(all)];
   draw.update([blob([far1, far2])], 1);
   assert.equal(all(svg).filter((n) => n.classes.has('arm-rim')).length, 2);
