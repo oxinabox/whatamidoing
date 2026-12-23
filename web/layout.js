@@ -1042,7 +1042,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       else if (!held) settleAtGoals(); // a drop whose drawing is still easing is where it was going
       job = null; // a placement still running is for the old graph
       // The clouds as they are drawn before this refresh: the old membership and sizes, and the places they have now.
-      const drawnBefore = sizes.size ? new Set(piecesOf(nodes.map((n) => ({ ...n, ...sizes.get(n.id) })), groups, away).map(outlineOf)) : null; // none on the first board
+      const drawnBefore = new Set(piecesOf(nodes.map((n) => ({ ...n, ...sizes.get(n.id) })), groups, away).map(outlineOf));
       nodes = nextNodes;
       links = nextLinks;
       groups = nextGroups;
@@ -1060,7 +1060,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       settleBody(nodes, groups, away);
       // A cloud whose drawn outline differs from before the refresh is changed, whatever the reason: its bundles are placed again.
       for (const p of piecesOf(nodes, groups, away)) {
-        if (drawnBefore && (p.kind === 'body' || p.kind === 'away') && !drawnBefore.has(outlineOf(p))) for (const n of p.bundles) n.changed = true;
+        if ((p.kind === 'body' || p.kind === 'away') && !drawnBefore.has(outlineOf(p))) for (const n of p.bundles) n.changed = true;
       }
       byId = new Map(nodes.map((n) => [n.id, n]));
       adj = new Map();

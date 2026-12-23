@@ -38,6 +38,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // changed itself. `seen` is what storage last showed this tab, so it can tell what another tab has changed.
   const known = { ...saved.nodes }, seen = { ...saved.nodes };
   let knownView = saved.view ? { ...saved.view } : null;
+  let booted = false; // the first board of this page has been shown
   let knownAway = saved.away ?? [], seenAway = knownAway;
   let view = saved.view ?? { x: 0, y: 0, k: 1 }; // until a start view is chosen, it is the default
   let viewSet = saved.view !== null && saved.view !== undefined;
@@ -246,6 +247,13 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // Older never replaces newer. A tab with an older board than the newest one saved writes only what its person has
   // just `dragged`, and forgets nothing. And an automatic place never replaces one that another tab has saved since
   // this tab last read it: that one is taken over with the next board.
+  // The saved bundles as a layout graph, with the places and sizes they were saved at. Each record's home is group/sub.
+  function savedGraph() {
+    return Object.entries(known).filter(([, r]) => r[4] !== undefined && r[5] !== undefined).map(([id, [x, y, pinned, tether, home, width, height]]) => {
+      const [group, ...sub] = home.split('/');
+      return { id, group: group || null, subgroup: sub.join('/') || null, x, y, pinned, tether, width, height };
+    });
+  }
   function persist(dragged = []) {
     if (dragging || placing || !sources || !viewSet) return;
     const now = savedOf([...items.values()].map(({ node }) => layout.placeOf(node))); // where a drop is easing to
@@ -886,6 +894,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       node.was = { width: record?.[5] ?? node.width, height: record?.[6] ?? node.height };
       node.changed = !record || record[4] === undefined || moved.has(node) || (record[5] !== undefined && (record[5] !== node.width || record[6] !== node.height));
     }
+    // The first board of this page is a refresh against the saved layout, so a bundle that went while the page was closed
+    // still counts as drawn before.
+    if (!booted) { booted = true; layout.setGraph(savedGraph(), [], groups); }
     layout.setGraph(nodes, bundleLinks, groups, theirs.away);
     // A board with no saved place at all is placed from nothing, and again if a newer board comes meanwhile. A bundle
     // with a saved place always gets it: then only the others are placed.

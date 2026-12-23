@@ -5,7 +5,7 @@ import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas } from '../../web/canvas.js';
 import { GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
 import { floatingInClouds, makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
-import { drawnFaults, memoryStorage, newOverlaps } from './sweep-helpers.js';
+import { drawnFaults, drawnOverlaps, memoryStorage, newOverlaps } from './sweep-helpers.js';
 import { crossingPairs } from './outlines.js';
 
 const env = installDom();
@@ -635,4 +635,23 @@ test('codex 2: a loose card dropped inside a group\'s cloud may be covered by on
   view.show(boardOf(change(nodes, 'X', { width: 496 })));
   assert.deepEqual(view.at().L, [375, 0], 'the card stays where it was dropped');
   assert.deepEqual(newOverlaps(before, view.nodes(), GROUPS, new Set(), new Set(saved(view.storage).away)), []);
+});
+
+// Codex's round 5 input: a detached subgroup is the only thing left in its group's main body once the bundle beside it
+// goes. The page is closed, PR 2 is merged, and the page is reopened: the cloud that is now main must clear the ticket.
+const ORG = (id, group, x, sub) => card(id, group, 120, { subgroup: sub });
+test('codex 1 on reopen: the bundle that went while the page was closed is still the before state, so the cloud it leaves clears its neighbour', () => {
+  const nodes = [ORG('PR1', 'my-other-prs', 120, 'org/one'), ORG('PR2', 'my-other-prs', 120, 'org/two'), card('T', 'could-pick-up', 120)];
+  const storage = memoryStorage();
+  open(boardOf(nodes), { PR1: [0, 0, true, 0, 'my-other-prs/org/one', 240, 120], PR2: [900, 0, true, 0, 'my-other-prs/org/two', 240, 120], T: [360, 0, true, 0, 'could-pick-up/', 240, 120] }, storage, { away: ['my-other-prs/org/one'] });
+  const reopened = open(boardOf(nodes.filter((n) => n.id !== 'PR2')), null, storage);
+  assert.deepEqual([...drawnOverlaps(reopened.nodes(), GROUPS, new Set(saved(storage).away))], []);
+});
+
+test('reopening an unchanged board moves nothing', () => {
+  const nodes = [card('a', 'my-in-review', 120), card('a2', 'my-in-review', 120, { subgroup: 'x' }), card('f', null, 120)];
+  const storage = memoryStorage();
+  const first = open(boardOf(nodes), { a: [0, 0, false, 0], a2: [0, 200, false, 0], f: [400, 100, true, 0] }, storage);
+  const at = first.at();
+  assert.deepEqual(open(boardOf(nodes), null, storage).at(), at);
 });
