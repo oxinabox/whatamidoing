@@ -101,6 +101,19 @@ test('every GitHub PR and branch CI value is allowed', () => {
   for (const b of branches) assert.ok(CI_VALUES.includes(b.ci), `branch ${b.name} has ci ${b.ci}`);
 });
 
+test('only PR #102 has auto-merge on, and every PR has the flag as a boolean', () => {
+  for (const p of prs) assert.equal(typeof p.autoMerge, 'boolean', `PR ${p.number}`);
+  assert.deepEqual(prs.filter((p) => p.autoMerge).map((p) => p.number), [102]);
+});
+
+for (const [name, b] of Object.entries(boards)) {
+  test(`${name}: every PR node has its auto-merge flag as a boolean, on only for #102`, () => {
+    const pulls = b.nodes.filter((n) => n.kind === 'pr');
+    for (const n of pulls) assert.equal(typeof n.autoMerge, 'boolean', `node ${n.id}`);
+    assert.deepEqual(pulls.filter((n) => n.autoMerge).map((n) => n.id), ['pr:acme/rocket#102']);
+  });
+}
+
 for (const [name, b] of Object.entries(boards)) {
   test(`${name}: node ids are unique and link ids are unique`, () => {
     const ids = b.nodes.map((n) => n.id);

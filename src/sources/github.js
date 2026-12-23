@@ -43,6 +43,7 @@ const DETAILS = `query($ids: [ID!]!) {
     ${commentSelection()}
     labels(first: 100) { nodes { name color } }
     repository { name nameWithOwner defaultBranchRef { name } }
+    autoMergeRequest { enabledAt }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     ${timeline()}
     stack { number size baseRefName entries(first: 100) { pageInfo { hasNextPage endCursor } nodes { position pullRequest { number } } } }
@@ -142,6 +143,7 @@ async function prOf(graphql, node) {
     labels: node.labels,
     repository: node.repository,
     ci: ciOf(node.commits.nodes[0]?.commit.statusCheckRollup),
+    autoMerge: Boolean(node.autoMergeRequest), // GitHub answers null when no auto-merge is set
     timelineItems: { nodes: timelineNodes },
     stack: node.stack && await stackOf(graphql, node),
   };

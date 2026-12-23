@@ -23,6 +23,7 @@
       "labels": { "nodes": [{ "name": "backend", "color": "1d76db" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           { "__typename": "ReviewRequestedEvent", "createdAt": "2026-12-16T10:00:00Z" },
@@ -56,6 +57,7 @@
       "labels": { "nodes": [{ "name": "ui", "color": "c5def5" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "PENDING",
+      "autoMerge": true,
       "timelineItems": {
         "nodes": [
           {
@@ -88,6 +90,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "FAILURE",
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           {
@@ -120,6 +123,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "engine", "nameWithOwner": "acme/engine", "defaultBranchRef": { "name": "main" } },
       "ci": null,
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           {
@@ -152,6 +156,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           { "__typename": "ConvertToDraftEvent", "createdAt": "2026-12-21T09:00:00Z" }
@@ -179,6 +184,7 @@
       "labels": { "nodes": [{ "name": "backend", "color": "1d76db" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           { "__typename": "ReviewRequestedEvent", "createdAt": "2026-12-18T09:00:00Z" }
@@ -206,6 +212,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "PENDING",
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           {
@@ -238,6 +245,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           {
@@ -288,6 +296,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "PENDING",
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           {
@@ -326,6 +335,7 @@
       "labels": { "nodes": [{ "name": "docs", "color": "0e8a16" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           {
@@ -358,6 +368,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": null
@@ -381,6 +392,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": null
@@ -404,6 +416,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": null,
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": null
@@ -427,6 +440,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": null
@@ -450,6 +464,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": {
@@ -481,6 +496,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": {
@@ -512,6 +528,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": {
@@ -543,6 +560,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": {
@@ -574,6 +592,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": null
@@ -597,6 +616,7 @@
       "labels": { "nodes": [{ "name": "backend", "color": "1d76db" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": {
         "nodes": [
           {
@@ -629,6 +649,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "PENDING",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": null
@@ -652,6 +673,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "engine", "nameWithOwner": "acme/engine", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
       "stack": null

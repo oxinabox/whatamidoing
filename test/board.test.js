@@ -252,6 +252,7 @@ const pr = (number, fields = {}) => ({
   labels: { nodes: [] },
   repository: REPO,
   ci: 'SUCCESS',
+  autoMerge: false,
   timelineItems: { nodes: [] },
   pushes: [],
   stack: null,
@@ -434,6 +435,12 @@ test("a finished blocker that is mine is shown and resolved; someone else's fini
   assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-1', 'ticket:ROCK-5').resolved, true);
   assert.equal(nodeNamed(built, 'ticket:ROCK-6'), undefined);
   assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-1', 'ticket:ROCK-6'), undefined);
+});
+
+test('a PR node carries its auto-merge flag, on or off', () => {
+  const built = boardOf({ prs: [pr(10, { ...mine, autoMerge: true }), pr(11, mine)] });
+  assert.equal(nodeNamed(built, 'pr:acme/rocket#10').autoMerge, true);
+  assert.equal(nodeNamed(built, 'pr:acme/rocket#11').autoMerge, false);
 });
 
 test('a stack from a grouped PR is context: the PR under it, and the branch under that', () => {
