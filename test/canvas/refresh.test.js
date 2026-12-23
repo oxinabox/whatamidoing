@@ -663,13 +663,23 @@ const DETACHED = 'my-other-prs/org/one';
 const repos = (...ids) => [card('PR1', 'my-other-prs', 120, { subgroup: 'org/one' }), card('PR2', 'my-other-prs', 120, { subgroup: 'org/two' }), card('T', 'could-pick-up', 120), ...ids];
 const DETACHED_AT = { PR1: [0, 0, true, 0, DETACHED, 240, 120], PR2: [900, 0, true, 0, 'my-other-prs/org/two', 240, 120], T: [360, 0, true, 0, 'could-pick-up/', 240, 120] };
 
-test('an away subgroup is forgotten with its last bundle, so a later bundle in that repo is not away', () => {
+test('an away subgroup is forgotten with its last bundle, and a new bundle in that repo joins the main cloud', () => {
   const storage = memoryStorage();
   const view = open(boardOf(repos()), DETACHED_AT, storage, { away: [DETACHED] });
   view.show(boardOf(repos().filter((n) => n.id !== 'PR1')));
   assert.deepEqual(saved(storage).away, [], 'the subgroup is no longer saved as away');
   view.show(boardOf(repos(card('PR3', 'my-other-prs', 120, { subgroup: 'org/one' }))));
   assert.deepEqual(saved(storage).away, [], 'a new bundle in that repo is not away');
+  assert.equal(saved(storage).nodes.PR3[3], 0, 'it is in the main cloud, not on an arm');
+});
+
+test('another tab that still shows the subgroup away does not bring it back', () => {
+  const storage = memoryStorage();
+  const view = open(boardOf(repos()), DETACHED_AT, storage, { away: [DETACHED] });
+  const other = open(boardOf(repos()), null, storage);
+  view.show(boardOf(repos().filter((n) => n.id !== 'PR1')));
+  other.show(boardOf(repos(card('PR4', 'could-pick-up', 120))));
+  assert.deepEqual(saved(storage).away, []);
 });
 
 test('a failed refresh does not forget an away subgroup', () => {
