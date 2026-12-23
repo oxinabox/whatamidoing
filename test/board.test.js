@@ -437,6 +437,21 @@ test("a finished blocker that is mine is shown and resolved; someone else's fini
   assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-1', 'ticket:ROCK-6'), undefined);
 });
 
+test('a PR and a branch node carry their checks as they are', () => {
+  const checks = { passed: 3, skipped: 1, failed: ['lint'], failedCount: 1, running: [], runningCount: 0 };
+  const branch = { repository: REPO, name: 'feat/x', headCommit: { message: 'm', author: { name: 'Ann', login: null, avatarUrl: null }, committedDate: T0 }, ci: 'FAILURE', checks, mergedPr: null };
+  const built = boardOf({ prs: [pr(12, { ...mine, ci: 'FAILURE', checks, baseRefName: 'feat/x' })], branches: [branch] });
+  assert.deepEqual(nodeNamed(built, 'pr:acme/rocket#12').checks, checks);
+  assert.deepEqual(nodeNamed(built, 'branch:acme/rocket:feat/x').checks, checks);
+});
+
+test('a snapshot saved before checks existed still builds, and its nodes have checks null', () => {
+  const branch = { repository: REPO, name: 'feat/old', headCommit: { message: 'm', author: { name: 'Ann', login: null, avatarUrl: null }, committedDate: T0 }, ci: 'SUCCESS', mergedPr: null };
+  const built = boardOf({ prs: [pr(13, { ...mine, baseRefName: 'feat/old' })], branches: [branch] });
+  assert.equal(nodeNamed(built, 'pr:acme/rocket#13').checks, null);
+  assert.equal(nodeNamed(built, 'branch:acme/rocket:feat/old').checks, null);
+});
+
 test('a PR node carries its auto-merge flag, on or off', () => {
   const built = boardOf({ prs: [pr(10, { ...mine, autoMerge: true }), pr(11, mine)] });
   assert.equal(nodeNamed(built, 'pr:acme/rocket#10').autoMerge, true);

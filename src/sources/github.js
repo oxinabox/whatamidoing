@@ -32,9 +32,19 @@ const LIST = `query($q: String!, $cursor: String) {
   }
 }`;
 
-// The details of listed PRs, a group at a time. `state` is only checked, never put in the snapshot.
+// A commit's check runs and statuses, a page at a time. A job that ran again is listed once per run, so each run
+// carries what tells the latest one of a name: a check run's databaseId, a status's createdAt.
+const contextSelection = (after = '') => `contexts(first: 100${after}) {
+  pageInfo { hasNextPage endCursor }
+  nodes { __typename ... on CheckRun { databaseId name status conclusion } ... on StatusContext { context state createdAt } }
+}`;
+const CHECKS_PAGE = `query($id: ID!, $cursor: String) {
+  node(id: $id) { ... on Commit { statusCheckRollup { ${contextSelection(', after: $cursor')} } } }
+}`;
+
 const commentSelection = (after = '') => `comments(first: 100${after}) { totalCount pageInfo { hasNextPage endCursor } nodes { author { __typename login } } }`;
 
+// The details of listed PRs, a group at a time. `state` is only checked, never put in the snapshot.
 const DETAILS = `query($ids: [ID!]!) {
   nodes(ids: $ids) { ... on PullRequest {
     id state number title url bodyText isDraft createdAt updatedAt additions deletions
@@ -44,7 +54,7 @@ const DETAILS = `query($ids: [ID!]!) {
     labels(first: 100) { nodes { name color } }
     repository { name nameWithOwner defaultBranchRef { name } }
     autoMergeRequest { enabledAt }
-    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    commits(last: 1) { nodes { commit { id statusCheckRollup { state ${contextSelection()} } } } }
     ${timeline()}
     stack { number size baseRefName entries(first: 100) { pageInfo { hasNextPage endCursor } nodes { position pullRequest { number } } } }
   } }
@@ -69,10 +79,11 @@ const STACK_PAGE = `query($id: ID!, $cursor: String) {
 const BRANCH = `query($owner: String!, $name: String!, $qualified: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
     ref(qualifiedName: $qualified) { target { ... on Commit {
+      id
       message
       author { name user { login avatarUrl } }
       committedDate
-      statusCheckRollup { state }
+      statusCheckRollup { state ${contextSelection()} }
     } } }
     pullRequests(headRefName: $branch, states: MERGED, first: 20, orderBy: { field: CREATED_AT, direction: DESC }) {
       nodes { number url isCrossRepository }
@@ -82,6 +93,68 @@ const BRANCH = `query($owner: String!, $name: String!, $qualified: String!, $bra
 
 const key = (repo, name) => `${repo} ${name}`; // git forbids spaces in both names
 const ciOf = (rollup) => CI_STATE[rollup?.state] ?? null;
+
+const LIST_CAP = 20; // names kept per list: the count still holds the full number
+// Every state GitHub gives a check, under the bucket it counts in. A state not listed counts as failed, so nothing unknown passes.
+const BUCKET = new Map([
+  ['SUCCESS', 'passed'],
+  ['NEUTRAL', 'skipped'],
+  ['SKIPPED', 'skipped'],
+  ['FAILURE', 'failed'], ['ERROR', 'failed'], ['TIMED_OUT', 'failed'], ['CANCELLED', 'failed'],
+  ['ACTION_REQUIRED', 'failed'], ['STARTUP_FAILURE', 'failed'], ['STALE', 'failed'],
+  ['REQUESTED', 'running'], ['QUEUED', 'running'], ['IN_PROGRESS', 'running'], ['WAITING', 'running'],
+  ['PENDING', 'running'], ['EXPECTED', 'running'],
+]);
+const bucketOf = (state) => BUCKET.get(state) ?? 'failed';
+// A check run is judged by its conclusion once it is complete, and by its status until then.
+const stateOfCheck = (node) => {
+  if (node.__typename === 'StatusContext') return node.state;
+  return node.status === 'COMPLETED' ? node.conclusion : node.status;
+};
+const nameOfCheck = (node) => (node.__typename === 'StatusContext' ? node.context : node.name);
+
+// One check or status per name: its key. A check run and a status with the same name are two checks.
+const keyOf = (node) => (node.__typename === 'StatusContext' ? `status ${node.context}` : `check ${node.name}`);
+// The later of two runs of one name: a check run by its databaseId, which grows with each run, a status by its time.
+const isNewer = (a, b) => (a.__typename === 'StatusContext'
+  ? Date.parse(a.createdAt) > Date.parse(b.createdAt)
+  : a.databaseId > b.databaseId);
+
+// The checks of one commit, or null when it has no CI. Each name counts once, by its latest run, as GitHub's own
+// checks list shows it. Names are text from GitHub, so they are kept as they are. Every page is read, since the latest
+// run of a name may be on any page.
+// shortcut: a commit with thousands of checks costs one request per 100 of them, and a page that fails fails the refresh. Upgrade if refreshes slow down.
+async function checksOf(graphql, commit) {
+  const rollup = commit?.statusCheckRollup;
+  if (!rollup) return null;
+  const latest = new Map();
+  let page = rollup.contexts;
+  for (;;) {
+    for (const node of page.nodes ?? []) {
+      if (!node) continue;
+      const key = keyOf(node);
+      const seen = latest.get(key);
+      if (!seen || isNewer(node, seen)) latest.set(key, node);
+    }
+    if (!page.pageInfo.hasNextPage) break;
+    page = await graphql(CHECKS_PAGE, { id: commit.id, cursor: page.pageInfo.endCursor }, (d) => d.node.statusCheckRollup.contexts);
+  }
+  const counts = { passed: 0, skipped: 0, failed: 0, running: 0 };
+  const names = { failed: [], running: [] };
+  for (const node of latest.values()) {
+    const kind = bucketOf(stateOfCheck(node));
+    counts[kind] += 1;
+    if ((kind === 'failed' || kind === 'running') && names[kind].length < LIST_CAP) names[kind].push(String(nameOfCheck(node)));
+  }
+  return {
+    passed: counts.passed,
+    skipped: counts.skipped,
+    failed: names.failed,
+    failedCount: counts.failed,
+    running: names.running,
+    runningCount: counts.running,
+  };
+}
 
 // The newest merged PR from this repo whose head was the branch. A fork PR with the same head name does not count.
 // shortcut: only the newest 20 merged PRs with this head are read, so a local merge older than 20 fork merges is missed. Page further if that happens.
@@ -143,6 +216,7 @@ async function prOf(graphql, node) {
     labels: node.labels,
     repository: node.repository,
     ci: ciOf(node.commits.nodes[0]?.commit.statusCheckRollup),
+    checks: await checksOf(graphql, node.commits.nodes[0]?.commit),
     autoMerge: Boolean(node.autoMergeRequest), // GitHub answers null when no auto-merge is set
     timelineItems: { nodes: timelineNodes },
     stack: node.stack && await stackOf(graphql, node),
@@ -248,7 +322,7 @@ async function pushesByBranch(rest, prs, halt) {
 }
 
 // One base branch: its head commit and CI, and its newest merged PR. Null when the branch does not exist.
-function branchOf(found, pr) {
+async function branchOf(graphql, found, pr) {
   const commit = found.repository.ref?.target;
   if (!commit) return null;
   return {
@@ -264,6 +338,7 @@ function branchOf(found, pr) {
       committedDate: commit.committedDate,
     },
     ci: ciOf(commit.statusCheckRollup),
+    checks: await checksOf(graphql, commit),
     mergedPr: mergedPrOf(found.repository.pullRequests.nodes),
   };
 }
@@ -282,9 +357,11 @@ async function baseBranches(graphql, prs, halt) {
     seen.add(k);
     candidates.push(pr);
   }
-  const found = await mapAll(candidates, halt, (pr) => {
+  const found = await mapAll(candidates, halt, async (pr) => {
     const [owner, name] = pr.repository.nameWithOwner.split('/');
-    return graphql(BRANCH, { owner, name, qualified: `refs/heads/${pr.baseRefName}`, branch: pr.baseRefName }, (data) => branchOf(data, pr));
+    // The branch's checks may take more requests, so they run after this one has returned, not inside its slot.
+    const data = await graphql(BRANCH, { owner, name, qualified: `refs/heads/${pr.baseRefName}`, branch: pr.baseRefName });
+    return branchOf(graphql, data, pr);
   });
   return found.filter((branch) => branch !== null);
 }

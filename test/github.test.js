@@ -10,6 +10,48 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const NO_MORE = { hasNextPage: false, endCursor: null };
 const ORIGIN = 'https://api.github.com';
 
+const NO_CHECKS = { passed: 0, skipped: 0, failed: [], failedCount: 0, running: [], runningCount: 0 };
+// Database ids grow with each run, as GitHub's do, so a later call of checkRun has a larger id.
+let runIds = 0;
+const checkRun = (name, status, conclusion = null, databaseId = (runIds += 1)) => ({ __typename: 'CheckRun', databaseId, name, status, conclusion });
+const statusContext = (context, state, createdAt = '2026-12-16T10:00:00Z') => ({ __typename: 'StatusContext', context, state, createdAt });
+
+// The rollup a fixture's `ci` and `checks` stand for. Each passed, skipped, failed or running check is one node.
+function rollupFromChecks(state, checks) {
+  if (state === null) return null;
+  const { passed, skipped, failed, running } = checks ?? NO_CHECKS;
+  const nodes = [
+    ...Array.from({ length: passed }, (_, i) => checkRun(`passed-${i}`, 'COMPLETED', 'SUCCESS')),
+    ...Array.from({ length: skipped }, (_, i) => checkRun(`skipped-${i}`, 'COMPLETED', 'SKIPPED')),
+    ...failed.map((n) => checkRun(n, 'COMPLETED', 'FAILURE')),
+    ...running.map((n) => checkRun(n, 'IN_PROGRESS')),
+  ];
+  return { state, contexts: { pageInfo: NO_MORE, nodes } };
+}
+
+// A commit's checks, given a page at a time. The rollup holds the first page. The later pages are the fake's
+// `more.checks` for the commit: `later` is in the form takePage reads.
+function checksPaged(state, pages) {
+  const cursor = (i) => `k${i}`;
+  const rollup = {
+    state,
+    contexts: { pageInfo: { hasNextPage: pages.length > 1, endCursor: cursor(1) }, nodes: pages[0] },
+  };
+  const later = pages.slice(1).map((nodes, i) => ({
+    after: cursor(i + 1),
+    page: { pageInfo: { hasNextPage: i + 2 < pages.length, endCursor: cursor(i + 2) }, nodes },
+  }));
+  return { rollup, later };
+}
+
+// One PR whose head commit has these check pages. The fake's `more` carries the later pages.
+function prWithChecks(state, pages, number = 301) {
+  const id = `COMMIT_pages_${number}`;
+  const { rollup, later } = checksPaged(state, pages);
+  const pr = { ...toNode(fixture.prs[0]), id: `PR_${number}`, number, commits: { nodes: [{ commit: { id, statusCheckRollup: rollup } }] } };
+  return { pr, more: { checks: { [id]: later } } };
+}
+
 // The GraphQL shape of a fixture PR, so the fetcher's mapping is tested against the fixture's values.
 // shortcut: the fixture has no isCrossRepository yet, so it defaults to false here. Drop this once the fixture has it.
 const toNode = (pr) => ({
@@ -32,7 +74,7 @@ const toNode = (pr) => ({
   labels: pr.labels,
   repository: pr.repository,
   autoMergeRequest: pr.autoMerge ? { enabledAt: '2026-12-20T10:05:00Z' } : null,
-  commits: { nodes: [{ commit: { statusCheckRollup: pr.ci === null ? null : { state: pr.ci } } }] },
+  commits: { nodes: [{ commit: { id: `COMMIT_${pr.repository.nameWithOwner}#${pr.number}`, statusCheckRollup: rollupFromChecks(pr.ci, pr.checks) } }] },
   timelineItems: { pageInfo: NO_MORE, nodes: pr.timelineItems.nodes },
   stack: pr.stack && {
     number: pr.stack.number,
@@ -68,9 +110,11 @@ const project = (node, selection) => Object.fromEntries(Object.entries(node)
 const commentFields = (args) => new RegExp(`comments\\(${args}\\)\\s*\\{\\s*totalCount\\s+pageInfo\\s*\\{\\s*hasNextPage\\s+endCursor\\s*\\}\\s*nodes\\s*\\{\\s*author\\s*\\{\\s*__typename\\s+login\\s*\\}\\s*\\}\\s*\\}`);
 const FIRST_COMMENTS = commentFields('first:\\s*100');
 const LATER_COMMENTS = commentFields('first:\\s*100,\\s*after:\\s*\\$cursor');
+// The checks must be asked for by run, with the fields that tell the latest run of a name, on the list and on the branch.
+const CHECK_RUNS = /contexts\(first: 100\)[\s\S]*databaseId[\s\S]*createdAt/;
 
 function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
-  const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], inFlight: 0, maxInFlight: 0 };
+  const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], checkPages: 0, inFlight: 0, maxInFlight: 0 };
   let searchExpect = null;
   const graphql = async (query, vars = {}) => {
     if (query.includes('search(')) {
@@ -94,11 +138,13 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     }
     if (query.includes('nodes(ids')) {
       if (!FIRST_COMMENTS.test(query)) throw new Error('details query does not ask for the comment fields');
+      if (!CHECK_RUNS.test(query)) throw new Error('details query does not ask for the check runs');
       // A PR id the fake does not have answers null, as GitHub does for one that is gone.
       const selection = query.slice(query.indexOf('nodes(ids'), query.indexOf('commits('));
       return { nodes: vars.ids.map((id) => { const n = nodes.find((x) => x.id === id); return n ? project(n, selection) : null; }) };
     }
     if (query.includes('ref(qualifiedName')) {
+      if (!CHECK_RUNS.test(query)) throw new Error('branch query does not ask for the check runs');
       const repo = `${vars.owner}/${vars.name}`;
       log.branchAsks.push(`${repo} ${vars.branch}`);
       const found = branches.find((b) => b.repository.nameWithOwner === repo && b.name === vars.branch);
@@ -118,10 +164,11 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
         repository: {
           ref: found && {
             target: {
+              id: `COMMIT_branch_${vars.branch}`,
               message: found.headCommit.message,
               author: { name: author.name, user: author.login ? { login: author.login, avatarUrl: author.avatarUrl } : null },
               committedDate: found.headCommit.committedDate,
-              statusCheckRollup: found.ci === null ? null : { state: found.ci },
+              statusCheckRollup: found.rollup ?? rollupFromChecks(found.ci, found.checks),
             },
           },
           pullRequests: { nodes: mergedNodes },
@@ -139,6 +186,11 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     if (query.includes('comments(first: 100, after')) {
       if (!LATER_COMMENTS.test(query)) throw new Error('comments page does not ask for the comment fields');
       return { node: { comments: takePage(more.comments, vars.id, vars.cursor) } };
+    }
+    if (query.includes('node(id: $id) { ... on Commit')) {
+      if (!query.includes('contexts(first: 100, after: $cursor)')) throw new Error('checks query does not use its cursor');
+      log.checkPages += 1;
+      return { node: { statusCheckRollup: { contexts: takePage(more.checks ?? {}, vars.id, vars.cursor) } } };
     }
     throw new Error(`fake GitHub has no answer for: ${query.slice(0, 60)}`);
   };
@@ -492,12 +544,308 @@ test('more than 1000 open PRs is a failure, not a partial list', async () => {
 });
 
 test('CI states map to SUCCESS, FAILURE, PENDING or null', async () => {
-  const withRollup = (state, i) => ({ ...toNode(fixture.prs[0]), id: `PR_ci_${i}`, commits: { nodes: [{ commit: { statusCheckRollup: state === null ? null : { state } } }] } });
+  const withRollup = (state, i) => ({ ...toNode(fixture.prs[0]), id: `PR_ci_${i}`, commits: { nodes: [{ commit: { id: `C${i}`, statusCheckRollup: state === null ? null : checksPaged(state, [[]]).rollup } }] } });
   const api = fakeGithub({ nodes: ['SUCCESS', 'ERROR', 'FAILURE', 'EXPECTED', 'PENDING', null].map(withRollup) });
 
   const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
 
   assert.deepEqual(prs.map((p) => p.ci), ['SUCCESS', 'FAILURE', 'FAILURE', 'PENDING', 'PENDING', null]);
+});
+
+test('a check run counts as passed, skipped, failed or running by its conclusion or its status', async () => {
+  const nodes = [
+    checkRun('ok', 'COMPLETED', 'SUCCESS'),
+    checkRun('neutral', 'COMPLETED', 'NEUTRAL'),
+    checkRun('skip', 'COMPLETED', 'SKIPPED'),
+    checkRun('f-failure', 'COMPLETED', 'FAILURE'),
+    checkRun('f-timeout', 'COMPLETED', 'TIMED_OUT'),
+    checkRun('f-cancel', 'COMPLETED', 'CANCELLED'),
+    checkRun('f-action', 'COMPLETED', 'ACTION_REQUIRED'),
+    checkRun('f-startup', 'COMPLETED', 'STARTUP_FAILURE'),
+    checkRun('f-stale', 'COMPLETED', 'STALE'),
+    checkRun('r-requested', 'REQUESTED'),
+    checkRun('r-queued', 'QUEUED'),
+    checkRun('r-progress', 'IN_PROGRESS'),
+    checkRun('r-waiting', 'WAITING'),
+    checkRun('r-pending', 'PENDING'),
+  ];
+  const { pr, more } = prWithChecks('FAILURE', [nodes]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks, {
+    passed: 1,
+    skipped: 2,
+    failed: ['f-failure', 'f-timeout', 'f-cancel', 'f-action', 'f-startup', 'f-stale'],
+    failedCount: 6,
+    running: ['r-requested', 'r-queued', 'r-progress', 'r-waiting', 'r-pending'],
+    runningCount: 5,
+  });
+});
+
+test('a status context counts as passed, failed or running by its state, and is named by its context', async () => {
+  const nodes = [
+    statusContext('ci/ok', 'SUCCESS'),
+    statusContext('ci/bad', 'FAILURE'),
+    statusContext('ci/error', 'ERROR'),
+    statusContext('ci/wait', 'PENDING'),
+    statusContext('ci/expected', 'EXPECTED'),
+  ];
+  const { pr, more } = prWithChecks('FAILURE', [nodes]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks, {
+    passed: 1,
+    skipped: 0,
+    failed: ['ci/bad', 'ci/error'],
+    failedCount: 2,
+    running: ['ci/wait', 'ci/expected'],
+    runningCount: 2,
+  });
+});
+
+test('check runs and status contexts count together, in the order GitHub gives them', async () => {
+  const nodes = [
+    checkRun('build', 'COMPLETED', 'SUCCESS'),
+    statusContext('legacy', 'FAILURE'),
+    checkRun('lint', 'IN_PROGRESS'),
+    statusContext('legacy-run', 'PENDING'),
+  ];
+  const { pr, more } = prWithChecks('FAILURE', [nodes]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks, {
+    passed: 1,
+    skipped: 0,
+    failed: ['legacy'],
+    failedCount: 1,
+    running: ['lint', 'legacy-run'],
+    runningCount: 2,
+  });
+});
+
+test('a state this code does not know is counted as failed, never as passed', async () => {
+  const nodes = [checkRun('new-kind', 'COMPLETED', 'SOMETHING_NEW'), statusContext('new-state', 'SOMETHING_NEWER')];
+  const { pr, more } = prWithChecks('FAILURE', [nodes]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks, {
+    passed: 0,
+    skipped: 0,
+    failed: ['new-kind', 'new-state'],
+    failedCount: 2,
+    running: [],
+    runningCount: 0,
+  });
+});
+
+test('a PR with no CI has checks null, whether GitHub gives no rollup or no commit', async () => {
+  const noRollup = { ...toNode(fixture.prs[0]), id: 'PR_none_1', commits: { nodes: [{ commit: { id: 'C1', statusCheckRollup: null } }] } };
+  const noCommit = { ...toNode(fixture.prs[0]), id: 'PR_none_2', commits: { nodes: [] } };
+  const api = fakeGithub({ nodes: [noRollup, noCommit] });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs.map((p) => [p.ci, p.checks]), [[null, null], [null, null]]);
+});
+
+test('the counts cover every page, and names come from the later pages too', async () => {
+  const first = Array.from({ length: 100 }, (_, i) => checkRun(`pass-${i}`, 'COMPLETED', 'SUCCESS'));
+  const later = [
+    checkRun('late-fail-1', 'COMPLETED', 'FAILURE'),
+    checkRun('late-run', 'IN_PROGRESS'),
+    ...Array.from({ length: 49 }, (_, i) => checkRun(`late-ok-${i}`, 'COMPLETED', 'SUCCESS')),
+    checkRun('late-fail-2', 'COMPLETED', 'FAILURE'),
+  ];
+  const { pr, more } = prWithChecks('FAILURE', [first, later]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks, {
+    passed: 149,
+    skipped: 0,
+    failed: ['late-fail-1', 'late-fail-2'],
+    failedCount: 2,
+    running: ['late-run'],
+    runningCount: 1,
+  });
+  assert.equal(api.log.checkPages, 1);
+});
+
+test('every later page is read, even when the first page already has 20 names, so no run is missed', async () => {
+  const first = [
+    ...Array.from({ length: 20 }, (_, i) => checkRun(`f-${i}`, 'COMPLETED', 'FAILURE')),
+    ...Array.from({ length: 80 }, (_, i) => checkRun(`ok-${i}`, 'COMPLETED', 'SUCCESS')),
+  ];
+  const later = [checkRun('late-fail', 'COMPLETED', 'FAILURE')];
+  const { pr, more } = prWithChecks('FAILURE', [first, later]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.equal(prs[0].checks.failed.length, 20);
+  assert.equal(prs[0].checks.failedCount, 21);
+  assert.equal(api.log.checkPages, 1);
+});
+
+test('a job that ran again counts once, by its latest run, whichever order the runs come in', async () => {
+  const older = checkRun('lint', 'COMPLETED', 'FAILURE', 10);
+  const newer = checkRun('lint', 'COMPLETED', 'SUCCESS', 20);
+  const first = prWithChecks('SUCCESS', [[older, newer]], 301);
+  const second = prWithChecks('SUCCESS', [[newer, older]], 302);
+  const api = fakeGithub({ nodes: [first.pr, second.pr], more: { checks: { ...first.more.checks, ...second.more.checks } } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  for (const p of prs) assert.deepEqual([p.checks.passed, p.checks.failedCount, p.checks.failed], [1, 0, []], `PR ${p.number}`);
+});
+
+test('the latest run decides, even when that run was cancelled', async () => {
+  const nodes = [checkRun('job', 'COMPLETED', 'SUCCESS', 10), checkRun('job', 'COMPLETED', 'CANCELLED', 20)];
+  const { pr, more } = prWithChecks('FAILURE', [nodes]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks, { passed: 0, skipped: 0, failed: ['job'], failedCount: 1, running: [], runningCount: 0 });
+});
+
+test('a status context reported again counts once, by its latest report', async () => {
+  const failed = statusContext('ci/x', 'FAILURE', '2026-12-16T10:00:00Z');
+  const passed = statusContext('ci/x', 'SUCCESS', '2026-12-16T11:00:00Z');
+  const first = prWithChecks('SUCCESS', [[failed, passed]], 303);
+  const second = prWithChecks('SUCCESS', [[passed, failed]], 304);
+  const api = fakeGithub({ nodes: [first.pr, second.pr], more: { checks: { ...first.more.checks, ...second.more.checks } } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  for (const p of prs) assert.deepEqual([p.checks.passed, p.checks.failedCount], [1, 0], `PR ${p.number}`);
+});
+
+test('superseded runs are left out: 21 runs of 11 jobs count as the 11 latest runs', async () => {
+  // Ten of the eleven jobs ran twice, and the newer run of each decides. Only the latest run of each name counts.
+  const names = ['unit a', 'unit b', 'unit c', 'unit d', 'unit e', 'unit f', 'lint one', 'unit g', 'e2e', 'lint two', 'review bot'];
+  const olderOf = { 'unit b': 'SUCCESS', 'unit f': 'FAILURE', 'lint one': 'FAILURE', e2e: 'SUCCESS' };
+  const latestOf = { 'unit b': 'CANCELLED', 'unit f': 'FAILURE', 'lint one': 'FAILURE', e2e: 'CANCELLED' };
+  const older = names.slice(0, 10).map((name, i) => checkRun(name, 'COMPLETED', olderOf[name] ?? 'SUCCESS', 1 + i));
+  const latest = names.map((name, i) => checkRun(name, 'COMPLETED', latestOf[name] ?? 'SUCCESS', 100 + i));
+  const { pr, more } = prWithChecks('FAILURE', [[...older, ...latest]]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks, {
+    passed: 7,
+    skipped: 0,
+    failed: ['unit b', 'unit f', 'lint one', 'e2e'],
+    failedCount: 4,
+    running: [],
+    runningCount: 0,
+  });
+});
+
+test('the latest run of a job is found on a later page, and every page is read', async () => {
+  const pages = [
+    [checkRun('lint', 'COMPLETED', 'FAILURE', 10)],
+    [checkRun('other', 'COMPLETED', 'SUCCESS', 11)],
+    [checkRun('lint', 'COMPLETED', 'SUCCESS', 30), checkRun('still-going', 'IN_PROGRESS', null, 31)],
+  ];
+  const { pr, more } = prWithChecks('PENDING', pages);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks, { passed: 2, skipped: 0, failed: [], failedCount: 0, running: ['still-going'], runningCount: 1 });
+  assert.equal(api.log.checkPages, 2);
+});
+
+test('each list keeps 20 names at most, and the count keeps the full number', async () => {
+  const nodes = [
+    ...Array.from({ length: 25 }, (_, i) => checkRun(`bad-${i}`, 'COMPLETED', 'FAILURE')),
+    ...Array.from({ length: 22 }, (_, i) => checkRun(`run-${i}`, 'IN_PROGRESS')),
+  ];
+  const { pr, more } = prWithChecks('FAILURE', [nodes]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks.failed, Array.from({ length: 20 }, (_, i) => `bad-${i}`));
+  assert.equal(prs[0].checks.failedCount, 25);
+  assert.deepEqual(prs[0].checks.running, Array.from({ length: 20 }, (_, i) => `run-${i}`));
+  assert.equal(prs[0].checks.runningCount, 22);
+});
+
+test('check names stay plain text, whatever they hold', async () => {
+  const hostile = [
+    '<img src=x onerror=alert(1)>',
+    '__proto__',
+    'constructor',
+    'two\nlines',
+    'emoji 🚀 "quoted" \'single\' ${x}',
+    'x'.repeat(300),
+    '../../etc/passwd',
+    'null',
+  ];
+  const { pr, more } = prWithChecks('FAILURE', [hostile.map((name) => checkRun(name, 'COMPLETED', 'FAILURE'))]);
+  const api = fakeGithub({ nodes: [pr], more });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(prs[0].checks.failed, hostile);
+  assert.equal(prs[0].checks.failedCount, hostile.length);
+});
+
+test('a base branch gets its checks from its head commit, a page at a time', async () => {
+  const { rollup, later } = checksPaged('FAILURE', [
+    [checkRun('b-ok', 'COMPLETED', 'SUCCESS')],
+    [checkRun('b-fail', 'COMPLETED', 'FAILURE')],
+  ]);
+  const branch = {
+    repository: fixture.prs[0].repository,
+    name: 'b-x',
+    headCommit: { message: 'm', author: { name: 'a', login: null, avatarUrl: null }, committedDate: '2026-12-15T00:00:00Z' },
+    ci: 'FAILURE',
+    rollup,
+    mergedPr: null,
+  };
+  const pr = { ...toNode(fixture.prs[0]), baseRefName: 'b-x' };
+  const api = fakeGithub({ nodes: [pr], branches: [branch], more: { checks: { 'COMMIT_branch_b-x': later } } });
+
+  const snapshot = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.equal(snapshot.branches[0].ci, 'FAILURE');
+  assert.deepEqual(snapshot.branches[0].checks, {
+    passed: 1,
+    skipped: 0,
+    failed: ['b-fail'],
+    failedCount: 1,
+    running: [],
+    runningCount: 0,
+  });
+});
+
+test('a base branch with no CI has checks null', async () => {
+  const branch = {
+    repository: fixture.prs[0].repository,
+    name: 'b-y',
+    headCommit: { message: 'm', author: { name: 'a', login: null, avatarUrl: null }, committedDate: '2026-12-15T00:00:00Z' },
+    ci: null,
+    mergedPr: null,
+  };
+  const pr = { ...toNode(fixture.prs[0]), baseRefName: 'b-y' };
+  const api = fakeGithub({ nodes: [pr], branches: [branch] });
+
+  const snapshot = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual([snapshot.branches[0].ci, snapshot.branches[0].checks], [null, null]);
 });
 
 test('auto-merge is on when GitHub has a request for the PR, and off when it has none', async () => {

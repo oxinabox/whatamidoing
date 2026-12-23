@@ -95,6 +95,7 @@ function prNode(pr, place, viewerLogin) {
     deletions: pr.deletions,
     updatedAt: pr.updatedAt,
     ci: pr.ci,
+    checks: pr.checks ?? null, // a snapshot saved before checks existed has none
     autoMerge: pr.autoMerge,
     approved: pr.approved,
     turn: pr.turn,
@@ -116,6 +117,7 @@ function branchNode(branch, place) {
     avatarUrl: commit.author.avatarUrl,
     repo,
     ci: branch.ci,
+    checks: branch.checks ?? null,
     author: commit.author.login || commit.author.name || 'unknown',
     alreadyMerged: !!merged,
   };

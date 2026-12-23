@@ -23,6 +23,7 @@
       "labels": { "nodes": [{ "name": "backend", "color": "1d76db" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 9, "skipped": 2, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -57,6 +58,7 @@
       "labels": { "nodes": [{ "name": "ui", "color": "c5def5" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "PENDING",
+      "checks": { "passed": 4, "skipped": 0, "failed": [], "failedCount": 0, "running": ["build"], "runningCount": 1 },
       "autoMerge": true,
       "timelineItems": {
         "nodes": [
@@ -90,6 +92,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "FAILURE",
+      "checks": { "passed": 6, "skipped": 0, "failed": ["lint", "test (macos)"], "failedCount": 2, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -123,6 +126,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "engine", "nameWithOwner": "acme/engine", "defaultBranchRef": { "name": "main" } },
       "ci": null,
+      "checks": null,
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -156,6 +160,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 7, "skipped": 0, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -184,6 +189,7 @@
       "labels": { "nodes": [{ "name": "backend", "color": "1d76db" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 8, "skipped": 1, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -212,6 +218,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "PENDING",
+      "checks": { "passed": 5, "skipped": 0, "failed": [], "failedCount": 0, "running": ["build"], "runningCount": 1 },
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -245,6 +252,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 4, "skipped": 0, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -296,6 +304,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "PENDING",
+      "checks": { "passed": 3, "skipped": 0, "failed": [], "failedCount": 0, "running": ["build"], "runningCount": 1 },
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -335,6 +344,7 @@
       "labels": { "nodes": [{ "name": "docs", "color": "0e8a16" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 6, "skipped": 2, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -368,6 +378,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 4, "skipped": 0, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -392,6 +403,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 5, "skipped": 1, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -416,6 +428,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": null,
+      "checks": null,
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -440,6 +453,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 8, "skipped": 1, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -464,6 +478,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 6, "skipped": 2, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -496,6 +511,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 7, "skipped": 0, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -528,6 +544,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 4, "skipped": 0, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -560,6 +577,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 5, "skipped": 1, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -592,6 +610,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 8, "skipped": 1, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -616,6 +635,7 @@
       "labels": { "nodes": [{ "name": "backend", "color": "1d76db" }] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 5, "skipped": 1, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": {
         "nodes": [
@@ -649,6 +669,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "rocket", "nameWithOwner": "acme/rocket", "defaultBranchRef": { "name": "main" } },
       "ci": "PENDING",
+      "checks": { "passed": 4, "skipped": 0, "failed": [], "failedCount": 0, "running": ["build"], "runningCount": 1 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -673,6 +694,7 @@
       "labels": { "nodes": [] },
       "repository": { "name": "engine", "nameWithOwner": "acme/engine", "defaultBranchRef": { "name": "main" } },
       "ci": "SUCCESS",
+      "checks": { "passed": 6, "skipped": 2, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "autoMerge": false,
       "timelineItems": { "nodes": [] },
       "pushes": [],
@@ -689,6 +711,7 @@
         "committedDate": "2026-12-17T08:00:00Z"
       },
       "ci": null,
+      "checks": null,
       "mergedPr": null
     },
     {
@@ -700,6 +723,7 @@
         "committedDate": "2026-12-18T08:00:00Z"
       },
       "ci": "SUCCESS",
+      "checks": { "passed": 7, "skipped": 0, "failed": [], "failedCount": 0, "running": [], "runningCount": 0 },
       "mergedPr": { "number": 119, "url": "https://github.com/acme/rocket/pull/119" }
     },
     {
@@ -711,6 +735,7 @@
         "committedDate": "2026-12-15T08:00:00Z"
       },
       "ci": "PENDING",
+      "checks": { "passed": 4, "skipped": 0, "failed": [], "failedCount": 0, "running": ["build"], "runningCount": 1 },
       "mergedPr": null
     },
     {
@@ -722,6 +747,7 @@
         "committedDate": "2026-12-17T09:00:00Z"
       },
       "ci": null,
+      "checks": null,
       "mergedPr": null
     }
   ]
