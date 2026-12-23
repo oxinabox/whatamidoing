@@ -76,6 +76,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   world.className = 'canvas-world';
   // Stacking, bottom to top: blobs, links, blob titles, bundles, then the front copies of active links.
   const blobLayer = svgLayer(), lineLayer = svgLayer(), titleLayer = svgLayer(), frontLayer = svgLayer();
+  frontLayer.classList.add('canvas-front');
   const cardsLayer = document.createElement('div');
   cardsLayer.className = 'canvas-cards';
   world.append(blobLayer, lineLayer, titleLayer, cardsLayer, frontLayer);

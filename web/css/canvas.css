@@ -45,13 +45,19 @@
   flex-direction: column;
   gap: 12px;
 }
-.canvas-cell { position: relative; }
+/* The gaps between a bundle's cards are not the bundle: a press there reaches the link line drawn under them. */
+.canvas-bundle, .canvas-column { pointer-events: none; }
+.canvas-cell { position: relative; pointer-events: auto; }
+/* A focused card's link buttons hang into the gap below it, so the card comes above its neighbour. */
+.canvas-cell:focus-within { z-index: 1; }
 .canvas-cards {
   position: absolute;
   left: 0;
   top: 0;
 }
 .canvas-bundle.dragging { z-index: 2; }
+/* The front copies of active links paint over the cards, focused ones included. */
+.canvas-front { z-index: 3; }
 /* A board being placed is hidden, then its bundles fade in. Under reduced motion they just appear. */
 .canvas-bundle.placing { opacity: 0; pointer-events: none; }
 .canvas-bundle.arriving { animation: canvas-arrive 320ms ease-out; }
