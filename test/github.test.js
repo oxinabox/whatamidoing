@@ -69,13 +69,14 @@ const FIRST_COMMENTS = commentFields('first:\\s*100');
 const LATER_COMMENTS = commentFields('first:\\s*100,\\s*after:\\s*\\$cursor');
 
 function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
-  const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], inFlight: 0, maxInFlight: 0 };
+  const log = { searchFirst: [], searchQueries: [], branchAsks: [], mergedFirst: [], restPaths: [], inFlight: 0, maxInFlight: 0 };
   let searchExpect = null;
   const graphql = async (query, vars = {}) => {
     if (query.includes('search(')) {
       if (!query.includes('after: $cursor')) throw new Error('search query does not use its cursor');
       const first = Number(query.match(/search\([^)]*first: (\d+)/)[1]);
       log.searchFirst.push(first);
+      log.searchQueries.push(vars.q);
       if (first > 100) throw new Error(`search asked for ${first} PRs in one page`);
       if (vars.cursor !== searchExpect) throw new Error(`search asked with cursor ${vars.cursor}, expected ${searchExpect}`);
       const start = Number(vars.cursor ?? 0);
@@ -201,6 +202,14 @@ test('the snapshot built from the fixture data equals the fixture, and the list 
     prs: fixture.prs.map((pr) => ({ isCrossRepository: false, ...pr })),
   });
   assert.deepEqual(api.log.searchFirst, [100]);
+});
+
+test('the PR search leaves out PRs in archived repos', async () => {
+  const api = fakeGithub({ nodes: fixture.prs.map(toNode) });
+
+  await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(api.log.searchQueries, ['org:acme is:pr is:open archived:false']);
 });
 
 test('a branch is asked for only when no open PR has it as head, and not for the default branch', async () => {
