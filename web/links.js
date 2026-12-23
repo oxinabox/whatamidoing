@@ -49,9 +49,10 @@ export function linkCurve(from, to, bow = 0) {
 // loops nest. The bundle leaves `loopRoom(widest bow)` on the right for them and their labels.
 export const LOOP_BOW = 56;
 export const LOOP_STEP = 80;
-export const LOOP_ROOM = 2 * LOOP_BOW;
+const LOOP_AIR = 24; // room past a loop's reach, for its label
+export const LOOP_ROOM = LOOP_BOW + LOOP_AIR;
 export const loopBow = (between) => LOOP_BOW + LOOP_STEP * between;
-export const loopRoom = (bow) => 2 * bow;
+export const loopRoom = (bow) => bow + LOOP_AIR;
 
 // The loop: leaves the right edge of the source and enters the right edge of the target, both on the column edge.
 function loopCurve(from, to, bow) {

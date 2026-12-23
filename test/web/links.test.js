@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
-import { nearestSide, linkCurve, nameOf, linkName, lineStyle, createLinks, LOOP_BOW, loopBow } from '../../web/links.js';
+import { nearestSide, linkCurve, nameOf, linkName, lineStyle, createLinks, LOOP_BOW, loopBow, loopRoom } from '../../web/links.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 // The points of a path "M x y C x1 y1 x2 y2 x3 y3", sampled along its length.
@@ -83,6 +83,12 @@ test('a stack link inside one bundle leaves and enters the right edges and bows 
   assert.ok(Math.min(...xs) >= 240 - 0.5, 'never goes back over the column');
   assert.ok(Math.abs(Math.max(...xs) - (240 + LOOP_BOW)) < 1, 'bows out to LOOP_BOW past the column');
   assert.ok(Math.abs(mid[0] - (240 + LOOP_BOW)) < 1 && Math.abs(mid[1] - 125) < 1, 'the label sits at the middle of the curve');
+});
+
+test('a bundle keeps its widest loop\'s reach plus 24 px: three PRs leave 160 px, not twice the reach', () => {
+  assert.equal(loopBow(1), 136, 'the loop over one card between reaches 136 px');
+  assert.equal(loopRoom(loopBow(1)), 160);
+  assert.equal(loopRoom(LOOP_BOW), 80, 'over no card between: 56 px reach and 24 px more');
 });
 
 test('three cards in a column: the loop over two cards bows further, and the loop under it stays clickable', () => {
