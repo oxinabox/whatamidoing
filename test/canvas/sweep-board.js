@@ -28,19 +28,31 @@ const REPOS = [
   'acme/rocket', 'acme/orbit', 'acme/comet', 'acme/nova', 'acme/quasar', 'acme/pulsar', 'acme/nebula',
   'acme/galaxy', 'acme/meteor', 'acme/lunar', 'acme/solar', 'acme/zenith', 'acme/apex',
 ];
-// The six groups of the real board, in the order docs/data-shapes.md gives them.
+// The six groups of the real board, in the order src/model/board.js gives them.
 const GROUPS = [
-  { id: 'my-in-progress', title: 'My CBH PRs' },
-  { id: 'could-review', title: 'Things I could Review' },
-  { id: 'my-in-review', title: 'My tasks' },
-  { id: 'could-pick-up', title: 'Open todos' },
-  { id: 'my-other-prs', title: 'In review' },
+  { id: 'my-in-progress', title: 'My Inprogress/TODO' },
+  { id: 'my-in-review', title: 'My stuff in review' },
+  { id: 'could-review', title: 'Could review' },
+  { id: 'could-pick-up', title: 'Could pick up' },
+  { id: 'my-other-prs', title: 'My Other CBH PRs' },
+  { id: 'my-done', title: 'My Done' },
 ];
 
-// The subgroup the real board gives a card of the n-th repo: the repo under My PRs, the ticket's status under My tasks,
-// and none anywhere else.
-const STATES = ['Todo', 'In Progress', 'In Review'];
-export const subgroupOf = (group, repo, n) => (group === 'my-in-progress' ? repo : group === 'my-in-review' ? STATES[n % STATES.length] : null);
+// The subgroups the real rules give (src/model/grouping.js). My Other CBH PRs groups by repo; My Done and Could pick up
+// have none.
+const SUBGROUPS = {
+  'my-in-progress': ['PR back on me', 'PR ready to merge', 'In progress', 'Not started'],
+  'my-in-review': ['Needs first review', 'Needs re-review', 'Outside of github'],
+  'could-review': ['Needs reviewer', 'I am reviewer', 'Someone else'],
+};
+export function subgroupOf(group, repo, n) {
+  if (group === 'my-other-prs') return repo;
+  const states = SUBGROUPS[group];
+  return states ? states[n % states.length] : null;
+}
+
+// The fields a ticket card needs besides its identity and placement.
+const TICKET_FIELDS = { status: 'In Progress', mine: false, assignee: null, labels: [], description: '', priority: null };
 
 // Board data in the shape canvas.show() takes: nodes with a group and a subgroup, and links.
 export function makeBoard(seed) {
@@ -56,9 +68,13 @@ export function makeBoard(seed) {
   REPOS.forEach((repo, r) => {
     for (let k = 0; k < repoSizes[r]; k++) {
       const id = `c${nodes.length}`;
+      const group = GROUPS[repoGroup[r]].id;
+      // Could review holds only PRs; the other groups mix in tickets, as the real board does.
+      const kind = group !== 'could-review' && rand() < 0.4 ? 'ticket' : 'pr';
       nodes.push({
-        id, kind: 'pr', title: `${repo.split('/')[1]} change ${k + 1}`, url: `https://example.test/${id}`,
-        group: GROUPS[repoGroup[r]].id, subgroup: subgroupOf(GROUPS[repoGroup[r]].id, repo, r), width: 240, height: 100 + Math.floor(rand() * 91),
+        id, kind, title: `${repo.split('/')[1]} change ${k + 1}`, url: `https://example.test/${id}`,
+        group, subgroup: subgroupOf(group, repo, nodes.length), width: 240, height: 100 + Math.floor(rand() * 91),
+        ...(kind === 'ticket' ? { ...TICKET_FIELDS, identifier: id.toUpperCase() } : {}),
       });
     }
   });
@@ -95,9 +111,8 @@ export function layoutNode(data) {
   };
 }
 
-// The cards of each group and subgroup in runs of up to three, as bundles: the first card of a run of two or more is
-// its ticket, on the left, and the rest are PRs on the right. Cards with no group are runs too. The board keeps its
-// cards and links.
+// The cards of each group and subgroup in runs of up to three, as bundles: the tickets of a run go in the left column
+// and its PRs in the right. Cards with no group are runs too. The board keeps its cards and links.
 export function bundled(board) {
   const runs = new Map();
   for (const n of board.nodes) {
@@ -108,8 +123,9 @@ export function bundled(board) {
   for (const list of runs.values()) {
     for (let i = 0; i < list.length; i += 3) {
       const run = list.slice(i, i + 3);
-      const ticket = run.length > 1 ? [run[0].id] : [];
-      bundles.push({ id: run[0].id, tickets: ticket, prs: run.slice(ticket.length).map((n) => n.id) });
+      const tickets = run.filter((n) => n.kind === 'ticket').map((n) => n.id);
+      const prs = run.filter((n) => n.kind === 'pr').map((n) => n.id);
+      bundles.push({ id: (tickets[0] ?? prs[0]), tickets, prs });
     }
   }
   return { ...board, bundles };
