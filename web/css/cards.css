@@ -199,6 +199,8 @@
 .avatar--bot { width: 16px; height: 16px; font-size: 7px; }
 .avatar--none { background: none; border-style: dashed; }
 
+/* The mark hangs off its own reviewer, so it sits on that reviewer's picture, not the card's corner. */
+.reviewer { position: relative; }
 .mark {
   position: absolute;
   right: -4px;
@@ -254,7 +256,7 @@
    only over an icon; it never takes the pointer. */
 .card-tip {
   display: none;
-  position: absolute;
+  position: fixed; /* beside the canvas root, which is its own stacking context: see canvas.js */
   z-index: 20;
   width: max-content;
   max-width: min(260px, calc(100% - 16px));
