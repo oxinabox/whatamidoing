@@ -873,3 +873,68 @@ test('codex 8: a bundle shown in an older board\'s subgroup comes back to its ow
   assert.deepEqual(overlapping(view), []);
   assert.ok(distance(view.at()['ticket:A-1'], view.at()['ticket:X-4']) < 600, `A is by X, at ${view.at()['ticket:A-1']}`);
 });
+
+// Codex's rounds 14 and 15. A source fails and a bundle goes missing, its place kept. The person drags another bundle up to
+// a third one. The same board shown again moves nothing, live or reopened, whatever records are kept.
+const dragTo = (view, id, x, y) => drag(view, id, x - view.at()[id][0], y - view.at()[id][1]);
+const under = (id, subgroup) => card(id, 'my-in-review', 120, { subgroup });
+const KEPT = {
+  'codex 14.1: the missing card has a group of its own': {
+    nodes: [card('a', 'my-in-review'), card('gone', 'my-other-prs'), card('b', 'could-pick-up')], places: { a: [0, 0], b: [400, 0], gone: [1500, 0] }, to: 315,
+  },
+  'codex 15.3: the missing card belongs to a subgroup that stays': {
+    nodes: [under('a', 'Not started'), under('gone', 'Not started'), under('b', 'In progress')], places: { a: [0, 0], gone: [-400, 0], b: [400, 0] }, to: 315,
+  },
+};
+for (const [label, { nodes, places, to }] of Object.entries(KEPT)) {
+  test(`${label}: the same board again moves nothing`, () => {
+    const storage = memoryStorage();
+    const pinned = Object.fromEntries(Object.entries(places).map(([id, [x, y]]) => [id, [x, y, true, 0]]));
+    const view = open(good(nodes), pinned, storage);
+    const down = failing(nodes.filter((n) => n.id !== 'gone'));
+    view.show(down);
+    dragTo(view, 'b', to, 0);
+    const dropped = view.at();
+    view.show(down);
+    assert.deepEqual(view.at(), dropped, 'live');
+    assert.deepEqual(open(down, null, storage).at(), dropped, 'reopened');
+    assert.ok(saved(storage).nodes.gone, 'its place is kept');
+  });
+}
+
+// Codex 15.4: the drop makes a crossing while the card is missing. The answer that confirms it is gone shows the same board,
+// so the crossing stays until the board differs: drops stop making crossings elsewhere.
+test('a crossing a drop made while a source was down stays while the board stays the same, and goes when it differs', () => {
+  const nodes = [under('a', 'Not started'), card('gone', 'my-other-prs'), under('b', 'In progress'), card('far', 'could-pick-up')];
+  const storage = memoryStorage();
+  const view = open(good(nodes), { a: [0, 0, true, 0], gone: [1500, 0, true, 0], b: [400, 0, true, 0], far: [-1500, 0, true, 0] }, storage);
+  const without = nodes.filter((n) => n.id !== 'gone');
+  view.show(failing(without));
+  dragTo(view, 'b', 280, 0);
+  const dropped = view.at();
+  assert.equal(crossing(view).length, 1, 'the drop left the two subgroups crossing');
+  view.show(good(without));
+  assert.deepEqual(view.at(), dropped, 'recovered without it: the board on the screen did not change');
+  assert.equal(saved(storage).nodes.gone, undefined, 'its place is forgotten');
+  assert.deepEqual(open(good(without), null, storage).at(), dropped, 'and reopened');
+  view.show(good(change(without, 'far', { height: 170 })));
+  assert.deepEqual(crossing(view), [], 'a changed board is settled');
+});
+
+test('a source that fails, answers and fails again: each new board is settled, and each reopen moves nothing', () => {
+  const nodes = [under('a', 'Not started'), card('gone', 'my-other-prs', 200), under('b', 'In progress')];
+  const storage = memoryStorage();
+  const view = open(good(nodes), { a: [0, 0, false, 0], gone: [900, 0, false, 0], b: [500, 0, false, 0] }, storage);
+  const down = failing(nodes.filter((n) => n.id !== 'gone'));
+  const check = (board, label) => {
+    view.show(board);
+    assert.deepEqual(overlapping(view), [], `${label}: cards overlap`);
+    assert.deepEqual(crossing(view), [], `${label}: clouds cross`);
+    assert.deepEqual(open(board, null, storage).at(), view.at(), `${label}: a reopen moves cards`);
+  };
+  check(down, 'failed');
+  dragTo(view, 'b', 900, 0); // onto the missing card's kept place
+  check(good(nodes), 'answered again');
+  check(down, 'failed again');
+  check(good(nodes), 'and answered');
+});

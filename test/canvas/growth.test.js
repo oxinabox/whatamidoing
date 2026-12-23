@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import { buildBoard } from '../../src/model/board.js';
 import { installDom } from './fake-dom.js';
-import { createPositionStore } from '../../web/layout.js';
+import { createPositionStore, signatureOf } from '../../web/layout.js';
 import { bundleLayoutNodes } from './sweep-board.js';
 import { drawnOverlaps, memoryStorage, mount } from './sweep-helpers.js';
 
@@ -30,11 +30,13 @@ const build = (github, linear, minute) => {
   const board = buildBoard({ github, linear, errors: { github: null, linear: null }, now: `2026-12-22T10:0${minute}:00.000Z` });
   return { ...board, nodes: board.nodes.map((n) => ({ ...n, ...(n.kind === 'ticket' ? TICKET : PR) })) };
 };
-// Saves each bundle's place as pinned, as the page saves a drag: [x, y, pinned, tether, home, width, height, away].
+// Saves each bundle's place as pinned, as the page saves a drag: [x, y, pinned, tether, home, width, height, away],
+// with the signature of the board shown then.
 function savePlaces(storage, board, places) {
   const byId = new Map(board.nodes.map((n) => [n.id, n]));
   createPositionStore(storage).save({
     view: { x: 0, y: 0, k: 1 },
+    board: signatureOf(bundleLayoutNodes(board)),
     nodes: Object.fromEntries(Object.entries(places).map(([id, [x, y]]) => {
       const n = byId.get(id);
       return [id, [x, y, true, 0, `${n.group ?? ''}/${n.subgroup ?? ''}`, n.width, n.height, false]];
@@ -48,7 +50,7 @@ test('attaching PR #301 to ROCK-110 grows its bundle to 492 x 162, and no two cl
   const { github, linear } = threeTickets();
   const before = build(github, linear, 1);
   const storage = memoryStorage();
-  savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [306, 0], 'ticket:ROCK-110': [550, 300] });
+  savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [315, 0], 'ticket:ROCK-110': [575, 260] });
   const shown = mount(env, storage, before);
   assert.deepEqual([...drawnOverlaps(drawnNodes(before, shown), before.groups, new Set())], [], 'the board starts with no crossing');
 
@@ -67,7 +69,7 @@ test('two growing ticket-only bundles, a second Todo ticket with a PR of its own
   linear.data.issues.nodes.push(second);
   const before = build(github, linear, 1);
   const storage = memoryStorage();
-  savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [306, 0], 'ticket:ROCK-110': [550, 300], 'ticket:ROCK-150': [575, 520] });
+  savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [315, 0], 'ticket:ROCK-110': [575, 260], 'ticket:ROCK-150': [575, 520] });
   const shown = mount(env, storage, before);
   assert.deepEqual([...drawnOverlaps(drawnNodes(before, shown), before.groups, new Set())], [], 'the board starts with no crossing');
 

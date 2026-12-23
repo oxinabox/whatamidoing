@@ -11,14 +11,12 @@
 // Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, tether}, one per bundle, with the bundle's
 // id; x and y are centres.
 // In the page d3 is the vendored global; under node --test it comes from the package.
-import { blobPolygon, GROUP_PAD, hull, insidePolygon, SUB_PAD } from './blobs.js';
+import { blobOutline, blobPolygon, GROUP_PAD, hull, insidePolygon, SUB_PAD } from './blobs.js';
 
 const d3 = globalThis.d3 ?? (await import('d3'));
 
 export const GAP = 36; // air kept between bundles of a cluster, and the clearance a pushed bundle is left with
 export const BLOB_GAP = 24; // air kept between two outlines
-// The 8-step samples lie at most 3M/256 from the curve, M the largest second difference of a piece: 4.1 px measured, M 429 px.
-const CURVE_MARGIN = 5;
 export const PUSH_AIR = 10; // air a pushed bundle is left with: enough that two bundles never touch, as little as possible
 export const TETHER = 260; // a bundle dropped this far from the rest of its cloud leaves the cloud and hangs on an arm
 export const INSETS = { top: 150, right: 210, bottom: 40, left: 40 }; // the controls sit at the top right
@@ -652,12 +650,11 @@ function partsOf(body) {
 }
 
 // A cloud's bundles are settled one at a time, so none overlaps another. A body's parts are then placed, so no subgroup's
-// cloud crosses a sibling or a bundle of the body: when the body changed, or when `all` says the refresh changed the board.
-// A body whose inside moved is changed as a whole, so it is checked against every cloud and placed once, last.
-function settleInside(cloud, all = false) {
+// cloud crosses a sibling. A body whose inside moved is changed as a whole, so it is checked against every cloud.
+function settleInside(cloud) {
   const was = cloud.bundles.map((n) => [n.x, n.y]);
   placeInOrder(cloud.bundles.map((n) => ({ bundles: [n], pad: 0 })));
-  if (cloud.kind === 'body' && (all || changedOf(cloud))) placeInOrder(partsOf(cloud).map((p) => ({ ...p, forced: all })), false);
+  if (cloud.kind === 'body') placeInOrder(partsOf(cloud), false);
   if (cloud.bundles.some((n, i) => n.x !== was[i][0] || n.y !== was[i][1])) cloud.forced = true;
 }
 
@@ -677,13 +674,70 @@ function orderPieces(pieces) {
   });
 }
 
-// A cloud as it is drawn, grown by half of BLOB_GAP (or by `grow`) and taken as its convex hull: two such shapes apart keep
-// BLOB_GAP between their drawn outlines. Its anchor is the mean centre of its bundles, as solidOf's is.
-function drawnShape(rects, pad, grow = BLOB_GAP / 2) {
+// A cloud as it is drawn, grown by half of BLOB_GAP and taken as its convex hull: two such shapes apart keep BLOB_GAP between
+// their drawn outlines. A cloud so big that its samples fall further inside its curve than that is grown by their error.
+// Its anchor is the mean centre of its bundles, as solidOf's is.
+function drawnShape(rects, pad) {
   const cx = rects.reduce((s, r) => s + r.x + r.width / 2, 0) / rects.length;
   const cy = rects.reduce((s, r) => s + r.y + r.height / 2, 0) / rects.length;
-  const poly = hull(blobPolygon(rects, pad + grow)).map(([x, y]) => [x - cx, y - cy]);
+  let outline = blobOutline(rects, pad + BLOB_GAP / 2);
+  if (outline.error(8) > BLOB_GAP / 2) outline = blobOutline(rects, pad + outline.error(8));
+  const poly = hull(outline.polygon(8)).map(([x, y]) => [x - cx, y - cy]);
   return { x: cx, y: cy, poly, r: Math.max(...poly.map(([x, y]) => Math.hypot(x, y))) };
+}
+
+// Whether two drawn clouds cross. Their 8-step polygons are tried first: further apart than both can be from their curves,
+// the curves cannot cross. A closer pair is measured again with FINE px at most on each side, and that answer decides.
+const FINE = 0.5;
+// A cloud as that question sees it: its two polygons, each with its box and error, made when first asked for.
+function drawnOutline(rects, pad) {
+  let outline, coarse, fine;
+  const at = (steps) => {
+    const poly = outline.polygon(steps);
+    const xs = poly.map(([x]) => x), ys = poly.map(([, y]) => y);
+    return { poly, err: outline.error(steps), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  };
+  // The box the whole cloud lies in, from its cards alone, as blobs.js builds it: the cards' core corners, grown by the
+  // largest corner radius and a scallop's depth.
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, reach = 0;
+  for (const r of rects) {
+    const q = Math.min(r.width, r.height) / 2;
+    reach = Math.max(reach, Math.SQRT2 * q);
+    x0 = Math.min(x0, r.x + q); y0 = Math.min(y0, r.y + q);
+    x1 = Math.max(x1, r.x + r.width - q); y1 = Math.max(y1, r.y + r.height - q);
+  }
+  const spread = reach + pad + SCALLOP;
+  return {
+    box: { x0: x0 - spread, y0: y0 - spread, x1: x1 + spread, y1: y1 + spread },
+    coarse: () => coarse ??= at((outline = blobOutline(rects, pad), 8)),
+    fine: () => fine ??= at(outline.stepsWithin(FINE)),
+  };
+}
+// Whether two polygons come within their errors of each other, or one holds the other: no two clouds compared here nest.
+function near(A, B) {
+  const reach = A.err + B.err;
+  const x0 = Math.max(A.x0, B.x0) - reach, x1 = Math.min(A.x1, B.x1) + reach;
+  const y0 = Math.max(A.y0, B.y0) - reach, y1 = Math.min(A.y1, B.y1) + reach;
+  if (x0 > x1 || y0 > y1) return false;
+  // Two edges within reach both lie where the boxes, grown by it, overlap.
+  const edges = (poly) => poly.map((p, i) => [p, poly[(i + 1) % poly.length]])
+    .filter(([p, q]) => Math.max(p[0], q[0]) >= x0 && Math.min(p[0], q[0]) <= x1 && Math.max(p[1], q[1]) >= y0 && Math.min(p[1], q[1]) <= y1);
+  const eb = edges(B.poly);
+  return edges(A.poly).some(([p, q]) => eb.some(([r, s]) => segmentsWithin(p, q, r, s, reach)))
+    || insidePolygon(A.poly[0], B.poly) || insidePolygon(B.poly[0], A.poly);
+}
+const cross = (a, b) => boxesOverlap(a.box, b.box) && near(a.coarse(), b.coarse()) && near(a.fine(), b.fine());
+function segmentsWithin(p, q, r, s, reach) {
+  if (Math.min(p[0], q[0]) > Math.max(r[0], s[0]) + reach || Math.min(r[0], s[0]) > Math.max(p[0], q[0]) + reach
+    || Math.min(p[1], q[1]) > Math.max(r[1], s[1]) + reach || Math.min(r[1], s[1]) > Math.max(p[1], q[1]) + reach) return false;
+  const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  if (side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0) return true;
+  const off = (v, a, b) => {
+    const x = b[0] - a[0], y = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((v[0] - a[0]) * x + (v[1] - a[1]) * y) / (x * x + y * y || 1)));
+    return Math.hypot(v[0] - a[0] - t * x, v[1] - a[1] - t * y);
+  };
+  return off(p, r, s) <= reach || off(q, r, s) <= reach || off(r, p, q) <= reach || off(s, p, q) <= reach;
 }
 
 // A bundle on its own, as a shape: its rectangle, with no blob room round it.
@@ -699,35 +753,43 @@ function freeOffset(solid, blocked, placed) {
     const dx = p.x - solid.x, dy = p.y - solid.y;
     if (!blocked(dx, dy)) return { dx, dy };
   }
-  const right = Math.max(...placed.map((q) => boxOf(q.solid).x1));
+  const right = Math.max(...placed.map((q) => boxOf(q.solid()).x1));
   return { dx: right + BLOB_GAP - boxOf(solid).x0, dy: 0 };
 }
 
-// Unchanged pieces never move for each other's outlines, so a refresh that changes nothing moves nothing. A piece that
-// has to move counts as changed for the pieces after it.
-// On a refresh that changed the board (`refreshed`), two clouds that did not change may touch but not cross: they are compared
-// by their drawn outlines, without the air gap, each grown by CURVE_MARGIN to cover the 8-step samples.
-function placeInOrder(pieces, outlines = true, obstacles = [], refreshed = false) {
-  const placed = [...obstacles];
+const once = (make) => {
+  let made;
+  return () => (made ??= make());
+};
+const movedSolid = (s, dx, dy) => ({ ...s, x: s.x + dx, y: s.y + dy });
+
+// Two pieces that did not change stay, unless their cards overlap or their drawn clouds cross. A changed piece also keeps
+// BLOB_GAP from the others, and a piece that has to move counts as changed for the pieces after it.
+function placeInOrder(pieces, outlines = true) {
+  const placed = [];
   for (const piece of orderPieces(pieces)) {
     const { bundles, pad } = piece;
-    const solid = pad ? drawnShape(bundles.map(rectOf), pad) : piece.kind === 'float' ? solidOf(bundles.map(rectOf), 0) : rectShape(rectOf(bundles[0]));
-    const edge = pad && refreshed ? drawnShape(bundles.map(rectOf), pad, CURVE_MARGIN) : solid; // a refresh compares outlines, no gap
+    const rects = bundles.map(rectOf); // where the piece is now
+    // A hull is made only when asked for: most pieces are only compared by their drawn outlines.
+    const solid = once(() => (pad ? drawnShape(rects, pad) : piece.kind === 'float' ? solidOf(rects, 0) : rectShape(rects[0])));
+    const drawn = pad ? drawnOutline(rects, pad) : null; // only asked of pieces that did not move
     const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
     // A loose card dropped inside a group's cloud was dropped into that group: any cloud of the group may cover it.
-    const outlineHit = (dx, dy, q) => !(q.fixed && piece.kind !== 'tethered' && q.dropInto.has(piece.group)) && (outlines || (pad && q.pad)) && clash({ ...solid, x: solid.x + dx, y: solid.y + dy }, q.solid);
+    const outlineHit = (dx, dy, q) => !(q.fixed && piece.kind !== 'tethered' && q.dropInto.has(piece.group)) && (outlines || (pad && q.pad)) && clash(movedSolid(solid(), dx, dy), q.solid());
     const stays = piece.fixed || (changedOf(piece)
       ? !placed.some((q) => bundleHit(0, 0, q) || outlineHit(0, 0, q))
-      : !placed.some((q) => bundleHit(0, 0, q) || (q.changed && outlineHit(0, 0, q)) || (refreshed && !q.changed && pad && q.pad && clash(edge, q.edge))));
-    const { dx, dy } = stays ? { dx: 0, dy: 0 } : freeOffset(solid, (x, y) => placed.some((q) => bundleHit(x, y, q) || outlineHit(x, y, q)), placed);
+      : !placed.some((q) => bundleHit(0, 0, q) || (q.changed ? outlineHit(0, 0, q) : drawn && q.drawn && cross(drawn, q.drawn))));
+    const { dx, dy } = stays ? { dx: 0, dy: 0 } : freeOffset(solid(), (x, y) => placed.some((q) => bundleHit(x, y, q) || outlineHit(x, y, q)), placed);
     for (const n of bundles) { n.x += dx; n.y += dy; }
-    placed.push({ solid: { ...solid, x: solid.x + dx, y: solid.y + dy }, edge: { ...edge, x: edge.x + dx, y: edge.y + dy }, bundles, pad, changed: changedOf(piece) || !stays, fixed: piece.fixed === true, dropInto: piece.dropInto });
+    placed.push({ solid: once(() => movedSolid(solid(), dx, dy)), drawn, bundles, pad, changed: changedOf(piece) || !stays, fixed: piece.fixed === true, dropInto: piece.dropInto });
   }
-  return placed;
 }
 
 // The group and subgroup a bundle is in, as one string.
 export const homeOf = (n) => `${n.group ?? ''}/${n.subgroup ?? ''}`;
+
+// What makes a board the same board: every bundle's id, group, subgroup and size, in any order.
+export const signatureOf = (nodes) => JSON.stringify(nodes.map((n) => [n.id, n.group, n.subgroup ?? null, n.width, n.height]).sort());
 
 // The record the page keeps for each bundle: [x, y, pinned, tether, home, width, height, away]. `away` says the bundle's
 // subgroup is away, which is the one place an away subgroup is saved.
@@ -886,7 +948,6 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
   let cloud = null; // a cloud drag: {id, bundles (held), starts, away (at the start), delta, pending}
   let sizes = new Map(); // each bundle's size at the last graph
   let piecesBefore = []; // the pieces as they were drawn before the last graph: a card dropped into one of them may lie in it still
-  let goneInRefresh = false; // a bundle of the last graph before it is not in the new one
 
   const neighbours = (n) => (adj.get(n.id) ?? []).map((id) => byId.get(id)).filter((m) => m && m !== n);
 
@@ -1107,15 +1168,12 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
   }
 
   const layout = {
-    // `keepsMissing`: the page keeps the records of bundles missing from this graph, so they are not gone.
-    setGraph(nextNodes, nextLinks, nextGroups, nextAway, keepsMissing = false) {
+    setGraph(nextNodes, nextLinks, nextGroups, nextAway) {
       if (cloud) layout.cancelBlob(); // a refresh ends a cloud drag that has not been dropped: the bundles go back
       else if (!held) settleAtGoals(); // a drop whose drawing is still easing is where it was going
       job = null; // a placement still running is for the old graph
       // The clouds as they are drawn before this refresh: the old membership and sizes, and the places they have now.
       piecesBefore = piecesOf(nodes.map((n) => ({ ...n, ...sizes.get(n.id) })), groups, away);
-      const nextIds = new Set(nextNodes.map((n) => n.id));
-      goneInRefresh = !keepsMissing && nodes.some((n) => !nextIds.has(n.id));
       const drawnBefore = new Set(piecesBefore.map(outlineOf));
       nodes = nextNodes;
       links = nextLinks;
@@ -1188,8 +1246,10 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       settleDrop(n);
       onEnd([n]); // what the person dragged: what the drop moved besides is placed automatically
     },
-    separate() {
+    // `same`: the board is as it was when last settled, so nothing moves, whatever the saved records say.
+    separate({ same = false } = {}) {
       settleBody(nodes, groups, away);
+      if (same) return;
       const pieces = piecesOf(nodes, groups, away).map((p) => (p.kind === 'float' && p.bundles[0].pinned && !changedOf(p) ? { ...p, fixed: true } : p));
       const fixed = pieces.filter((p) => p.fixed);
       if (fixed.length) {
@@ -1197,11 +1257,8 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
           .map((p) => ({ group: p.group, poly: blobPolygon(p.bundles.map(rectOf), p.pad) }));
         for (const p of fixed) p.dropInto = new Set(clouds.filter((c) => insidePolygon([p.bundles[0].x, p.bundles[0].y], c.poly)).map((c) => c.group));
       }
-      // A refresh that changed the board (a bundle new, changed or gone) settles every body inside first, and then every pair
-      // of clouds is compared, not only the changed ones. A plain reload moves nothing.
-      const refreshed = goneInRefresh || nodes.some((n) => n.changed);
-      for (const p of pieces) if (p.kind === 'body' || p.kind === 'away') settleInside(p, refreshed);
-      placeInOrder(pieces, true, [], refreshed);
+      for (const p of pieces) if (p.kind === 'body' || p.kind === 'away') settleInside(p);
+      placeInOrder(pieces);
     },
     // A cancelled drag: every bundle goes back to where it was when the drag began, and nothing is dropped.
     cancel(n) {
@@ -1372,7 +1429,8 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
 
 // The place a stored view and bundle positions live. Version 3 is keyed by bundle, so the saves of version 2 are not read:
 // nearly every bundle changed its group.
-// {view, nodes: {bundleId: [x, y, pinned, tether, "group/subgroup", width, height, away]}, builtAt: newest board saved}.
+// {view, nodes: {bundleId: [x, y, pinned, tether, "group/subgroup", width, height, away]}, builtAt: newest board saved,
+// board: signatureOf the board last shown and settled}.
 export function createPositionStore(storage, key = 'whatamievendoing.canvas.3') {
   const empty = () => ({ view: null, nodes: {} });
   // A record is [x, y, pinned, tether, home, width, height, away], whole or dropped: every field of its kind, and a size above zero.

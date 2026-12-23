@@ -1,12 +1,23 @@
 // What the page draws, as polygons, for the tests to check: each blob's real outline from blobs.js's own blobShape, and
 // the pairs of outlines that cross. The layout itself never needs these.
-import { blobPolygon, GROUP_PAD, insidePolygon, SUB_PAD } from '../../web/blobs.js';
+import { blobPolygon, blobShape, GROUP_PAD, insidePolygon, SUB_PAD } from '../../web/blobs.js';
 import { blobsFor } from '../../web/layout.js';
 
-const LAYOUT_STEPS = 8; // the layout's own sampling of a curve piece
-const CURVE_STEPS = 40; // the curve, sampled far finer than the layout samples it, so a crossing the layout misses is seen here
-const BAND = 5; // the layout's polygon lies within this of the curve: 3M/256 bounds it (M the largest second difference), 4.1 px measured
-const NEAR = 2 * BAND; // polygons this far apart cannot cross on their curves, since each curve is within BAND of its polygon
+const COARSE_STEPS = 8; // samples a curve piece, for telling apart the pairs that are far from each other
+const CURVE_STEPS = 40; // at least this many for a closer pair, and more where the outline needs them
+const CURVE_ERROR = 0.5; // px such a polygon may lie from its curve
+
+// The largest second difference of a cubic piece's points, read from the path the page draws. A chord over 1/s of a piece
+// lies within 6 * bend / (8 s s) of it: the worst of this outline's own polygons, not a figure measured on examples.
+function bendOf(rects, pad) {
+  const n = blobShape(rects, pad).d.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
+  let bend = 0;
+  for (let i = 0; i + 7 < n.length; i += 6) {
+    for (const j of [i, i + 2]) bend = Math.max(bend, Math.hypot(n[j] - 2 * n[j + 2] + n[j + 4], n[j + 1] - 2 * n[j + 3] + n[j + 5]));
+  }
+  return bend;
+}
+const errorOf = (bend, steps) => (6 * bend) / (8 * steps * steps);
 
 const boxOf = (poly) => {
   const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
@@ -14,19 +25,21 @@ const boxOf = (poly) => {
 };
 
 // Every blob's real outline, as drawn: the cards it holds (tethered cards left out), padded as blobs.js pads. `poly` and `box`
-// are the layout's polygon; curveOf gives the fine curve, computed once when it is first asked for.
+// are the coarse polygon, within `err` of the curve; curveOf gives the fine one, computed once when it is first asked for.
 export function realOutlines(nodes, groups, away = new Set()) {
   return blobsFor(nodes, groups, away).filter((b) => b.rects.length).map((b) => {
     const pad = b.parent === null ? GROUP_PAD : SUB_PAD;
-    const poly = blobPolygon(b.rects, pad, LAYOUT_STEPS);
-    return { id: b.id, parent: b.parent, bundles: b.rects.length, poly, box: boxOf(poly), rects: b.rects, pad };
+    const poly = blobPolygon(b.rects, pad, COARSE_STEPS);
+    const bend = bendOf(b.rects, pad);
+    return { id: b.id, parent: b.parent, bundles: b.rects.length, poly, box: boxOf(poly), bend, err: errorOf(bend, COARSE_STEPS), rects: b.rects, pad };
   });
 }
 
 const curves = new WeakMap();
 export function curveOf(o) {
   if (!curves.has(o)) {
-    const poly = blobPolygon(o.rects, o.pad, CURVE_STEPS);
+    const steps = Math.max(CURVE_STEPS, Math.ceil(Math.sqrt((6 * o.bend) / (8 * CURVE_ERROR))));
+    const poly = blobPolygon(o.rects, o.pad, steps);
     curves.set(o, { poly, box: boxOf(poly) });
   }
   return curves.get(o);
@@ -76,18 +89,21 @@ const toSegment = (p, a, b) => {
 export function drawnGap(a, b) {
   const [A, B] = [curveOf(a), curveOf(b)];
   if (outlinesClash(A, B, false)) return 0;
-  return Math.min(...[[A, B], [B, A]].flatMap(([p, q]) => p.poly.flatMap((v) => q.poly.map((s, i) => toSegment(v, s, q.poly[(i + 1) % q.poly.length])))));
+  let gap = Infinity; // a loop, not Math.min of them all: two big outlines have more pairs than a call takes arguments
+  for (const [p, q] of [[A, B], [B, A]]) for (const v of p.poly) q.poly.forEach((s, i) => { gap = Math.min(gap, toSegment(v, s, q.poly[(i + 1) % q.poly.length])); });
+  return gap;
 }
 
-// Whether two layout polygons come within NEAR of each other, or meet. Only then do their curves need comparing. A point
-// within NEAR of the other polygon lies in the overlap of the boxes, grown by NEAR, so only the edges there are looked at.
+// Whether two coarse polygons come within their errors of each other, or meet. Only then do their curves need comparing. A
+// point that close to the other polygon lies in the overlap of the boxes, grown so, so only the edges there are looked at.
 function near(a, b) {
-  const over = overlapOf(a, b, NEAR);
+  const reach = a.err + b.err;
+  const over = overlapOf(a, b, reach);
   if (over.x0 > over.x1 || over.y0 > over.y1) return false;
   const ea = edgesWithin(a.poly, over), eb = edgesWithin(b.poly, over);
   for (const [p, q] of ea) for (const [r, s] of eb) if (segmentsMeet(p, q, r, s)) return true;
-  const within = (v, r, s) => v[0] >= Math.min(r[0], s[0]) - NEAR && v[0] <= Math.max(r[0], s[0]) + NEAR
-    && v[1] >= Math.min(r[1], s[1]) - NEAR && v[1] <= Math.max(r[1], s[1]) + NEAR && toSegment(v, r, s) < NEAR;
+  const within = (v, r, s) => v[0] >= Math.min(r[0], s[0]) - reach && v[0] <= Math.max(r[0], s[0]) + reach
+    && v[1] >= Math.min(r[1], s[1]) - reach && v[1] <= Math.max(r[1], s[1]) + reach && toSegment(v, r, s) <= reach;
   for (const [p, q] of ea) if (eb.some(([r, s]) => within(p, r, s) || within(q, r, s))) return true;
   for (const [r, s] of eb) if (ea.some(([p, q]) => within(r, p, q) || within(s, p, q))) return true;
   return false;
@@ -95,7 +111,7 @@ function near(a, b) {
 
 // The pairs of blobs whose real outlines cross. A group and its own subgroup may nest; nothing else may touch. A cloud
 // of one card may cross any other: it goes with its card, so it is not checked, unless `min` is 1. Every pair is checked
-// on its curves; the layout's polygons decide the pairs far enough apart, and `exact` checks every pair on its curves.
+// on its curves; the coarse polygons decide the pairs far enough apart, and `exact` checks every pair on its curves.
 export function crossingPairs(nodes, groups, away = new Set(), min = 2, { exact = false } = {}) {
   const list = realOutlines(nodes, groups, away).filter((b) => b.bundles >= min);
   const out = [];
