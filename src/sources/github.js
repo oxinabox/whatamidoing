@@ -33,12 +33,14 @@ const LIST = `query($q: String!, $cursor: String) {
 }`;
 
 // The details of listed PRs, a group at a time. `state` is only checked, never put in the snapshot.
+const commentSelection = (after = '') => `comments(first: 100${after}) { totalCount pageInfo { hasNextPage endCursor } nodes { author { __typename login } } }`;
+
 const DETAILS = `query($ids: [ID!]!) {
   nodes(ids: $ids) { ... on PullRequest {
     id state number title url bodyText isDraft createdAt updatedAt additions deletions
     baseRefName headRefName isCrossRepository
     author { __typename login avatarUrl }
-    comments(first: 100) { totalCount pageInfo { hasNextPage endCursor } nodes { author { __typename login } } }
+    ${commentSelection()}
     labels(first: 100) { nodes { name color } }
     repository { name nameWithOwner defaultBranchRef { name } }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -53,7 +55,7 @@ const TIMELINE_PAGE = `query($id: ID!, $cursor: String) {
 
 const COMMENTS_PAGE = `query($id: ID!, $cursor: String) {
   node(id: $id) { ... on PullRequest {
-    comments(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { author { __typename login } } }
+    ${commentSelection(', after: $cursor')}
   } }
 }`;
 

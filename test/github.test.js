@@ -60,25 +60,13 @@ function takePage(queues, id, cursor) {
 // Fields not listed here (commits, timelineItems, stack) are always given.
 const ASKABLE = ['id', 'state', 'number', 'title', 'url', 'bodyText', 'isDraft', 'createdAt', 'updatedAt', 'additions',
   'deletions', 'baseRefName', 'headRefName', 'isCrossRepository', 'author', 'comments', 'labels', 'repository'];
-// The braces of `field`'s selection in a query text, or '' when the query does not select it.
-function selectionOf(text, field) {
-  const found = new RegExp(`\\b${field}\\b(\\([^)]*\\))? *\\{`).exec(text);
-  if (!found) return '';
-  const open = found.index + found[0].length - 1;
-  let depth = 0;
-  for (let i = open; i < text.length; i += 1) {
-    if (text[i] === '{') depth += 1;
-    if (text[i] === '}') depth -= 1;
-    if (depth === 0) return text.slice(open, i + 1);
-  }
-  return '';
-}
-// A connection with only the parts its selection names, as GitHub answers it.
-const askedFor = (connection, selection) => Object.fromEntries(Object.entries(connection)
-  .filter(([k]) => new RegExp(`\\b${k}\\b`).test(selection)));
 const project = (node, selection) => Object.fromEntries(Object.entries(node)
-  .filter(([k]) => !ASKABLE.includes(k) || new RegExp(`\\b${k}\\b`).test(selection))
-  .map(([k, v]) => [k, k === 'comments' ? askedFor(v, selectionOf(selection, 'comments')) : v]));
+  .filter(([k]) => !ASKABLE.includes(k) || new RegExp(`\\b${k}\\b`).test(selection)));
+
+// The comments a query must ask for, on the first page and on a later one. Whitespace may differ.
+const commentFields = (args) => new RegExp(`comments\\(${args}\\)\\s*\\{\\s*totalCount\\s+pageInfo\\s*\\{\\s*hasNextPage\\s+endCursor\\s*\\}\\s*nodes\\s*\\{\\s*author\\s*\\{\\s*__typename\\s+login\\s*\\}\\s*\\}\\s*\\}`);
+const FIRST_COMMENTS = commentFields('first:\\s*100');
+const LATER_COMMENTS = commentFields('first:\\s*100,\\s*after:\\s*\\$cursor');
 
 function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
   const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], inFlight: 0, maxInFlight: 0 };
@@ -104,6 +92,7 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
       };
     }
     if (query.includes('nodes(ids')) {
+      if (!FIRST_COMMENTS.test(query)) throw new Error('details query does not ask for the comment fields');
       // A PR id the fake does not have answers null, as GitHub does for one that is gone.
       const selection = query.slice(query.indexOf('nodes(ids'), query.indexOf('commits('));
       return { nodes: vars.ids.map((id) => { const n = nodes.find((x) => x.id === id); return n ? project(n, selection) : null; }) };
@@ -147,8 +136,8 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
       return { node: { stack: { entries: takePage(more.stacks, vars.id, vars.cursor) } } };
     }
     if (query.includes('comments(first: 100, after')) {
-      if (!query.includes('after: $cursor')) throw new Error('comments query does not use its cursor');
-      return { node: { comments: askedFor(takePage(more.comments, vars.id, vars.cursor), selectionOf(query, 'comments')) } };
+      if (!LATER_COMMENTS.test(query)) throw new Error('comments page does not ask for the comment fields');
+      return { node: { comments: takePage(more.comments, vars.id, vars.cursor) } };
     }
     throw new Error(`fake GitHub has no answer for: ${query.slice(0, 60)}`);
   };
