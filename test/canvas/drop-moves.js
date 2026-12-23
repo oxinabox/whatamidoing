@@ -94,12 +94,13 @@ export function dropMoves(snap, nodes, groups, awayAfter, n, covered = new Set()
   const wholeClouds = [];
   for (const c of cloudsOf(nodes, groups, awayAfter)) {
     if (c.kind === 'float') continue;
-    const own = c.kind !== 'body' && c.kind !== 'little' && c.name === `${n.group}/${n.subgroup}`;
-    const ms = others.filter((m) => c.ids.includes(m.id) && !(own && covered.has(m.id)));
+    const ms = others.filter((m) => c.ids.includes(m.id));
     const vs = ms.map((m) => shift(m, snap));
     const whole = ms.length && vs.every(movedAt) && vs.every((v) => sameVector(v, vs[0]));
-    if (whole) { for (const m of ms) wholeOf.add(m.id); wholeClouds.push(c); }
-    // A subgroup or away subgroup moves as a whole: its bundles moving apart from one another is a split, a fault.
+    // The dropped bundle's own subgroup, when it covers a mate, may make room from mate to mate: it then counts as one cloud.
+    const ownStepped = covered.size > 0 && c.kind !== 'body' && c.kind !== 'little' && c.name === `${n.group}/${n.subgroup}` && vs.some(movedAt);
+    if (whole || ownStepped) { for (const m of ms) wholeOf.add(m.id); wholeClouds.push(c); }
+    // Any other subgroup or away subgroup moves as a whole: its bundles moving apart from one another is a split, a fault.
     else if (c.kind !== 'body' && c.kind !== 'little' && vs.some(movedAt)) faults.push(`${c.name} split: its bundles moved apart`);
   }
   const alone = moved.filter((m) => !wholeOf.has(m.id)).length;
