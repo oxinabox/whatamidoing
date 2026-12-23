@@ -14,7 +14,7 @@ test('a token that holds a whole border is the whole value where the canvas uses
 });
 
 test('only a framed bundle has a frame, and the frame takes a press, which drags the bundle', () => {
-  const framed = [...css('canvas.css').matchAll(/([^{}]+)\{[^}]*\}/g)].map((m) => m[1].trim()).filter((s) => s.includes('::before'));
+  const framed = [...css('canvas.css').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^}]*\}/g)].map((m) => m[1].trim()).filter((s) => s.includes('::before'));
   assert.ok(framed.length > 0, 'the frame is drawn');
   for (const selector of framed) assert.match(selector, /^\.framed /, selector);
   assert.match(css('canvas.css'), /\.canvas-column::before\s*\{[^}]*pointer-events:\s*auto/);
