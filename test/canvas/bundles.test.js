@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas, FRAME } from '../../web/canvas.js';
-import { LOOP_BOW, LOOP_ROOM, loopBow, loopRoom } from '../../web/links.js';
+import { linkCurve, LOOP_BOW, LOOP_ROOM, loopBow, loopRoom } from '../../web/links.js';
 import { memoryStorage } from './sweep-helpers.js';
 
 const env = installDom();
@@ -120,6 +120,40 @@ test('the cards in a column touch: the card below overlaps the one above by thei
   const [top, below] = columnsOf(bundleOf(view.cards, 'T1'))[0].children;
   assert.equal(below.offsetTop - top.offsetTop, 100 - FRAME.seam, 'no gap between them: the next card starts 3 px above the foot of this one');
 });
+
+test('a framed card offers its outer side at its row, and the top or bottom of the frame where it ends its column', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('T2', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1', 'T2'], prs: ['P1'] }]));
+  const r = view.seen.rects;
+  const sides = (id) => r.get(id).spots.map((s) => s.n.join(','));
+  assert.deepEqual(sides('T1'), ['-1,0', '0,-1'], 'the first ticket: its left side, and the top above it, not the joint');
+  assert.deepEqual(sides('T2'), ['-1,0', '0,1'], 'the last ticket: its left side, and the bottom below it');
+  assert.deepEqual(sides('P1'), ['1,0', '0,-1', '0,1'], 'the PR column is the shorter one, so its top and bottom are free too');
+  assert.deepEqual(r.get('T1').spots[0].p, [r.get('T1').x, r.get('T1').row], 'the left side is the frame\'s outer edge, at the ticket\'s row');
+});
+
+test('a link to a card on the right of a ticket ends on the ticket\'s outline, never at the joint under the PR column', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  const t = view.seen.rects.get('T1');
+  const blocker = { x: 2000, y: t.row, width: 240, height: 100, row: t.row };
+  const [x, y] = startOf(linkCurve(t, blocker));
+  const joint = t.x + t.width - FRAME.side;
+  assert.ok(x < joint, `the line ends at x ${x}, left of the joint at ${joint}`);
+  assert.ok(x === t.x || y === t.y || y === t.y + t.height, 'and on the frame\'s outline: its outer side, its top or its bottom');
+});
+
+test('two PRs in one column that link to the same card on their right get two lines, each from its own row', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr'), card('P2', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1', 'P2'] }]));
+  const [p1, p2] = [view.seen.rects.get('P1'), view.seen.rects.get('P2')];
+  const other = { x: 2000, y: 0, width: 240, height: 100, row: 50 };
+  const [, y1] = startOf(linkCurve(p1, other));
+  const [, y2] = startOf(linkCurve(p2, other));
+  assert.notEqual(y1, y2, 'their lines do not start at one place');
+});
+
+const startOf = (curve) => curve.d.match(/^M(-?[\d.]+) (-?[\d.]+)/).slice(1).map(Number);
 
 test('where the columns of a bundle differ in height, the shorter one is marked short and the bundle carries the step', () => {
   const view = open();

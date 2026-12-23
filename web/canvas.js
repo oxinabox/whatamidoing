@@ -47,6 +47,20 @@ function frameStep(item) {
     col.classList.toggle('short', step > 0 && short);
     col.style.setProperty('--grow', `${short ? grow : 0}px`);
   }
+  return grow;
+}
+// The places a link may end on a framed card, relative to its bundle, each with its outward normal. Its outer side, at its
+// row, always; its frame's top when it is the first card or its column is the shorter one, and its bottom when it is the
+// last card or its column is the shorter one. A link never ends at the joint, under the other column.
+function outlineSpots(card, column, grow) {
+  const outer = column.parentNode.children[0] === column; // tickets stand in the first column, PRs in the second
+  const cx = card.dx + card.width / 2, row = card.dy + card.height / 2;
+  const top = column.offsetTop - FRAME.top - grow, bottom = column.offsetTop + column.offsetHeight + FRAME.bottom + grow;
+  const short = column.classList.contains('short');
+  const spots = [{ p: [outer ? column.offsetLeft - FRAME.side : column.offsetLeft + column.offsetWidth + FRAME.side, row], n: [outer ? -1 : 1, 0] }];
+  if (column.children[0] === card.cell || short) spots.push({ p: [cx, top], n: [0, -1] });
+  if (column.children[column.children.length - 1] === card.cell || short) spots.push({ p: [cx, bottom], n: [0, 1] });
+  return spots;
 }
 
 export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null }) {
@@ -124,11 +138,15 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const r = rectOf(card.item.node);
     return { x: r.x + card.dx, y: r.y + card.dy, width: card.width, height: card.height };
   };
-  // Where a link ends: the frame of the card's column, so the line meets the outline and its arrowhead shows. `row` is
-  // the card's middle, where a loop leaves. A card with no frame ends at its own rectangle.
+  // Where a link ends: on a framed card, one of its spots on the frame's outline (see outlineSpots), chosen by links.js; any
+  // other card ends on its own rectangle. `row` is the card's middle, where a loop leaves; `ref` its centre.
   const linkRect = (card) => {
     const r = rectOf(card.item.node);
-    return { x: r.x + card.frame.dx, y: r.y + card.frame.dy, width: card.frame.width, height: card.frame.height, row: r.y + card.dy + card.height / 2 };
+    const spots = card.spots?.map((s) => ({ p: [r.x + s.p[0], r.y + s.p[1]], n: s.n }));
+    return {
+      x: r.x + card.frame.dx, y: r.y + card.frame.dy, width: card.frame.width, height: card.frame.height,
+      row: r.y + card.dy + card.height / 2, ...(spots && { spots, ref: [r.x + card.dx + card.width / 2, r.y + card.dy + card.height / 2] }),
+    };
   };
   const rectOfCard = (id) => (cards.has(id) ? cardRect(cards.get(id)) : null);
   const screenOf = (r) => ({ x: r.x * view.k + view.x, y: r.y * view.k + view.y, width: r.width * view.k, height: r.height * view.k });
@@ -903,6 +921,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     for (const item of items.values()) {
       item.node.width = item.element.offsetWidth;
       item.node.height = item.element.offsetHeight;
+      const grow = item.columns.length === 2 ? frameStep(item) : 0;
       for (const card of cardsOf(item)) {
         const column = card.cell.parentNode; // the cell's offsets are inside its column, the column's inside the bundle
         card.dx = column.offsetLeft + card.cell.offsetLeft;
@@ -913,9 +932,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         card.frame = item.columns.length === 2
           ? { dx: column.offsetLeft - FRAME.side, dy: column.offsetTop - FRAME.top, width: column.offsetWidth + 2 * FRAME.side, height: column.offsetHeight + FRAME.top + FRAME.bottom }
           : { dx: card.dx, dy: card.dy, width: card.width, height: card.height };
+        card.spots = item.columns.length === 2 ? outlineSpots(card, column, column.classList.contains('short') ? grow : 0) : null;
         syncStops(card);
       }
-      if (item.columns.length === 2) frameStep(item);
     }
     restoreFocus(held);
 

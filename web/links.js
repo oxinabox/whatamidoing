@@ -16,10 +16,11 @@ let instances = 0;
 
 const centre = (r) => [r.x + r.width / 2, r.y + r.height / 2];
 
-// The side of a rect nearest to a point, as its midpoint and outward normal.
+// The end of a link on a rect nearest to a point, as its point and outward normal. A framed card's rect has `spots`, its
+// places on the frame's outline, which are the choices; any other rect's are its four side midpoints.
 export function nearestSide(rect, [px, py]) {
   const { x, y, width: w, height: h } = rect;
-  const sides = [
+  const sides = rect.spots ?? [
     { p: [x + w / 2, y], n: [0, -1] },
     { p: [x + w / 2, y + h], n: [0, 1] },
     { p: [x, y + h / 2], n: [-1, 0] },
@@ -29,12 +30,12 @@ export function nearestSide(rect, [px, py]) {
   return sides.reduce((best, s) => (dist(s) < dist(best) ? s : best));
 }
 
-// Cubic curve between the nearest sides of two cards. Control points leave each side along its normal,
-// so the line leaves square. Two cards on one spot give a small loop, never NaN. A loop is { bow, side } (below).
+// Cubic curve between the nearest sides of two cards, each judged from the other's centre (`ref`). Control points leave
+// each side along its normal, so the line leaves square. Two cards on one spot give a small loop, never NaN. A loop is { bow, side } (below).
 export function linkCurve(from, to, loop) {
   if (loop) return loopCurve(from, to, loop);
-  const a = nearestSide(from, centre(to));
-  const b = nearestSide(to, centre(from));
+  const a = nearestSide(from, to.ref ?? centre(to));
+  const b = nearestSide(to, from.ref ?? centre(from));
   const gap = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
   const k = Math.min(180, Math.max(24, gap * 0.45));
   const c1 = [a.p[0] + a.n[0] * k, a.p[1] + a.n[1] * k];
