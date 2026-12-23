@@ -2,14 +2,14 @@
 // dragged in turn. Then the board is saved to the real store, shown again through the canvas, given three new cards and
 // shown again. Each check is on what the person sees: cards that overlap, outlines that cross, groups with cards but no
 // cloud, rows of cards, and how far the other cards move.
-/* global console, performance */
+/* global console */
 import assert from 'node:assert/strict';
 import { createLayout, createPositionStore, GROUP_TETHER, NO_TETHER, savedOf } from '../../web/layout.js';
 import {
   bundleLayoutNodes, bundleLinks, bundled, layoutNode, makeBoard, singles, subgroupOf, worstRows, ROWS_MAX,
 } from './sweep-board.js';
 import {
-  assertFloatingPlaced, assertSettled, CALL_MS, memoryStorage, mount, newOverlaps, settle,
+  assertFloatingPlaced, assertSettled, CALL_MS, cpuMs, memoryStorage, mount, newOverlaps, settle,
 } from './sweep-helpers.js';
 
 const DRAG = 250; // px each card is dragged, then dropped
@@ -44,7 +44,7 @@ function runSeed(env, seed) {
     const [dx, dy] = DIRS[i % DIRS.length];
     const before = new Map(nodes.map((m) => [m.id, { x: m.x, y: m.y }]));
     const sx = n.x, sy = n.y;
-    const t0 = performance.now();
+    const t0 = cpuMs();
     layout.hold(n);
     for (let s = 1; s <= DRAG / STEP; s++) {
       layout.move(n, sx + dx * STEP * s, sy + dy * STEP * s);
@@ -52,7 +52,7 @@ function runSeed(env, seed) {
     }
     layout.release(n);
     stats.callMs = Math.max(stats.callMs, settle(layout));
-    stats.dragMs = Math.max(stats.dragMs, performance.now() - t0);
+    stats.dragMs = Math.max(stats.dragMs, cpuMs() - t0);
     const want = { x: sx + dx * DRAG, y: sy + dy * DRAG };
     const err = Math.hypot(n.x - want.x, n.y - want.y);
     stats.dragErr = Math.max(stats.dragErr, err);
@@ -174,9 +174,9 @@ function runSeed(env, seed) {
 }
 
 export function runAndCheck(env, seeds) {
-  const t0 = performance.now();
+  const t0 = cpuMs();
   const all = seeds.map((s) => runSeed(env, s));
-  const total = performance.now() - t0;
+  const total = cpuMs() - t0;
   const moved = all.flatMap((s) => s.dragMoved);
   const avg = moved.reduce((a, b) => a + b, 0) / moved.length;
   const worst = Math.max(...moved);

@@ -1,6 +1,6 @@
 // Shared by the sweeps: running the layout to rest the way the frames do, the checks every settled board passes, what
 // is drawn (read back from the canvas's own blob list), and a store in memory.
-/* global performance */
+/* global process */
 import assert from 'node:assert/strict';
 import { blobsFor } from '../../web/layout.js';
 import { createCanvas } from '../../web/canvas.js';
@@ -10,14 +10,19 @@ import { cloudlessGroups, floatingInClouds, overlappingPairs } from './sweep-boa
 
 export const LAYOUT_MS = 4; // the canvas gives the layout this much of each frame
 export const CALL_MS = 60; // one layout call may not take longer than this: a runaway, not a frame budget (frames are timed in a browser)
+// The CPU time this process has used, in ms. A busy computer makes wall-clock time longer; the work a call does does not change.
+export const cpuMs = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
 
 // Runs the layout's work until it is at rest, one call at a time, as the frames do. Returns the longest call in ms.
 export function settle(layout) {
   let longest = 0;
   for (let guard = 0; ; guard++) {
-    const t0 = performance.now();
+    const t0 = cpuMs();
     const busy = layout.step(LAYOUT_MS);
-    longest = Math.max(longest, performance.now() - t0);
+    longest = Math.max(longest, cpuMs() - t0);
     if (!busy) return longest;
     assert.ok(guard < 100000, 'the layout never came to rest');
   }
@@ -136,9 +141,9 @@ export function mount(env, storage, board) {
   canvas.show(board);
   let longest = 0, t = 0;
   for (let guard = 0; env.pending() && guard < 20000; guard++) {
-    const t0 = performance.now();
+    const t0 = cpuMs();
     env.flush((t += 16));
-    longest = Math.max(longest, performance.now() - t0);
+    longest = Math.max(longest, cpuMs() - t0);
   }
   const cards = root.children[0].children.find((c) => c.className === 'canvas-bundles');
   // Each bundle's centre, as the page draws it: its element's place and size.
