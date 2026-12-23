@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { URL } from 'node:url';
-import { initials, renderCard, safeUrl, TURNS, tipPlacement } from '../web/cards.js';
+import { initials, renderCard, safeUrl, TURNS } from '../web/cards.js';
 
 // A tiny stand-in for the parts of the DOM that cards.js uses, so these tests call renderCard for real.
 class FakeElement {
@@ -120,9 +120,9 @@ test('the short name has kind, number, title, turn, CI and approval', () => {
     'PR rocket #102, Show import progress. Approved, waiting for CI. Approved. CI running. Auto-merge on.');
 });
 
-// The state icons: one round icon per state, with its tooltip, hidden from a screen reader.
-// A tooltip is a list of lines in a .tip, one .tip-line each; its text is the lines joined.
-const tipText = (item) => withClass(item, 'tip-line').map((line) => line.textContent).join('\n');
+// The state icons: one round icon per state, hidden from a screen reader. Its tooltip lines are carried in data-tip.
+const tipLines = (item) => JSON.parse(item.getAttribute('data-tip') ?? '[]');
+const tipText = (item) => tipLines(item).join('\n');
 const statesOf = (card) => withClass(card, 'state').map((state) => [state.children[0].getAttribute('data-icon'), tipText(state)]);
 
 // The start of each icon's drawn path, written out here by hand from the Octicons SVG files.
@@ -191,18 +191,17 @@ test('auto-merge off, or no auto-merge field, shows no merge icon and says nothi
   }
 });
 
-test('the state icons are hidden from a screen reader, and so are their tooltips', () => {
+test('the state icons are hidden from a screen reader; their lines are carried in data-tip for the canvas', () => {
   const card = render('pr:acme/rocket#108');
   assert.equal(withClass(card, 'state').length, 1, '#108 is not approved: CI passing is its one state');
   for (const state of withClass(card, 'state')) assert.equal(state.getAttribute('aria-hidden'), 'true');
-  assert.ok(withClass(card, 'tip').length > 0, 'the tooltips exist, so the check below is not empty');
-  for (const tip of withClass(card, 'tip')) assert.equal(tip.getAttribute('aria-hidden'), 'true');
+  assert.deepEqual(tipLines(withClass(card, 'state')[0]), ['CI passing']);
 });
 
-test('no icon on a card has a native title, so a tooltip is never shown twice; only the repo name keeps one', () => {
+test('no card draws a tooltip of its own: the canvas shows the one tooltip for the whole board', () => {
   for (const node of board.nodes) {
-    const titled = findAll(renderCard(node), (item) => item.getAttribute('title') !== null);
-    for (const item of titled) assert.ok(item.className.split(/\s+/).includes('repo'), `${node.id}: ${item.className} has a title`);
+    assert.equal(findAll(renderCard(node), (item) => item.className.split(/\s+/).includes('tip')).length, 0, node.id);
+    assert.equal(findAll(renderCard(node), (item) => item.getAttribute('title') !== null && !item.className.split(/\s+/).includes('repo')).length, 0, node.id);
   }
 });
 
@@ -216,23 +215,23 @@ test('the tooltip on an approved state names everyone who approved, or just Appr
   assert.deepEqual(statesOf(renderCard({ ...two, reviews: [] }))[0], ['check-circle', 'Approved']);
 });
 
-test('each reviewer has a tooltip with only that person: name, colon and verdict', () => {
-  const tips = withClass(render('pr:acme/rocket#108'), 'reviewer').map((reviewer) => withClass(reviewer, 'tip-line').map((line) => line.textContent));
-  assert.deepEqual(tips, [['alex: Changes requested'], ['review-bot[bot]: Commented'], ['sam: Commented']]);
+test('each reviewer carries a line with only that person: name, colon and verdict', () => {
+  const lines = withClass(render('pr:acme/rocket#108'), 'reviewer').map((reviewer) => tipLines(reviewer));
+  assert.deepEqual(lines, [['alex: Changes requested'], ['review-bot[bot]: Commented'], ['sam: Commented']]);
 });
 
-test('the comment count has a tooltip, with 1 comment or N comments', () => {
-  const tipOf = (id) => tipText(withClass(render(id), 'comments')[0]);
-  assert.equal(tipOf('pr:acme/rocket#101'), '2 comments');
-  assert.equal(tipOf('pr:acme/rocket#103'), '1 comment');
-  assert.equal(tipOf('pr:acme/engine#104'), '0 comments');
+test('the comment count carries 1 comment or N comments', () => {
+  const linesOf = (id) => tipLines(withClass(render(id), 'comments')[0]);
+  assert.deepEqual(linesOf('pr:acme/rocket#101'), ['2 comments']);
+  assert.deepEqual(linesOf('pr:acme/rocket#103'), ['1 comment']);
+  assert.deepEqual(linesOf('pr:acme/engine#104'), ['0 comments']);
 });
 
-test('every tooltip is made of plain text lines: a login is never read as markup', () => {
+test('every tooltip line is plain text: a login is never read as markup', () => {
   const node = { ...byId('pr:acme/rocket#108'), reviews: [{ login: '<b>x</b>', avatarUrl: null, verdict: 'approved', isBot: false }] };
   const card = renderCard(node);
   assert.ok(!findAll(card, (item) => item.tagName === 'b').length);
-  assert.equal(withClass(card, 'tip-line').some((line) => line.textContent === '<b>x</b>: Approved'), true);
+  assert.deepEqual(tipLines(withClass(card, 'reviewer')[0]), ['<b>x</b>: Approved']);
 });
 
 test('a reviewer mark shows its verdict icon: file-diff for changes, comment for a comment', () => {
@@ -353,51 +352,24 @@ test('the reviewer list is hidden until the card is focused by keyboard, then sh
   assert.deepEqual(declarationsFor('.card:hover .reviewer-list'), {});
 });
 
-test('a tooltip is hidden, never takes the pointer, and shows only over its own icon', () => {
-  assert.equal(declarationsFor('.tip').display, 'none');
-  assert.equal(declarationsFor('.tip')['pointer-events'], 'none');
-  for (const icon of ['.state', '.reviewer', '.comments']) assert.equal(declarationsFor(`${icon}:hover > .tip`).display, 'block', icon);
-  assert.deepEqual(declarationsFor('.card:hover .tip'), {});
-  assert.equal(declarationsFor('.tip')['font-family'], 'var(--font-text)');
-});
-
-test('a tip opens below its icon when it would leave the top of the window, and from the other corner at a side edge', () => {
-  const win = { width: 1000, height: 800 };
-  const inside = { left: 300, right: 500, top: 200, bottom: 260 };
-  assert.deepEqual(tipPlacement(inside, 'left', win), { below: false, end: 'left' });
-  assert.deepEqual(tipPlacement(inside, 'right', win), { below: false, end: 'right' });
-  assert.deepEqual(tipPlacement({ ...inside, top: -4 }, 'left', win), { below: true, end: 'left' });
-  assert.deepEqual(tipPlacement({ left: 700, right: 1020, top: 200, bottom: 260 }, 'left', win), { below: false, end: 'right' });
-  assert.deepEqual(tipPlacement({ left: -20, right: 200, top: 200, bottom: 260 }, 'right', win), { below: false, end: 'left' });
-});
-
-test('reviewer and comment tips open from their right corner, so they stay on the card', () => {
-  const opensRight = (item) => withClass(item, 'tip')[0].className.includes('tip-right');
-  const card101 = render('pr:acme/rocket#101');
-  assert.equal(opensRight(withClass(card101, 'comments')[0]), true, 'the comment tip opens right');
-  assert.equal(opensRight(withClass(card101, 'state')[0]), false, 'the approved tip opens left, from its icon');
-  for (const reviewer of withClass(render('pr:acme/rocket#108'), 'reviewer')) assert.equal(opensRight(reviewer), true);
-});
-
-test('a tip keeps its zoom-1 size on screen when the board is zoomed out, and grows with the board above zoom 1', () => {
-  assert.equal(declarationsFor('.tip').transform, 'scale(calc(1 / min(var(--zoom, 1), 1)))');
-  assert.equal(declarationsFor('.tip')['transform-origin'], 'left bottom');
-  assert.equal(declarationsFor('.tip.tip-right')['transform-origin'], 'right bottom');
-  assert.equal(declarationsFor('.tip.tip-below')['transform-origin'], 'left top');
-  assert.equal(declarationsFor('.tip.tip-right.tip-below')['transform-origin'], 'right top');
-  assert.equal(declarationsFor('.tip.tip-below').top, 'calc(100% + 6px)');
-});
-
-test('no tooltip shows while the board is being dragged', () => {
-  assert.equal(declarationsFor('.canvas-root.dragging .tip').display, 'none');
-});
-
-test('a tooltip uses the look of the reviewers list', () => {
+test('the one tooltip is hidden until the canvas opens it, never takes the pointer, and is styled like the reviewers list', () => {
+  assert.equal(declarationsFor('.card-tip').display, 'none');
+  assert.equal(declarationsFor('.card-tip.open').display, 'block');
+  assert.equal(declarationsFor('.card-tip')['pointer-events'], 'none');
+  assert.equal(declarationsFor('.card-tip')['font-family'], 'var(--font-text)');
   const list = declarationsFor('.reviewer-list');
-  const tip = declarationsFor('.tip');
+  const tip = declarationsFor('.card-tip');
   for (const property of ['border', 'border-radius', 'background', 'box-shadow', 'color']) assert.equal(tip[property], list[property], property);
 });
 
+test('the tooltip is above the board, its layers and its controls', () => {
+  assert.ok(Number(declarationsFor('.card-tip')['z-index']) > 5, 'the canvas layers and the controls stay below it');
+});
+
+test('while a tooltip is open the reviewers list is hidden, and the list never takes the pointer', () => {
+  assert.equal(declarationsFor('.canvas-root.tip-open .reviewer-list').display, 'none');
+  assert.equal(declarationsFor('.reviewer-list')['pointer-events'], 'none');
+});
 
 test('long reviewer names wrap inside the list instead of overflowing it', () => {
   const line = declarationsFor('.reviewer-line');
