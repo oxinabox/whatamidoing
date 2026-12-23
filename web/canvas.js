@@ -488,6 +488,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     root.classList.add('panning');
     const move = (ev) => {
       if (ev.pointerId !== id) return;
+      if (ev.buttons === 0) return end(ev, false); // no button held: the release was lost (the window lost focus)
       if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) >= SLOP) moved = true;
       view.x += ev.clientX - last.x;
       view.y += ev.clientY - last.y;
@@ -554,6 +555,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     };
     const move = (ev) => {
       if (ev.pointerId !== id) return;
+      if (ev.buttons === 0) return end(ev, false); // a lost release ends the drag where the bundle was last held
       pointer = { x: ev.clientX, y: ev.clientY };
       if (!moved) {
         if (Math.hypot(pointer.x - e.clientX, pointer.y - e.clientY) < SLOP) return;
@@ -614,6 +616,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     let moved = false;
     const move = (ev) => {
       if (ev.pointerId !== pid) return;
+      if (ev.buttons === 0) return end(ev, false); // a lost release ends the drag where the cloud was last held
       pointer = { x: ev.clientX, y: ev.clientY };
       if (!moved) {
         if (Math.hypot(pointer.x - grab.x, pointer.y - grab.y) < SLOP) return;
