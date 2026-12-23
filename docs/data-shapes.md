@@ -22,7 +22,7 @@ Timestamps are any valid ISO 8601 string, with or without milliseconds. Readers 
 |---|---|---|---|
 | `fetchedAt` | string | no | When the fetch ran. |
 | `viewer.login` | string | no | The person's GitHub login. |
-| `prs` | array of PR | no | Every open PR in the organisation. May be empty. |
+| `prs` | array of PR | no | Every open PR in the organisation whose repository is not archived. May be empty. |
 | `branches` | array of Branch | no | Candidate base branches. The board shows only the ones a shown PR merges into. |
 
 ### PR

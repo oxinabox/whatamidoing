@@ -293,7 +293,7 @@ async function listOpenPrs(graphql, org) {
   let cursor = null;
   let viewer = null;
   for (;;) {
-    const data = await graphql(LIST, { q: `org:${org} is:pr is:open`, cursor });
+    const data = await graphql(LIST, { q: `org:${org} is:pr is:open archived:false`, cursor });
     viewer = data.viewer;
     if (cursor === null && data.search.issueCount > MAX_SEARCH_RESULTS) {
       throw new Error(`${org} has ${data.search.issueCount} open PRs. GitHub search returns at most ${MAX_SEARCH_RESULTS}, so some would be missed.`);
