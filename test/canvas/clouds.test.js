@@ -405,6 +405,27 @@ test('any mix of saved tethers and away subgroups leaves every group a visible c
   }
 });
 
+test('a pinned bundle with BLOB_GAP of free space round its drawn outline keeps its place, on a reopen and on a refresh', () => {
+  const pr = inSub('pr', 'M', 'S', 0, 0);
+  pr.pinned = true;
+  const rock = card('rock', 'C', 380, 0, { pinned: true });
+  const all = groups('M', 'C');
+  const layout = createLayout({ away: ['M/S'] }); // the only bundle of M is away, so it comes home as M's body
+  layout.setGraph([pr, rock], [], all);
+  layout.separate(); // as the board does after each refresh
+  settle(layout);
+  const gap = () => {
+    const outlines = realOutlines([pr, rock], all, new Set(layout.away()));
+    return drawnGap(outlines.find((o) => o.id === 'M'), outlines.find((o) => o.id === 'C'));
+  };
+  assert.ok(gap() >= BLOB_GAP, `the drawn gap is ${gap()}, so the bundle has room`);
+  assert.equal(rock.x, 380, 'the reopen does not move the pinned bundle');
+  layout.setGraph([pr, rock], [], all);
+  layout.separate();
+  settle(layout);
+  assert.equal(rock.x, 380, 'a refresh does not move the pinned bundle');
+});
+
 test('a new card in a subgroup does not spread its cloud over a sibling', () => {
   const nodes = [inSub('s', 'g', 'S', 0, 0), inSub('t', 'g', 'T', 0, -300), inSub('u', 'g', 'U', 0, 300)];
   const added = inSub('n', 'g', 'S', 0, 0);

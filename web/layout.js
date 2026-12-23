@@ -622,6 +622,15 @@ function orderPieces(pieces) {
   });
 }
 
+// A cloud as it is drawn, grown by half of BLOB_GAP and taken as its convex hull: two such shapes apart keep BLOB_GAP
+// between their drawn outlines. Its anchor is the mean centre of its bundles, as solidOf's is.
+function drawnShape(rects, pad) {
+  const cx = rects.reduce((s, r) => s + r.x + r.width / 2, 0) / rects.length;
+  const cy = rects.reduce((s, r) => s + r.y + r.height / 2, 0) / rects.length;
+  const poly = hull(blobPolygon(rects, pad + BLOB_GAP / 2)).map(([x, y]) => [x - cx, y - cy]);
+  return { x: cx, y: cy, poly, r: Math.max(...poly.map(([x, y]) => Math.hypot(x, y))) };
+}
+
 // A bundle on its own, as a shape: its rectangle, with no blob room round it.
 function rectShape(r) {
   const w = r.width / 2, h = r.height / 2;
@@ -645,7 +654,7 @@ function placeInOrder(pieces, outlines = true, obstacles = []) {
   const placed = [...obstacles];
   for (const piece of orderPieces(pieces)) {
     const { bundles, pad } = piece;
-    const solid = pad || piece.kind === 'float' ? solidOf(bundles.map(rectOf), pad) : rectShape(rectOf(bundles[0]));
+    const solid = pad ? drawnShape(bundles.map(rectOf), pad) : piece.kind === 'float' ? solidOf(bundles.map(rectOf), 0) : rectShape(rectOf(bundles[0]));
     const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
     // A loose card dropped inside a group's cloud was dropped into that group: any cloud of the group may cover it.
     const outlineHit = (dx, dy, q) => !(q.fixed && piece.kind !== 'tethered' && q.dropInto.has(piece.group)) && (outlines || (pad && q.pad)) && clash({ ...solid, x: solid.x + dx, y: solid.y + dy }, q.solid);
