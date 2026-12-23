@@ -38,7 +38,7 @@ const DETAILS = `query($ids: [ID!]!) {
     id state number title url bodyText isDraft createdAt updatedAt additions deletions
     baseRefName headRefName isCrossRepository
     author { __typename login avatarUrl }
-    comments { totalCount }
+    comments(first: 100) { totalCount pageInfo { hasNextPage endCursor } nodes { author { __typename login } } }
     labels(first: 100) { nodes { name color } }
     repository { name nameWithOwner defaultBranchRef { name } }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -49,6 +49,12 @@ const DETAILS = `query($ids: [ID!]!) {
 
 const TIMELINE_PAGE = `query($id: ID!, $cursor: String) {
   node(id: $id) { ... on PullRequest { ${timeline(', after: $cursor')} } }
+}`;
+
+const COMMENTS_PAGE = `query($id: ID!, $cursor: String) {
+  node(id: $id) { ... on PullRequest {
+    comments(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { author { __typename login } } }
+  } }
 }`;
 
 const STACK_PAGE = `query($id: ID!, $cursor: String) {
@@ -105,8 +111,16 @@ async function stackOf(graphql, node) {
   };
 }
 
+// One entry per person who wrote a plain comment, sorted by login. A deleted account has no author, so it is left out.
+function authorsOf(comments) {
+  const byLogin = new Map();
+  for (const { author } of comments) if (author) byLogin.set(author.login, { __typename: author.__typename, login: author.login });
+  return [...byLogin.values()].sort((a, b) => (a.login < b.login ? -1 : 1));
+}
+
 async function prOf(graphql, node) {
   const timelineNodes = await allNodes(graphql, TIMELINE_PAGE, node.id, node.timelineItems, (d) => d.node.timelineItems);
+  const commentNodes = await allNodes(graphql, COMMENTS_PAGE, node.id, node.comments, (d) => d.node.comments);
   return {
     number: node.number,
     title: node.title,
@@ -121,7 +135,8 @@ async function prOf(graphql, node) {
     headRefName: node.headRefName,
     isCrossRepository: node.isCrossRepository,
     author: node.author,
-    comments: node.comments,
+    comments: { totalCount: node.comments.totalCount },
+    commentAuthors: authorsOf(commentNodes),
     labels: node.labels,
     repository: node.repository,
     ci: ciOf(node.commits.nodes[0]?.commit.statusCheckRollup),
