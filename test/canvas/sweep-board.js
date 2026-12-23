@@ -4,6 +4,7 @@
 // strict card overlap, not the layout's internal spacing.
 import { blobsFor, separation, solidOf } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
+import { LOOP_ROOM } from '../../web/links.js';
 
 export const ROWS_WINDOW = 20; // px: cards whose top or left edges are this close count as sharing an edge
 export const ROWS_MAX = 3; // most cards of a cluster of 6 or more that may share one edge
@@ -138,7 +139,8 @@ export function bundleLayoutNodes(board) {
   const byId = new Map(board.nodes.map((n) => [n.id, n]));
   return board.bundles.map((b) => {
     const columns = [b.tickets, b.prs].filter((ids) => ids.length).map((ids) => ids.map((id) => byId.get(id)));
-    const width = columns.reduce((sum, col) => sum + Math.max(...col.map((n) => n.width)), 0) + COLUMN_GAP * (columns.length - 1);
+    const loops = board.links.some((l) => l.kind === 'stack' && b.prs.includes(l.source) && b.prs.includes(l.target));
+    const width = columns.reduce((sum, col) => sum + Math.max(...col.map((n) => n.width)), 0) + COLUMN_GAP * (columns.length - 1) + (loops ? LOOP_ROOM : 0);
     const height = Math.max(...columns.map((col) => col.reduce((sum, n) => sum + n.height, 0) + CELL_GAP * (col.length - 1)));
     const first = byId.get(b.tickets[0] ?? b.prs[0]);
     return {

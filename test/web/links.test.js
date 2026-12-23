@@ -2,9 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
-import { nearestSide, linkCurve, nameOf, linkName, lineStyle, createLinks } from '../../web/links.js';
+import { nearestSide, linkCurve, nameOf, linkName, lineStyle, createLinks, LOOP_BOW } from '../../web/links.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
+// The points of a path "M x y C x1 y1 x2 y2 x3 y3", sampled along its length.
+function sample(d) {
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = d.match(/-?[\d.]+/g).map(Number);
+  const at = (t) => {
+    const u = 1 - t;
+    const p = (a, b, c, e) => u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t ** 3 * e;
+    return [p(x0, x1, x2, x3), p(y0, y1, y2, y3)];
+  };
+  return Array.from({ length: 101 }, (_, i) => at(i / 100));
+}
 const stack = { kind: 'stack', source: 'pr:acme/rocket#120', target: 'pr:acme/rocket#121' };
 const done = { kind: 'blocked-by', source: 'ticket:ROCK-101', target: 'ticket:ROCK-133', resolved: true };
 const blocked = { kind: 'blocked-by', source: 'a', target: 'b' };
@@ -60,6 +70,19 @@ test('a link leaves the facing side of one card and enters the facing side of th
   const { d } = linkCurve(rect(0, 0, 200, 100), rect(500, 200, 200, 100));
   assert.match(d, /^M200 50 C/);
   assert.match(d, / 500 250$/);
+});
+
+test('a stack link inside one bundle leaves and enters the right edges and bows out to the right of the column', () => {
+  const from = rect(0, 0, 240, 100);
+  const to = rect(0, 150, 240, 100);
+  const { d, mid } = linkCurve(from, to, 240);
+  const pts = sample(d);
+  const xs = pts.map(([x]) => x);
+  assert.deepEqual(pts[0], [240, 50], 'leaves the right edge of the source');
+  assert.deepEqual(pts[100], [240, 200], 'enters the right edge of the target');
+  assert.ok(Math.min(...xs) >= 240 - 0.5, 'never goes back over the column');
+  assert.ok(Math.abs(Math.max(...xs) - (240 + LOOP_BOW)) < 1, 'bows out to LOOP_BOW past the column');
+  assert.ok(Math.abs(mid[0] - (240 + LOOP_BOW)) < 1 && Math.abs(mid[1] - 125) < 1, 'the label sits at the middle of the curve');
 });
 
 test('two cards on one spot give a finite loop out of the top side', () => {

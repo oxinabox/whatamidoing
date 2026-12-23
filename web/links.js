@@ -1,5 +1,5 @@
 // Links between cards: smooth curves from the nearest side of each card.
-// createLinks(svg, { onFollow, front }) returns { update({ links, rects, activeId, scale }) }:
+// createLinks(svg, { onFollow, front }) returns { update({ links, rects, activeId, scale, loops }) }:
 //   svg       holds the links, under the cards.
 //   front     a second svg above the cards. The active card's links, and any link under the pointer or
 //             keyboard focus, are copied there so they come to the front. Required.
@@ -8,6 +8,7 @@
 //   rects     Map of card id to { x, y, width, height }, in world units.
 //   activeId  the hovered or focused card, or null.
 //   scale     the zoom. Lines keep a minimum width on screen; labels and ticks keep their size.
+//   loops     Map of link id to the x of its bundle's PR column edge, for stack links that loop out to the right of it.
 // update() runs every frame and reuses one element per link. The geometry is pure (tested in node).
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -31,7 +32,8 @@ export function nearestSide(rect, [px, py]) {
 
 // Cubic curve between the nearest sides of two cards. Control points leave each side along its normal,
 // so the line leaves square. Two cards on one spot give a small loop, never NaN.
-export function linkCurve(from, to) {
+export function linkCurve(from, to, loopX = null) {
+  if (loopX !== null) return loopCurve(from, to, loopX);
   const a = nearestSide(from, centre(to));
   const b = nearestSide(to, centre(from));
   const gap = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
@@ -41,6 +43,21 @@ export function linkCurve(from, to) {
   const mid = [0, 1].map((i) => (a.p[i] + 3 * c1[i] + 3 * c2[i] + b.p[i]) / 8);
   const d = `M${f(a.p[0])} ${f(a.p[1])} C${f(c1[0])} ${f(c1[1])} ${f(c2[0])} ${f(c2[1])} ${f(b.p[0])} ${f(b.p[1])}`;
   return { d, mid };
+}
+
+// A stack link between two PRs of one bundle loops out to the right of the bundle's PR column, instead of between the
+// cards. It bows LOOP_BOW past the column, and its bundle leaves LOOP_ROOM on the right for it and the label.
+export const LOOP_BOW = 56;
+export const LOOP_ROOM = 112;
+
+// The loop: leaves the right edge of the source and enters the right edge of the target, both on the column edge loopX.
+function loopCurve(from, to, loopX) {
+  const a = [from.x + from.width, from.y + from.height / 2];
+  const b = [to.x + to.width, to.y + to.height / 2];
+  // Control points at 4/3 of the bow put the curve's middle exactly LOOP_BOW past the column.
+  const c = loopX + (LOOP_BOW * 4) / 3;
+  const d = `M${f(a[0])} ${f(a[1])} C${f(c)} ${f(a[1])} ${f(c)} ${f(b[1])} ${f(b[0])} ${f(b[1])}`;
+  return { d, mid: [(a[0] + 6 * c + b[0]) / 8, (a[1] + b[1]) / 2] };
 }
 
 // A branch id is branch:owner/repo:name. Other ids are shown after their prefix.
@@ -147,7 +164,7 @@ export function createLinks(svg, { onFollow, front: above }) {
   svg.append(defs, underLayer);
   above.append(frontLayer);
   const entries = new Map();
-  let last = { rects: new Map(), activeId: null, scale: 1 };
+  let last = { rects: new Map(), activeId: null, scale: 1, loops: new Map() };
 
   function style(entry) {
     const { link } = entry;
@@ -217,7 +234,7 @@ export function createLinks(svg, { onFollow, front: above }) {
     }
   }
 
-  function place(entry, { rects, activeId, scale }) {
+  function place(entry, { rects, activeId, scale, loops }) {
     const { link } = entry;
     const from = rects.get(link.source);
     const to = rects.get(link.target);
@@ -229,7 +246,7 @@ export function createLinks(svg, { onFollow, front: above }) {
       syncClone(entry, false);
       return;
     }
-    const { d, mid } = linkCurve(from, to);
+    const { d, mid } = linkCurve(from, to, loops.get(link.id) ?? null);
     const ls = lineStyle(link, scale);
     setLine(entry.line, d, ls);
     entry.halo.setAttribute('d', d);
@@ -243,9 +260,9 @@ export function createLinks(svg, { onFollow, front: above }) {
     syncClone(entry, touches || entry.pointed || entry.focused, d, ls);
   }
 
-  function update({ links, rects, activeId = null, scale }) {
+  function update({ links, rects, activeId = null, scale, loops = new Map() }) {
     if (!(scale > 0)) throw new TypeError('update needs scale, the zoom');
-    last = { rects, activeId, scale };
+    last = { rects, activeId, scale, loops };
     const keep = new Set();
     let prev = null;
     for (const link of links) {

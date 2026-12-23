@@ -3,6 +3,7 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 // A bundle's layout as canvas.css gives it: its columns side by side, each column's cells stacked, and the columns
 // centred on each other. The gaps are the ones canvas.css sets. The fake has no CSS, so the offsets are worked out here.
+import { LOOP_ROOM } from '../../web/links.js';
 const COLUMN_GAP = 16, CELL_GAP = 12;
 function bundleLayout(bundle) {
   if (!bundle?.classList?.contains('canvas-bundle')) return null;
@@ -23,7 +24,9 @@ function bundleLayout(bundle) {
     }
     left += column.width + COLUMN_GAP;
   }
-  return { width: Math.max(0, left - COLUMN_GAP), height, at };
+  // A bundle with a stack loop keeps LOOP_ROOM on its right, as canvas.css pads it.
+  const room = bundle.classList.contains('has-loop') ? LOOP_ROOM : 0;
+  return { width: Math.max(0, left - COLUMN_GAP) + room, height, at };
 }
 
 class FakeEvent {

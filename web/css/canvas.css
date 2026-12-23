@@ -40,6 +40,8 @@
   align-items: center;
   gap: 16px;
 }
+/* A stack link between two PRs of this bundle loops out past its PR column. 112px is LOOP_ROOM in web/links.js. */
+.canvas-bundle.has-loop { padding-right: 112px; }
 .canvas-column {
   display: flex;
   flex-direction: column;

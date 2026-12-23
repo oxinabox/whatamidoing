@@ -7,7 +7,7 @@ import {
   homeOf, placeNew, rectOf, savedOf, takeNext, unionOf,
 } from './layout.js';
 import { createMinimap } from './minimap.js';
-import { linkName } from './links.js';
+import { linkName, LOOP_ROOM } from './links.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const MIN_FOLLOW_K = 0.9; // a followed link ends at this zoom or more, so the titles stay readable
@@ -48,6 +48,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   const items = new Map(); // bundle id -> { id, node, element, columns: [[card]], pose }
   const cards = new Map(); // card id -> { id, data, element, cell, item, dx, dy, width, height, stopSig }
   let groups = [], links = [];
+  let loopItems = new Map(); // a looped stack link's id to the bundle item it loops in
   let sources = null; // the board's account of its sources; null before the first board
   let builtAt; // when the board on the screen was built
   let blobList = [], rects = new Map();
@@ -181,7 +182,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     }
     blobList = blobsFor(nodes, groups, new Set(layout.away()));
     blobs.update(blobList, view.k);
-    lines.update({ links, rects, activeId: activeId(), scale: view.k });
+    const loops = new Map([...loopItems].map(([id, item]) => [id, item.node.x + item.node.width / 2 - LOOP_ROOM]));
+    lines.update({ links, rects, activeId: activeId(), scale: view.k, loops });
     minimap.cards([...cards.values()].map((card) => ({ rect: cardRect(card), group: card.item.node.group })));
   }
 
@@ -836,6 +838,15 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       if (redrawn || columns.flat().map((c) => c.id).join() !== before) arrange(item, columns);
     }
     links = board.links.filter((l) => cards.has(l.source) && cards.has(l.target));
+    // A stack link between two PRs of one bundle loops out past the bundle's PR column, so the bundle leaves room for it.
+    const prsOf = new Map(board.bundles.map((b) => [b.id, new Set(b.prs)]));
+    loopItems = new Map(links.flatMap((l) => {
+      const item = cards.get(l.source).item;
+      const prs = prsOf.get(item.id);
+      return l.kind === 'stack' && prs?.has(l.source) && prs.has(l.target) ? [[l.id, item]] : [];
+    }));
+    const looped = new Set(loopItems.values());
+    for (const item of items.values()) item.element.classList.toggle('has-loop', looped.has(item));
     // The layout pulls bundles together by the links between them. A link inside one bundle has nothing to pull.
     const bundleLinks = links
       .map((l) => ({ source: cards.get(l.source).item.id, target: cards.get(l.target).item.id }))
