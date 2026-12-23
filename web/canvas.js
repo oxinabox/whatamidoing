@@ -117,8 +117,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   controls.className = 'canvas-controls';
   const bar = document.createElement('div');
   bar.className = 'canvas-bar';
-  const tip = createTip(root); // the one tooltip, last in the root so it is above the world and the controls
-  root.append(world, controls, tip.el);
+  root.append(world, controls);
+  const tip = createTip(root); // the one tooltip, beside the root so it is above the status pill too
 
   const layout = createLayout({ onEnd: settled, reduced });
   const blobs = createBlobs(blobLayer, { titles: titleLayer });

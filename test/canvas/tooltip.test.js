@@ -11,20 +11,28 @@ let env = installDom();
 const GROUPS = [{ id: 'g', title: 'Group G' }];
 const CARD = { width: 200, height: 110 };
 
-// A card with one icon whose lines are its tooltip. The icons are kept by id, so a test can place and hover them.
-function setup({ lines = { a: ['Approved by alex'], b: ['CI passing'] }, width = 1440, height = 900 } = {}) {
+// Card a holds one icon of each kind, and card b one state icon; each icon's lines are its tooltip. The icons are kept by
+// key (a card id for a state, 'reviewer' and 'comments' for those), so a test can place and hover any of them.
+function setup({ lines = {}, width = 1440, height = 900 } = {}) {
   env = installDom();
+  const L = { a: ['Approved by alex'], b: ['CI passing'], reviewer: ['alex: Approved'], comments: ['2 comments'], ...lines };
   const root = env.newRoot(width, height);
+  const host = env.document.createElement('div'); // the page's body: the root and the tooltip beside it
+  host.append(root);
   const icons = {};
+  const iconOf = (cls, key) => {
+    const icon = env.document.createElement('span');
+    icon.className = cls;
+    icon.setAttribute('data-tip', JSON.stringify(L[key] ?? ['Line']));
+    icons[key] = icon;
+    return icon;
+  };
   const renderCard = (data) => {
     const card = env.document.createElement('a');
     card.className = 'card';
     card.size = { ...CARD };
-    const icon = env.document.createElement('span');
-    icon.className = 'state';
-    icon.setAttribute('data-tip', JSON.stringify(lines[data.id] ?? ['Line']));
-    card.append(icon);
-    icons[data.id] = icon;
+    if (data.id === 'a') card.append(iconOf('state', 'a'), iconOf('reviewer', 'reviewer'), iconOf('comments', 'comments'));
+    else card.append(iconOf('state', data.id));
     return card;
   };
   const storage = { getItem: () => null, setItem() {} };
@@ -43,9 +51,9 @@ function setup({ lines = { a: ['Approved by alex'], b: ['CI passing'] }, width =
   };
   canvas.show(board());
   env.runFrames();
-  const tip = root.children.find((c) => c.classList.contains('card-tip'));
+  const tip = host.children.find((c) => c.classList.contains('card-tip'));
   tip.size = { width: 200, height: 40 };
-  return { root, canvas, icons, tip, board, world: root.children[0] };
+  return { root, host, canvas, icons, tip, board, world: root.children[0] };
 }
 
 const place = (icon, left, top, width = 22, height = 22) => {
@@ -210,9 +218,33 @@ test('it does not open while the board is being panned or dragged', () => {
   assert.equal(isOpen(tip), false, 'dragging');
 });
 
-test('the tooltip is a child of the root, not of the zoomed world, and no icon has a listener of its own', () => {
-  const { root, icons, tip, world } = setup();
-  assert.ok(root.children.includes(tip));
+test('the tooltip sits beside the root, not in it or the zoomed world, and no icon has a listener of its own', () => {
+  const { root, host, icons, tip, world } = setup();
+  assert.ok(host.children.includes(tip));
+  assert.ok(!root.children.includes(tip));
   assert.ok(!world.children.includes(tip));
   assert.equal(icons.a.listeners.size, 0, 'one delegated listener on the root serves every icon');
+});
+
+test('a reviewer or a comment count opens the tooltip with its own line, as a state icon does', () => {
+  const { root, icons, tip } = setup();
+  for (const [key, line] of [['reviewer', 'alex: Approved'], ['comments', '2 comments']]) {
+    place(icons[key], 600, 400);
+    hover(root, icons[key]);
+    assert.equal(isOpen(tip), true, key);
+    assert.deepEqual(linesOf(tip), [line], key);
+    leave(root, icons[key]);
+  }
+});
+
+test('a press keeps the tooltip shut until the button is released, whatever the pointer does: a 1 px move, then a drag', () => {
+  const { root, icons, tip } = setup();
+  place(icons.a, 600, 400);
+  hover(root, icons.a);
+  assert.equal(isOpen(tip), true);
+  root.dispatchEvent(new FakeEvent('pointerdown', { target: icons.a, button: 0, buttons: 1, pointerId: 2, ...at(icons.a), timeStamp: 0 }));
+  for (const dx of [1, 2, 9]) root.dispatchEvent(new FakeEvent('pointermove', { target: icons.a, relatedTarget: null, buttons: 1, ...at(icons.a, dx) }));
+  assert.equal(isOpen(tip), false, 'still held: nothing opens');
+  root.dispatchEvent(new FakeEvent('pointermove', { target: icons.a, relatedTarget: null, buttons: 0, ...at(icons.a, 10) }));
+  assert.equal(isOpen(tip), true, 'released, and a real move over the icon opens it again');
 });

@@ -59,6 +59,7 @@ const withClass = (root, name) => findAll(root, (node) => node.className.split(/
 
 const board = JSON.parse(await readFile(new URL('./fixtures/board.json', import.meta.url), 'utf8'));
 const cardsCss = await readFile(new URL('../web/css/cards.css', import.meta.url), 'utf8');
+const statusCss = await readFile(new URL('../web/css/status.css', import.meta.url), 'utf8');
 const cardsJs = await readFile(new URL('../web/cards.js', import.meta.url), 'utf8');
 const tokensMd = await readFile(new URL('../css/tokens.md', import.meta.url), 'utf8');
 
@@ -440,8 +441,15 @@ test('the one tooltip is hidden until the canvas opens it, never takes the point
   for (const property of ['border', 'border-radius', 'background', 'box-shadow', 'color']) assert.equal(tip[property], list[property], property);
 });
 
-test('the tooltip is above the board, its layers and its controls', () => {
-  assert.ok(Number(declarationsFor('.card-tip')['z-index']) > 5, 'the canvas layers and the controls stay below it');
+test('the tooltip is above the status pill, which sits beside the canvas, so it is fixed beside the root too', () => {
+  const statusZ = Number(/\.board-status \{[^}]*z-index: (\d+)/.exec(statusCss)[1]);
+  assert.ok(Number(declarationsFor('.card-tip')['z-index']) > statusZ, 'z-index of the tooltip beats the status pill');
+  assert.equal(declarationsFor('.card-tip').position, 'fixed', 'a root is its own stacking context; a tooltip beside it is not inside it');
+});
+
+test('a verdict mark sits on its own reviewer: the reviewer is its positioned box, not the card', () => {
+  assert.equal(declarationsFor('.reviewer').position, 'relative');
+  assert.equal(declarationsFor('.mark').position, 'absolute');
 });
 
 test('while a tooltip is open the reviewers list is hidden, and the list never takes the pointer', () => {
