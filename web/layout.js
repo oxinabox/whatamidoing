@@ -116,18 +116,55 @@ function projectOn(s, ux, uy) {
   return [lo + base, hi + base];
 }
 
+// Each polygon's edge normals, and its extent along each: worked out once per polygon, as a moved solid keeps its polygon.
+const axesCache = new WeakMap();
+function axesOf(poly) {
+  let axes = axesCache.get(poly);
+  if (!axes) {
+    axes = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (!len) continue;
+      const ux = -(q[1] - p[1]) / len, uy = (q[0] - p[0]) / len;
+      let lo = Infinity, hi = -Infinity;
+      for (const [px, py] of poly) {
+        const v = px * ux + py * uy;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      axes.push({ ux, uy, lo, hi });
+    }
+    axesCache.set(poly, axes);
+  }
+  return axes;
+}
+// The low and high ends of a solid along an axis, as it is placed: set by extentOn, so no array is made for each axis.
+const ext = { lo: 0, hi: 0 };
+function extentOn(s, ux, uy) {
+  let lo = Infinity, hi = -Infinity;
+  for (const [px, py] of s.poly) {
+    const v = px * ux + py * uy;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  const base = s.x * ux + s.y * uy;
+  ext.lo = lo + base;
+  ext.hi = hi + base;
+}
+
 // The smallest move of A that leaves it `gap` clear of B, as [dx, dy]; null when they are clear already. Separating
 // axis test on the two convex shapes: the axis that needs the least move decides.
 export function separation(A, B, gap) {
   let best = null, least = Infinity;
-  for (const P of [A, B]) {
-    const n = P.poly.length;
-    for (let i = 0; i < n; i++) {
-      const p = P.poly[i], q = P.poly[(i + 1) % n];
-      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (!len) continue;
-      const ux = -(q[1] - p[1]) / len, uy = (q[0] - p[0]) / len;
-      const [a0, a1] = projectOn(A, ux, uy), [b0, b1] = projectOn(B, ux, uy);
+  for (let side = 0; side < 2; side++) {
+    const P = side ? B : A, Q = side ? A : B;
+    for (const { ux, uy, lo, hi } of axesOf(P.poly)) {
+      const pBase = P.x * ux + P.y * uy;
+      const p0 = lo + pBase, p1 = hi + pBase;
+      extentOn(Q, ux, uy);
+      const q0 = ext.lo, q1 = ext.hi;
+      const a0 = side ? q0 : p0, a1 = side ? q1 : p1, b0 = side ? p0 : q0, b1 = side ? p1 : q1;
       const up = b1 + gap - a0; // move A along the axis by this to clear B on the far side
       const down = b0 - gap - a1; // or by this to clear it on the near side
       if (up <= 0 || down >= 0) return null;
@@ -137,7 +174,23 @@ export function separation(A, B, gap) {
   }
   return best;
 }
-const clash = (A, B) => Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r && separation(A, B, 0) !== null;
+// Two solids clash when they share area. The boxes are tried first: for convex shapes the box test is exact, so it only saves work.
+const clash = (A, B) => Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r && boxesMeet(A, B) && separation(A, B, 0) !== null;
+// A solid's box relative to its anchor, worked out once per polygon: a moved solid keeps its polygon, so its box moves with it.
+const relBoxes = new WeakMap();
+function relBoxOf(s) {
+  let b = relBoxes.get(s.poly);
+  if (!b) {
+    const xs = s.poly.map(([x]) => x), ys = s.poly.map(([, y]) => y);
+    b = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    relBoxes.set(s.poly, b);
+  }
+  return b;
+}
+function boxesMeet(A, B) {
+  const a = relBoxOf(A), b = relBoxOf(B);
+  return A.x + a.x0 < B.x + b.x1 && B.x + b.x0 < A.x + a.x1 && A.y + a.y0 < B.y + b.y1 && B.y + b.y0 < A.y + a.y1;
+}
 // A solid's bounding box, to skip the separating-axis test for shapes that are far apart.
 const boxOf = (s) => {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -596,18 +649,18 @@ function partsOf(body) {
   ];
 }
 
-// A cloud's bundles are settled one at a time, so none overlaps another. A changed body's parts are then placed, so no
-// subgroup's cloud crosses a sibling or a bundle of the body.
-function settleInside(cloud) {
+// A cloud's bundles are settled one at a time, so none overlaps another. A body's parts are then placed, so no subgroup's
+// cloud crosses a sibling or a bundle of the body: when the body changed, or when `all` says the refresh changed the board.
+// A body whose inside moved is changed as a whole, so it is checked against every cloud and placed once, last.
+function settleInside(cloud, all = false) {
+  const was = cloud.bundles.map((n) => [n.x, n.y]);
   placeInOrder(cloud.bundles.map((n) => ({ bundles: [n], pad: 0 })));
-  if (cloud.kind === 'body' && changedOf(cloud)) placeInOrder(partsOf(cloud), false);
+  if (cloud.kind === 'body' && (all || changedOf(cloud))) placeInOrder(partsOf(cloud).map((p) => ({ ...p, forced: all })), false);
+  if (cloud.bundles.some((n, i) => n.x !== was[i][0] || n.y !== was[i][1])) cloud.forced = true;
 }
 
 // A bundle that changed: new, moved to another group or subgroup, or a different size from when it was saved.
 const changedOf = (p) => p.forced === true || p.bundles.some((n) => n.changed);
-
-// A bundle at the size it was saved at, so what lay inside a cloud before a refresh is still known.
-const wasOf = (n) => ({ ...n, width: n.was?.width ?? n.width, height: n.was?.height ?? n.height });
 
 // A piece as it is drawn: its padding, and each bundle's place and size. Two pieces with the same key draw the same outline.
 const outlineOf = (p) => `${p.pad}|${p.bundles.map((n) => [n.id, n.x, n.y, n.width, n.height].join()).sort().join(';')}`;
@@ -827,6 +880,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
   let easing = false; // some drawn bundle is still on its way to its goal
   let cloud = null; // a cloud drag: {id, bundles (held), starts, away (at the start), delta, pending}
   let sizes = new Map(); // each bundle's size at the last graph
+  let piecesBefore = []; // the pieces as they were drawn before the last graph: a card dropped into one of them may lie in it still
 
   const neighbours = (n) => (adj.get(n.id) ?? []).map((id) => byId.get(id)).filter((m) => m && m !== n);
 
@@ -1052,7 +1106,8 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       else if (!held) settleAtGoals(); // a drop whose drawing is still easing is where it was going
       job = null; // a placement still running is for the old graph
       // The clouds as they are drawn before this refresh: the old membership and sizes, and the places they have now.
-      const drawnBefore = new Set(piecesOf(nodes.map((n) => ({ ...n, ...sizes.get(n.id) })), groups, away).map(outlineOf));
+      piecesBefore = piecesOf(nodes.map((n) => ({ ...n, ...sizes.get(n.id) })), groups, away);
+      const drawnBefore = new Set(piecesBefore.map(outlineOf));
       nodes = nextNodes;
       links = nextLinks;
       groups = nextGroups;
@@ -1129,17 +1184,14 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       const pieces = piecesOf(nodes, groups, away).map((p) => (p.kind === 'float' && p.bundles[0].pinned && !changedOf(p) ? { ...p, fixed: true } : p));
       const fixed = pieces.filter((p) => p.fixed);
       if (fixed.length) {
-        const clouds = piecesOf(nodes.map(wasOf), groups, away).filter((p) => p.kind === 'body' || p.kind === 'away')
+        const clouds = piecesBefore.filter((p) => p.kind === 'body' || p.kind === 'away')
           .map((p) => ({ group: p.group, poly: blobPolygon(p.bundles.map(rectOf), p.pad) }));
         for (const p of fixed) p.dropInto = new Set(clouds.filter((c) => insidePolygon([p.bundles[0].x, p.bundles[0].y], c.poly)).map((c) => c.group));
       }
-      for (const p of pieces) if (p.kind === 'body' || p.kind === 'away') settleInside(p);
-      const bodies = pieces.filter((p) => p.kind === 'body');
-      const at = bodies.map((p) => p.bundles.map((n) => [n.x, n.y]));
-      const placed = placeInOrder(pieces);
-      bodies.forEach((p, i) => {
-        if (p.bundles.some((n, j) => n.x !== at[i][j][0] || n.y !== at[i][j][1])) placeInOrder(partsOf(p).map((q) => ({ ...q, forced: true })), false, placed.filter((r) => r.bundles !== p.bundles));
-      });
+      // A refresh that brings any change settles every body inside first; a plain reload moves nothing.
+      const refreshed = nodes.some((n) => n.changed);
+      for (const p of pieces) if (p.kind === 'body' || p.kind === 'away') settleInside(p, refreshed);
+      placeInOrder(pieces);
     },
     // A cancelled drag: every bundle goes back to where it was when the drag began, and nothing is dropped.
     cancel(n) {
