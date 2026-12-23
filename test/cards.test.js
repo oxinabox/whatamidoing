@@ -116,10 +116,43 @@ test('the short name has kind, number, title, turn, CI and approval', () => {
     'PR rocket #106, Load the config file. Waiting for reviewer. CI passing.');
   assert.equal(render('pr:acme/rocket#101').getAttribute('aria-label'),
     'PR rocket #101, Retry failed uploads. Ready to merge. Approved. CI passing.');
+  assert.equal(render('pr:acme/rocket#102').getAttribute('aria-label'),
+    'PR rocket #102, Show import progress. Approved, waiting for CI. Approved. CI running. Auto-merge on.');
 });
 
 // The state icons: one round icon per state, with its tooltip, hidden from a screen reader.
 const statesOf = (card) => withClass(card, 'state').map((state) => [state.children[0].getAttribute('data-icon'), state.getAttribute('title')]);
+
+// The start of each icon's drawn path, written out here by hand from the Octicons SVG files.
+// A blank or wrong icon fails on what it draws, not only on its name.
+const DRAWN_START = {
+  'check-circle': 'M0 8a8 8 0 1 1 16 0',
+  check: 'M13.78 4.22',
+  x: 'M3.72 3.72',
+  'dot-fill': 'M8 4a4 4 0 1 1 0 8',
+  'git-merge': 'M5.45 5.154',
+  'file-diff': 'M1 1.75C1 .784',
+  comment: 'M1 2.75C1 1.784',
+};
+
+function assertDrawn(svg) {
+  const name = svg.getAttribute('data-icon');
+  const paths = findAll(svg, (node) => node.tagName === 'path').map((path) => path.getAttribute('d'));
+  assert.ok(paths.length > 0, `${name} draws no path`);
+  assert.ok(paths[0].startsWith(DRAWN_START[name]), `${name} draws "${paths[0].slice(0, 24)}", not its Octicon`);
+}
+
+test('every state and reviewer mark draws its own Octicon, not a blank', () => {
+  const drawn = new Set();
+  for (const id of ['pr:acme/rocket#101', 'pr:acme/rocket#102', 'pr:acme/rocket#103', 'pr:acme/rocket#108', 'branch:acme/rocket:feat/done-thing']) {
+    const card = render(id);
+    for (const svg of [...withClass(card, 'state'), ...withClass(card, 'mark')].map((item) => item.children[0])) {
+      assertDrawn(svg);
+      drawn.add(svg.getAttribute('data-icon'));
+    }
+  }
+  assert.deepEqual([...drawn].sort(), Object.keys(DRAWN_START).sort(), 'every Octicon in the table is drawn by some fixture card');
+});
 
 test('an approved PR with CI passing shows a check-circle and a check, each with its tooltip', () => {
   const card = render('pr:acme/rocket#101');
