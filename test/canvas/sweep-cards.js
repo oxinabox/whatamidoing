@@ -161,14 +161,17 @@ function runSeed(env, seed) {
     const at = reopened.at.get(n.id);
     assert.ok(Math.abs(at.x - n.x) < 0.01 && Math.abs(at.y - n.y) < 0.01, `seed ${seed}: ${n.id} moved when the page was reopened after bundles went`);
   }
-  // A tether changes only when its group is left with no body: its nearest tethered bundle then comes home (settleBody).
-  const awayAfter = new Set(storedL.away);
-  const isBody = (m) => m.tether === NO_TETHER && !(m.subgroup != null && awayAfter.has(`${m.group}/${m.subgroup}`));
+  // The one tether change a removal may make: a group that loses every bundle of its main cloud gets one tethered bundle
+  // back into it. Worked out from the state before the removal. A new arm, or any other change, fails.
+  const mainBefore = (g) => before.filter((m) => m.group === g && m.tether === NO_TETHER && !(m.subgroup != null && awayBefore.has(`${m.group}/${m.subgroup}`)));
+  const cameBack = new Set();
   for (const n of afterL) {
     const was = before.find((m) => m.id === n.id).tether;
     if (n.tether === was) continue;
-    assert.ok(was === GROUP_TETHER && n.tether === NO_TETHER && !afterL.some((m) => m !== n && m.group === n.group && isBody(m)),
-      `seed ${seed}: ${n.id} changed its tether on a refresh`);
+    const main = mainBefore(n.group);
+    assert.ok(was === GROUP_TETHER && n.tether === NO_TETHER && main.length > 0 && main.every((m) => gone.has(m.id)) && !cameBack.has(n.group),
+      `seed ${seed}: ${n.id} changed its tether on a removal`);
+    cameBack.add(n.group);
   }
   return stats;
 }
