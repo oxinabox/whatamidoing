@@ -3,14 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installDom, FakeEvent } from './fake-dom.js';
-import { createCanvas } from '../../web/canvas.js';
+import { createCanvas, FRAME } from '../../web/canvas.js';
 import { LOOP_BOW, LOOP_ROOM, loopBow, loopRoom } from '../../web/links.js';
 import { memoryStorage } from './sweep-helpers.js';
 
 const env = installDom();
 const KEY = 'whatamievendoing.canvas.3';
 const GROUPS = [{ id: 'my-in-progress', title: 'Mine' }, { id: 'could-review', title: 'Could review' }];
-const GAP = 16; // the gap between a bundle's two columns, as canvas.css sets it
+const GAP = 0; // the two columns of a bundle touch
 
 const card = (id, kind, extra = {}) => ({
   id, kind, title: id, url: `https://example.test/${id}`, group: 'my-in-progress', subgroup: null, extra: false,
@@ -94,9 +94,22 @@ test('a pair is one bundle: a ticket beside its PR, and no line is drawn between
   view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
   assert.equal(view.cards.children.length, 1);
   const bundle = bundleOf(view.cards, 'T1');
-  assert.equal(bundle.offsetWidth, 240 + GAP + 240);
+  assert.equal(bundle.offsetWidth, 240 + GAP + 240 + 2 * FRAME.side);
   assert.equal(view.seen.rects.get('P1').x - view.seen.rects.get('T1').x, 240 + GAP);
   assert.deepEqual(view.seen.links, [], 'the renderer gets no link for the pair');
+});
+
+test('two columns are one framed piece: they touch, and the frame lies inside the bundle\'s size', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  const bundle = bundleOf(view.cards, 'T1');
+  const r = view.seen.rects;
+  assert.equal(r.get('P1').x, r.get('T1').x + 240, 'the PR column starts where the ticket column ends');
+  const origin = topLeft(bundle);
+  assert.equal(r.get('T1').x - origin.x, FRAME.side, 'the frame\'s left edge is the bundle\'s');
+  assert.equal(origin.x + bundle.offsetWidth - (r.get('P1').x + 240), FRAME.side, 'and its right edge');
+  assert.equal(r.get('T1').y - origin.y, FRAME.top, 'its top edge');
+  assert.equal(origin.y + bundle.offsetHeight - (r.get('T1').y + 100), FRAME.bottom, 'its bottom, deeper for the cards\' own edge');
 });
 
 test('a stack link between two PRs in one bundle reaches the renderer, from one card to the other', () => {
@@ -166,7 +179,7 @@ test('a stack link between two PRs of one bundle loops out past their column, an
     [link('P1', 'P2')],
   ));
   assert.equal(view.seen.links[0].loop, LOOP_BOW, 'the renderer is told how far the link loops');
-  assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 16 + 240 + LOOP_ROOM, 'the bundle is its columns plus the loop\'s room');
+  assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 240 + 2 * FRAME.side + LOOP_ROOM, 'the bundle is its columns plus the loop\'s room');
 });
 
 test('a loop over more cards bows further, and the bundle leaves room for the widest', () => {
@@ -179,7 +192,7 @@ test('a loop over more cards bows further, and the bundle leaves room for the wi
   const bow = Object.fromEntries(view.seen.links.map((l) => [l.id, l.loop]));
   assert.equal(bow['stack:P202->P201'], loopBow(0), 'over no card between, the usual bow');
   assert.equal(bow['stack:P203->P201'], loopBow(1), 'over 202, one card between, a bow further out');
-  assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 16 + 240 + loopRoom(loopBow(1)), 'the bundle leaves room for the widest loop');
+  assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 240 + 2 * FRAME.side + loopRoom(loopBow(1)), 'the bundle leaves room for the widest loop');
 });
 
 test('a stack link between two bundles does not loop', () => {
@@ -190,7 +203,7 @@ test('a stack link between two bundles does not loop', () => {
     [link('P1', 'P2')],
   ));
   assert.notEqual(view.seen.links[0].loop, true, 'no loop');
-  assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 16 + 240, 'no room is reserved');
+  assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 240 + 2 * FRAME.side, 'no room is reserved');
 });
 
 test('a card added to a bundle on refresh joins its column, and the bundle keeps its place', () => {

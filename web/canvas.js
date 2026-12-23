@@ -38,6 +38,8 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 // The cards of a bundle, the tickets' column first.
 const cardsOf = (item) => item.columns.flat();
+// The frame round a bundle's two columns, in px outside each column's box: the margins canvas.css gives the columns.
+export const FRAME = { side: 7, top: 7, bottom: 15 };
 
 export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null }) {
   const store = createPositionStore(storage);
@@ -877,8 +879,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       item.node.width = item.element.offsetWidth;
       item.node.height = item.element.offsetHeight;
       for (const card of cardsOf(item)) {
-        card.dx = card.cell.offsetLeft;
-        card.dy = card.cell.offsetTop;
+        const column = card.cell.parentNode; // the cell's offsets are inside its column, the column's inside the bundle
+        card.dx = column.offsetLeft + card.cell.offsetLeft;
+        card.dy = column.offsetTop + card.cell.offsetTop;
         card.width = card.element.offsetWidth;
         card.height = card.element.offsetHeight;
         syncStops(card);

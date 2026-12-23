@@ -31,21 +31,36 @@
 }
 /* A bundle is one piece: its tickets in a column on the left, its PRs in a column on the right, and the columns centred
    on each other. A column holds one cell per card; the cell is the card and its link stops. The canvas reads each cell's
-   offset when it measures the bundle, so no column is worked out in script. */
+   offset within its column, and the column's offset within the bundle, when it measures the bundle. */
 .canvas-bundle {
   position: absolute;
   left: 0;
   top: 0;
   display: flex;
   align-items: center;
-  gap: 16px;
 }
 .canvas-column {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-/* The gaps between a bundle's cards are not the bundle: a press there reaches the link line drawn under them. */
+/* Two columns touch, and one frame goes round both. The frame is each column's own shape, drawn behind the cards and
+   reaching 7 px out on each side and 15 px below, so its room is the column's margin and the bundle's size counts it.
+   The margins and the frame's reach below are the same numbers: FRAME in web/canvas.js. A bundle of one column has none. */
+.canvas-bundle:has(.canvas-column + .canvas-column) { isolation: isolate; }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column { gap: 10px; margin: 7px 0 15px; }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column:first-child { margin-left: 7px; }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column:last-child { margin-right: 7px; }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column::before {
+  content: '';
+  position: absolute;
+  inset: -7px -7px -15px;
+  border-radius: var(--bundle-radius);
+  background: var(--ink);
+  z-index: -2;
+  pointer-events: auto; /* the frame takes a press, which drags the bundle */
+}
 .canvas-bundle, .canvas-column { pointer-events: none; }
 .canvas-cell { position: relative; pointer-events: auto; }
 /* A focused card's link buttons hang into the gap below it, so the card comes above its neighbour. */

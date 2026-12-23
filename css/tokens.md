@@ -18,6 +18,7 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 | `--panel-bg` | any | `background` of the header and status panels |
 | `--border` | any | `border` of panels, cards and group frames |
 | `--radius` | any | corner radius of panels, cards and buttons |
+| `--bundle-radius` | any | corner radius of the one frame round a bundle's two columns |
 | `--panel-shadow` | any | `box-shadow` of panels and cards |
 | `--ink` | colour | text on a panel |
 | `--ink-soft` | colour | quieter text on a panel: times, counts, error text |

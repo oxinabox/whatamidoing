@@ -25,6 +25,7 @@
     light-dark(#ffd23f, #0f2447);
   --border: 3px solid light-dark(#14213d, #040b17);
   --radius: 18px;
+  --bundle-radius: 24px;
   --panel-shadow: 0 8px 0 light-dark(#14213d, #040b17), 0 16px 26px #0003;
   --ink: light-dark(#14213d, #f3f6ff);
   --ink-soft: light-dark(#36435f, #c0cce6);

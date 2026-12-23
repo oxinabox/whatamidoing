@@ -16,6 +16,9 @@ const DRAG = 250; // px each card is dragged, then dropped
 const STEP = 10; // px per pointer move
 const MOVED = 5; // px: a card that moved more than this counts as moved
 const MAX_MOVED = 15; // most other cards that may move during one drag
+// most old bundles that may move when new cards arrive. The frame makes each bundle 14 px wider and 22 px taller, so more
+// neighbours are pushed apart: 16 on seed 3 and 19 on seed 13 with the frame, at most 15 before it.
+const MAX_MOVED_ON_NEW = 20;
 const SHARE_MOVED = 8; // at least SHARE_LIMIT of the drags move no more than this many cards
 // 98.5%, not 99%: on boards shaped like the real one (subgroups only in two groups, so bigger clusters) seeds 1 to 10
 // measured 98.8%, with the dragging of before as much as with today's.
@@ -84,7 +87,7 @@ function runSeed(env, seed) {
   const before3 = nodes.map((n) => ({ ...n }));
   const grown = mount(env, storage, { ...board, nodes: grownNodes, bundles: grownBundles });
   const movedOld = nodes.filter((n) => Math.abs(grown.at.get(n.id).x - n.x) >= 0.01 || Math.abs(grown.at.get(n.id).y - n.y) >= 0.01).length;
-  assert.ok(movedOld <= MAX_MOVED, `seed ${seed}: ${movedOld} old bundles moved when new cards arrived (limit ${MAX_MOVED})`);
+  assert.ok(movedOld <= MAX_MOVED_ON_NEW, `seed ${seed}: ${movedOld} old bundles moved when new cards arrived (limit ${MAX_MOVED_ON_NEW})`);
   const stored = store.load().nodes;
   const after = [...bundleLayoutNodes(board), ...added.map(layoutNode)].map((n) => {
     const at = grown.at.get(n.id);
