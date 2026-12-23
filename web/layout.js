@@ -1,38 +1,39 @@
-// Card layout for the canvas, in two jobs. Job A places a board that has nothing saved, from the inside out: the
-// cards of one repo settle as a loose cluster (d3-force), each cluster's outline becomes a solid piece placed in
-// its group, and the groups are placed last. It runs in slices, one per frame. Job B moves one card by hand with no
-// simulation: the held card follows the pointer, its direct links follow softly, and cards it really overlaps are
+// Bundle layout for the canvas, in two jobs. Job A places a board that has nothing saved, from the inside out: the
+// bundles of one repo settle as a loose cluster (d3-force), each cluster's outline becomes a solid piece placed in
+// its group, and the groups are placed last. It runs in slices, one per frame. Job B moves one bundle by hand with no
+// simulation: the held bundle follows the pointer, its direct links follow softly, and bundles it really overlaps are
 // pushed the shortest way. A drop is final, and an outline that would cross another is kept apart by a tether.
 // Job C moves a whole cloud by hand (placeAround): every piece's place is worked out from the drag's start alone, and
 // each is placed once. The board is made of pieces (piecesOf): a group's body, an away subgroup's cloud, a tethered
-// card, a card with no group. Whatever draws, pushes, saves or is checked reads those pieces.
-// New cards go to the free space nearest their repo. Also the pure helpers the canvas and the tests share: blob
+// bundle, a bundle with no group. Whatever draws, pushes, saves or is checked reads those pieces.
+// New bundles go to the free space nearest their repo. Also the pure helpers the canvas and the tests share: blob
 // membership, framing, edge hints and position storage.
-// Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, tether}; x and y are centres.
+// Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, tether}, one per bundle, with the bundle's
+// id; x and y are centres.
 // In the page d3 is the vendored global; under node --test it comes from the package.
-import { GROUP_PAD, SUB_PAD, hull } from './blobs.js';
+import { blobOutline, blobPolygon, GROUP_PAD, hull, insidePolygon, SUB_PAD } from './blobs.js';
 
 const d3 = globalThis.d3 ?? (await import('d3'));
 
-export const GAP = 36; // air kept between cards of a cluster, and the clearance a pushed card is left with
+export const GAP = 36; // air kept between bundles of a cluster, and the clearance a pushed bundle is left with
 export const BLOB_GAP = 24; // air kept between two outlines
-export const PUSH_AIR = 10; // air a pushed card is left with: enough that two cards never touch, as little as possible
-export const TETHER = 260; // a card dropped this far from the rest of its cloud leaves the cloud and hangs on an arm
+export const PUSH_AIR = 10; // air a pushed bundle is left with: enough that two bundles never touch, as little as possible
+export const TETHER = 260; // a bundle dropped this far from the rest of its cloud leaves the cloud and hangs on an arm
 export const INSETS = { top: 150, right: 210, bottom: 40, left: 40 }; // the controls sit at the top right
-// A card's tether. NO_TETHER: the card is in its cloud (its group's body, or its away subgroup's cloud). GROUP_TETHER:
-// the card is off its cloud, on one arm to the cloud it belongs to.
+// A bundle's tether. NO_TETHER: the bundle is in its cloud (its group's body, or its away subgroup's cloud). GROUP_TETHER:
+// the bundle is off its cloud, on one arm to the cloud it belongs to.
 export const NO_TETHER = 0, GROUP_TETHER = 2;
-export const FOLLOW = 0.4; // a linked card moves at most this share of the held card's move
+export const FOLLOW = 0.4; // a linked bundle moves at most this share of the held bundle's move
 const SCALLOP = 20; // shortcut: how far blobs.js scallops bulge past the padded outline, copied from blobs.js
 const ROUND = 12; // sides of the polygon that stands in for a blob's rounded corners
 const GOLDEN = 2.39996; // golden angle in radians, so spiral spots never line up
-export const CENTRE_GROUP = 'my-prs'; // the group placed in the middle, and the one the start view is set on
-const TICKS = { cluster: 300, cards: 150, groups: 200 };
-const SPIRAL = 24, NEAR = 1200, FAR = 4000; // spiral candidates for a new card: near ones stay in their outline
+export const CENTRE_GROUP = 'my-in-progress'; // the group placed in the middle, and the one the start view is set on
+const TICKS = { cluster: 300, bundles: 150, groups: 200 };
+const SPIRAL = 24, NEAR = 1200, FAR = 4000; // spiral candidates for a new bundle: near ones stay in their outline
 const STEP_MS = 4; // ms of layout work per frame, the rest of the 8 ms goes to drawing
 const FRAME_MS = 16; // the frame time assumed when a caller gives none
-const EASE_MS = 40; // a drawn card eases towards its goal with this time constant: 95% of the way in 120 ms
-const SNAP = 0.25; // px from its goal at which a drawn card is set exactly there, and the easing stops
+const EASE_MS = 40; // a drawn bundle eases towards its goal with this time constant: 95% of the way in 120 ms
+const SNAP = 0.25; // px from its goal at which a drawn bundle is set exactly there, and the easing stops
 const WAYS = 72; // directions tried for the shortest way out of the pieces already placed: every 5 degrees
 
 const now = () => globalThis.performance.now();
@@ -66,17 +67,17 @@ export function unionOf(rects) {
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
-// Two cards overlap when their rectangles share any area. Touching edges do not count.
+// Two bundles overlap when their rectangles share any area. Touching edges do not count.
 const overlaps = (a, b) => Math.abs(a.x - b.x) < (a.width + b.width) / 2 && Math.abs(a.y - b.y) < (a.height + b.height) / 2;
-// Two cards are clear when they keep `gap` between their rectangles.
+// Two bundles are clear when they keep `gap` between their rectangles.
 const clearBy = (a, b, gap) => Math.abs(a.x - b.x) >= (a.width + b.width) / 2 + gap
   || Math.abs(a.y - b.y) >= (a.height + b.height) / 2 + gap;
 
-// The outline's convex shape, for keeping outlines apart. A blob is the padded hull of its cards' core corners:
+// The outline's convex shape, for keeping outlines apart. A blob is the padded hull of its bundles' core corners:
 // its corners are arcs of radius `reach + pad` round the hull and its scallops reach SCALLOP further out. A disc of
 // that radius round the hull holds the whole outline, and a ROUND-sided polygon that circumscribes the disc holds
 // the disc. So two shapes that are apart here have outlines that are apart. The shape is {x, y, poly, r}: x and y
-// are its anchor (the mean centre of its cards), poly is relative to the anchor, r bounds poly.
+// are its anchor (the mean centre of its bundles), poly is relative to the anchor, r bounds poly.
 // Room for the full bumps everywhere keeps the shape stable while the bumps change, at the price of a cloud sometimes
 // giving way while the drawn gap is still up to about 30 px more than BLOB_GAP.
 export function solidOf(rects, pad) {
@@ -115,18 +116,55 @@ function projectOn(s, ux, uy) {
   return [lo + base, hi + base];
 }
 
+// Each polygon's edge normals, and its extent along each: worked out once per polygon, as a moved solid keeps its polygon.
+const axesCache = new WeakMap();
+function axesOf(poly) {
+  let axes = axesCache.get(poly);
+  if (!axes) {
+    axes = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (!len) continue;
+      const ux = -(q[1] - p[1]) / len, uy = (q[0] - p[0]) / len;
+      let lo = Infinity, hi = -Infinity;
+      for (const [px, py] of poly) {
+        const v = px * ux + py * uy;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      axes.push({ ux, uy, lo, hi });
+    }
+    axesCache.set(poly, axes);
+  }
+  return axes;
+}
+// The low and high ends of a solid along an axis, as it is placed: set by extentOn, so no array is made for each axis.
+const ext = { lo: 0, hi: 0 };
+function extentOn(s, ux, uy) {
+  let lo = Infinity, hi = -Infinity;
+  for (const [px, py] of s.poly) {
+    const v = px * ux + py * uy;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  const base = s.x * ux + s.y * uy;
+  ext.lo = lo + base;
+  ext.hi = hi + base;
+}
+
 // The smallest move of A that leaves it `gap` clear of B, as [dx, dy]; null when they are clear already. Separating
 // axis test on the two convex shapes: the axis that needs the least move decides.
 export function separation(A, B, gap) {
   let best = null, least = Infinity;
-  for (const P of [A, B]) {
-    const n = P.poly.length;
-    for (let i = 0; i < n; i++) {
-      const p = P.poly[i], q = P.poly[(i + 1) % n];
-      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (!len) continue;
-      const ux = -(q[1] - p[1]) / len, uy = (q[0] - p[0]) / len;
-      const [a0, a1] = projectOn(A, ux, uy), [b0, b1] = projectOn(B, ux, uy);
+  for (let side = 0; side < 2; side++) {
+    const P = side ? B : A, Q = side ? A : B;
+    for (const { ux, uy, lo, hi } of axesOf(P.poly)) {
+      const pBase = P.x * ux + P.y * uy;
+      const p0 = lo + pBase, p1 = hi + pBase;
+      extentOn(Q, ux, uy);
+      const q0 = ext.lo, q1 = ext.hi;
+      const a0 = side ? q0 : p0, a1 = side ? q1 : p1, b0 = side ? p0 : q0, b1 = side ? p1 : q1;
       const up = b1 + gap - a0; // move A along the axis by this to clear B on the far side
       const down = b0 - gap - a1; // or by this to clear it on the near side
       if (up <= 0 || down >= 0) return null;
@@ -136,7 +174,23 @@ export function separation(A, B, gap) {
   }
   return best;
 }
-const clash = (A, B) => Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r && separation(A, B, 0) !== null;
+// Two solids clash when they share area. The boxes are tried first: for convex shapes the box test is exact, so it only saves work.
+const clash = (A, B) => Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r && boxesMeet(A, B) && separation(A, B, 0) !== null;
+// A solid's box relative to its anchor, worked out once per polygon: a moved solid keeps its polygon, so its box moves with it.
+const relBoxes = new WeakMap();
+function relBoxOf(s) {
+  let b = relBoxes.get(s.poly);
+  if (!b) {
+    const xs = s.poly.map(([x]) => x), ys = s.poly.map(([, y]) => y);
+    b = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    relBoxes.set(s.poly, b);
+  }
+  return b;
+}
+function boxesMeet(A, B) {
+  const a = relBoxOf(A), b = relBoxOf(B);
+  return A.x + a.x0 < B.x + b.x1 && B.x + b.x0 < A.x + a.x1 && A.y + a.y0 < B.y + b.y1 && B.y + b.y0 < A.y + a.y1;
+}
 // A solid's bounding box, to skip the separating-axis test for shapes that are far apart.
 const boxOf = (s) => {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -166,8 +220,8 @@ function farFrom(r, rest) {
   return Math.hypot(dx, dy) > TETHER;
 }
 
-// The one rule for the pieces, run after every change: an away subgroup with no card in its cloud is no longer away;
-// a group with cards but no body has its nearest away cloud or tethered card made its body again. Moves no card.
+// The one rule for the pieces, run after every change: an away subgroup with no bundle in its cloud is no longer away;
+// a group with bundles but no body has its nearest away cloud or tethered bundle made its body again. Moves no bundle.
 export function settleBody(nodes, groups, away) {
   for (const g of groups) {
     const members = nodes.filter((n) => n.group === g.id);
@@ -181,7 +235,7 @@ export function settleBody(nodes, groups, away) {
       ...subgroupsOf(members).filter((s) => away.has(`${g.id}/${s}`)).map((s) => ({
         at: centreOf(members.filter((m) => m.subgroup === s)), make: () => away.delete(`${g.id}/${s}`),
       })),
-      // A card made the body again brings its whole subgroup home, or it would still be off the body.
+      // A bundle made the body again brings its whole subgroup home, or it would still be off the body.
       ...members.filter((m) => m.tether !== NO_TETHER).map((m) => ({
         at: centreOf([m]), make: () => { m.tether = NO_TETHER; away.delete(`${g.id}/${m.subgroup}`); },
       })),
@@ -193,34 +247,34 @@ export function settleBody(nodes, groups, away) {
 }
 
 // The pieces the board is made of, worked out in this one place: whatever draws, pushes, saves or is checked reads them.
-// A group's body is its cards that are neither tethered nor in an away subgroup. An away subgroup is a cloud of its own,
-// with one arm to its group's body. A tethered card is a piece of its own. A card with no group is a piece of its own.
-// Each piece: {id, kind ('body' | 'away' | 'card' | 'float'), group, sub, cards, pad}.
+// A group's body is its bundles that are neither tethered nor in an away subgroup. An away subgroup is a cloud of its own,
+// with one arm to its group's body. A tethered bundle is a piece of its own. A bundle with no group is a piece of its own.
+// Each piece: {id, kind ('body' | 'away' | 'tethered' | 'float'), group, sub, bundles, pad}.
 export function piecesOf(nodes, groups, away) {
   const out = [];
   for (const g of groups) {
     const members = nodes.filter((n) => n.group === g.id);
     const body = members.filter((m) => m.tether === NO_TETHER && !awayOf(m, away));
-    if (body.length) out.push({ id: g.id, kind: 'body', group: g.id, sub: null, cards: body, pad: GROUP_PAD });
+    if (body.length) out.push({ id: g.id, kind: 'body', group: g.id, sub: null, bundles: body, pad: GROUP_PAD });
     for (const s of subgroupsOf(members)) {
-      const cards = members.filter((m) => m.subgroup === s && m.tether === NO_TETHER);
-      if (away.has(`${g.id}/${s}`) && cards.length) out.push({ id: `${g.id}/${s}`, kind: 'away', group: g.id, sub: s, cards, pad: SUB_PAD });
+      const bundles = members.filter((m) => m.subgroup === s && m.tether === NO_TETHER);
+      if (away.has(`${g.id}/${s}`) && bundles.length) out.push({ id: `${g.id}/${s}`, kind: 'away', group: g.id, sub: s, bundles, pad: SUB_PAD });
     }
-    for (const m of members) if (m.tether !== NO_TETHER) out.push({ id: m.id, kind: 'card', group: g.id, sub: m.subgroup ?? null, cards: [m], pad: 0 });
+    for (const m of members) if (m.tether !== NO_TETHER) out.push({ id: m.id, kind: 'tethered', group: g.id, sub: m.subgroup ?? null, bundles: [m], pad: 0 });
   }
-  for (const n of nodes) if (n.group == null) out.push({ id: n.id, kind: 'float', group: null, sub: null, cards: [n], pad: 0 });
+  for (const n of nodes) if (n.group == null) out.push({ id: n.id, kind: 'float', group: null, sub: null, bundles: [n], pad: 0 });
   return out;
 }
 
 // The blobs that draw: each group's body, with its subgroups that are not away inside it; each away subgroup's cloud;
-// and the arms. An away subgroup's arm leaves its group's body, a tethered card's leaves the cloud it belongs to.
+// and the arms. An away subgroup's arm leaves its group's body, a tethered bundle's leaves the cloud it belongs to.
 export function blobGroups(nodes, groups, away = new Set()) {
   const out = [];
   const pieces = piecesOf(nodes, groups, away);
   for (const g of groups) {
     const body = pieces.find((p) => p.kind === 'body' && p.group === g.id);
     if (!body) continue;
-    const blob = { id: g.id, title: g.title, group: g.id, parent: null, members: body.cards, tethers: [], pad: GROUP_PAD };
+    const blob = { id: g.id, title: g.title, group: g.id, parent: null, members: body.bundles, tethers: [], pad: GROUP_PAD };
     out.push(blob);
     const members = nodes.filter((n) => n.group === g.id);
     const clouds = new Map([[null, blob]]);
@@ -228,9 +282,9 @@ export function blobGroups(nodes, groups, away = new Set()) {
       const id = `${g.id}/${s}`, title = s.split('/').pop();
       const cloud = pieces.find((p) => p.id === id && p.kind === 'away');
       if (cloud) {
-        const r = unionOf(cloud.cards.map(rectOf));
+        const r = unionOf(cloud.bundles.map(rectOf));
         blob.tethers.push({ x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width, height: r.height });
-        const b = { id, title, group: g.id, parent: g.id, members: cloud.cards, tethers: [], pad: SUB_PAD };
+        const b = { id, title, group: g.id, parent: g.id, members: cloud.bundles, tethers: [], pad: SUB_PAD };
         clouds.set(s, b);
         out.push(b);
       } else {
@@ -239,8 +293,8 @@ export function blobGroups(nodes, groups, away = new Set()) {
       }
     }
     for (const p of pieces) {
-      if (p.kind !== 'card' || p.group !== g.id) continue;
-      const m = p.cards[0];
+      if (p.kind !== 'tethered' || p.group !== g.id) continue;
+      const m = p.bundles[0];
       (clouds.get(awayOf(m, away) ? m.subgroup : null) ?? blob).tethers.push(m);
     }
   }
@@ -255,7 +309,7 @@ export function blobsFor(nodes, groups, away = new Set()) {
   }));
 }
 
-// Rectangle air for one cluster: two cards closer than `gap` are pushed apart on the shallower axis, half each.
+// Rectangle air for one cluster: two bundles closer than `gap` are pushed apart on the shallower axis, half each.
 function airForce(gap) {
   let ns = [];
   const force = () => {
@@ -278,10 +332,10 @@ function airForce(gap) {
   return force;
 }
 
-// Rows: in a cluster of ROWS.min cards or more, no more than ROWS.max may share a top or a left edge within ROWS.near px.
+// Rows: in a cluster of ROWS.min bundles or more, no more than ROWS.max may share a top or a left edge within ROWS.near px.
 const ROWS = { min: 6, max: 3, near: 20 };
 const NUDGE = 30; // px a cluster that lines up is shaken by
-// The most cards that share one top or left edge within ROWS.near px, counting each card itself.
+// The most bundles that share one top or left edge within ROWS.near px, counting each bundle itself.
 function alignedWorst(list) {
   let worst = 0;
   for (const edge of [(s) => s.y - s.height / 2, (s) => s.x - s.width / 2]) {
@@ -291,8 +345,8 @@ function alignedWorst(list) {
   return worst;
 }
 
-// Job A, level 1: a repo's cards settle as a loose cluster. Each card starts at a spot seeded by its id, so no two
-// line up, and d3-force pulls linked cards together. Leaves the cards' x and y relative to the cluster's centre.
+// Job A, level 1: a repo's bundles settle as a loose cluster. Each bundle starts at a spot seeded by its id, so no two
+// line up, and d3-force pulls linked bundles together. Leaves the bundles' x and y relative to the cluster's centre.
 function* placeCluster(items, links) {
   const idx = new Set(items.map((it) => it.id));
   const sims = items.map((it, i) => {
@@ -315,7 +369,7 @@ function* placeCluster(items, links) {
   }
   yield* settle();
   // The person hates rows: a cluster of six or more may not line up, so a cluster that does is nudged, seeded by its
-  // cards, and cleared of overlaps again.
+  // bundles, and cleared of overlaps again.
   const nudge = seeded(items.map((it) => it.id).sort().join());
   for (let tries = 0; tries < 80 && sims.length >= ROWS.min && alignedWorst(sims) > ROWS.max; tries++) {
     for (const s of sims) { s.x += (nudge() * 2 - 1) * NUDGE; s.y += (nudge() * 2 - 1) * NUDGE; }
@@ -396,8 +450,8 @@ const linksBetween = (pairsOf, index) => {
   return [...acc.values()];
 };
 
-// The next new card to place: cards of a group in the order given, then the card with no group that has the most links
-// to cards already placed, ties by id, so the order the cards came in does not matter.
+// The next new bundle to place: bundles of a group in the order given, then the bundle with no group that has the most links
+// to bundles already placed, ties by id, so the order the bundles came in does not matter.
 export function takeNext(queue, placed, links) {
   const linked = (n) => links.filter((l) => (l.source === n.id && placed.has(l.target))
     || (l.target === n.id && placed.has(l.source))).length;
@@ -411,7 +465,7 @@ function* placeBoard(list, links, groups) {
   const items = list.map((n) => ({
     n, id: n.id, x: 0, y: 0, bx: 0, by: 0, width: n.width, height: n.height, group: n.group, sub: n.subgroup ?? '',
   }));
-  const grouped = items.filter((it) => it.group != null); // cards with no group float, placed last
+  const grouped = items.filter((it) => it.group != null); // bundles with no group float, placed last
   const clusterOf = new Map(); // item id -> its cluster's key, for the links between clusters
   const groupOf = new Map(items.map((it) => [it.id, it.group])); // item id -> its group
   const clusters = new Map();
@@ -419,7 +473,7 @@ function* placeBoard(list, links, groups) {
     const key = `${it.group}\u0000${it.sub}`;
     clusters.set(key, [...(clusters.get(key) ?? []), it]);
   }
-  for (const cards of clusters.values()) yield* placeCluster(cards, links);
+  for (const bundles of clusters.values()) yield* placeCluster(bundles, links);
 
   // Level 2: each group's clusters are solid pieces inside it.
   const byGroup = new Map();
@@ -427,9 +481,9 @@ function* placeBoard(list, links, groups) {
   for (const [gid, gItems] of byGroup) {
     const subs = [...new Map(gItems.map((it) => [it.sub, []])).keys()];
     const lists = subs.map((s) => gItems.filter((it) => it.sub === s));
-    const solids = lists.map((cards) => solidOf(rectsOf(cards), SUB_PAD));
-    lists.forEach((cards, k) => {
-      cards.forEach((it) => { it.bx = it.x - solids[k].x; it.by = it.y - solids[k].y; });
+    const solids = lists.map((bundles) => solidOf(rectsOf(bundles), SUB_PAD));
+    lists.forEach((bundles, k) => {
+      bundles.forEach((it) => { it.bx = it.x - solids[k].x; it.by = it.y - solids[k].y; });
       const at = seededSpot(k, 320, `${gid}\u0000${subs[k]}`);
       solids[k].x = at.x; solids[k].y = at.y;
     });
@@ -439,16 +493,16 @@ function* placeBoard(list, links, groups) {
       && groupOf.get(l.source) === gid && groupOf.get(l.target) === gid)
       .map((l) => [clusterOf.get(l.source), clusterOf.get(l.target)]);
     const linked = linksBetween(pairs, index);
-    if (solids.length > 1) yield* pack(solids, linked, BLOB_GAP, TICKS.cards);
-    lists.forEach((cards, k) => cards.forEach((it) => { it.x = solids[k].x + it.bx; it.y = solids[k].y + it.by; }));
+    if (solids.length > 1) yield* pack(solids, linked, BLOB_GAP, TICKS.bundles);
+    lists.forEach((bundles, k) => bundles.forEach((it) => { it.x = solids[k].x + it.bx; it.y = solids[k].y + it.by; }));
   }
 
   // Level 3: the groups are solid pieces on the board, the centre group in the middle.
   const groupIds = [...byGroup.keys()];
   const gSolids = groupIds.map((gid) => {
-    const cards = byGroup.get(gid);
-    const s = solidOf(rectsOf(cards), GROUP_PAD);
-    cards.forEach((it) => { it.bx = it.x - s.x; it.by = it.y - s.y; });
+    const bundles = byGroup.get(gid);
+    const s = solidOf(rectsOf(bundles), GROUP_PAD);
+    bundles.forEach((it) => { it.bx = it.x - s.x; it.by = it.y - s.y; });
     return s;
   });
   groupIds.forEach((gid, k) => {
@@ -468,7 +522,7 @@ function* placeBoard(list, links, groups) {
     Object.assign(it.n, { x: it.x, y: it.y, pinned: false, tether: NO_TETHER });
     return it.n;
   });
-  // Cards with no group float: each goes to the free spot nearest its linked cards, after the groups. The clouds are
+  // Bundles with no group float: each goes to the free spot nearest its linked bundles, after the groups. The clouds are
   // final now, so they are worked out once.
   const { groupSolids, subSolids } = outlinesOf(settled, groups, new Set());
   const clouds = [...groupSolids.values(), ...subSolids.map((s) => s.solid)];
@@ -483,8 +537,8 @@ function* placeBoard(list, links, groups) {
   }
 }
 
-// A card with no group floats: the free spot nearest the middle of its linked cards, outside every cloud and clear of
-// every card. With no linked card it goes to the right of the board. Yields every few spots, so a search is never long.
+// A bundle with no group floats: the free spot nearest the middle of its linked bundles, outside every cloud and clear of
+// every bundle. With no linked bundle it goes to the right of the board. Yields every few spots, so a search is never long.
 function* floatSpot(node, others, clouds, links) {
   const linked = others.filter((o) => links.some((l) => (l.source === node.id && l.target === o.id)
     || (l.target === node.id && l.source === o.id)));
@@ -501,7 +555,7 @@ function* floatSpot(node, others, clouds, links) {
   return cornerRight(others);
 }
 
-// The same search, run to the end: for a new card, which is placed in one go.
+// The same search, run to the end: for a new bundle, which is placed in one go.
 export function placeFloating(node, nodes, groups, links, away = new Set()) {
   const others = nodes.filter((n) => n !== node);
   const { groupSolids, subSolids } = outlinesOf(others, groups, away);
@@ -514,8 +568,8 @@ function drain(gen) {
   return r.value;
 }
 
-// A free spot for a new card: the first spot on a spiral round its repo's cluster where it clears every other
-// card and its outlines cross none. Past NEAR the spiral goes further out, and the card is tethered.
+// A free spot for a new bundle: the first spot on a spiral round its repo's cluster where it clears every other
+// bundle and its outlines cross none. Past NEAR the spiral goes further out, and the bundle is tethered.
 export function placeNew(node, nodes, groups, links = [], away = new Set()) {
   if (node.group == null) return { ...placeFloating(node, nodes, groups, links, away), tether: NO_TETHER };
   const others = nodes.filter((n) => n !== node);
@@ -532,7 +586,7 @@ export function placeNew(node, nodes, groups, links = [], away = new Set()) {
     const c = freeAt(spot);
     if (c && outlinesFit(c, others, away, solids)) return { x: spot.x, y: spot.y, tether: NO_TETHER };
   }
-  // A group with no card in its cloud has no cloud to hang a tether from, so its first card is never tethered.
+  // A group with no bundle in its cloud has no cloud to hang a tether from, so its first bundle is never tethered.
   const tether = mates.length ? GROUP_TETHER : NO_TETHER;
   for (let i = NEAR; i < FAR; i++) {
     const spot = spiralAt(i, SPIRAL, anchor);
@@ -545,14 +599,14 @@ export function placeNew(node, nodes, groups, links = [], away = new Set()) {
 function outlinesOf(nodes, groups, away) {
   const groupSolids = new Map(), subSolids = [];
   for (const p of piecesOf(nodes, groups, away)) {
-    if (p.kind === 'body') groupSolids.set(p.group, solidOf(p.cards.map(rectOf), GROUP_PAD));
-    if (p.kind === 'away') subSolids.push({ key: `${p.group}\u0000${p.sub}`, group: p.group, solid: solidOf(p.cards.map(rectOf), SUB_PAD) });
+    if (p.kind === 'body') groupSolids.set(p.group, solidOf(p.bundles.map(rectOf), GROUP_PAD));
+    if (p.kind === 'away') subSolids.push({ key: `${p.group}\u0000${p.sub}`, group: p.group, solid: solidOf(p.bundles.map(rectOf), SUB_PAD) });
   }
   return { groupSolids, subSolids };
 }
 
-// True when the new card's own outline (its group's body, or its away subgroup's cloud, with the card in it) crosses none
-// of the others, and the card is clear of every card with no group.
+// True when the new bundle's own outline (its group's body, or its away subgroup's cloud, with the bundle in it) crosses none
+// of the others, and the bundle is clear of every bundle with no group.
 function outlinesFit(c, others, away, { groupSolids, subSolids }) {
   const inAway = awayOf(c, away);
   const mates = others.filter((o) => o.group === c.group && o.tether === NO_TETHER && (inAway ? o.subgroup === c.subgroup : !awayOf(o, away)));
@@ -578,7 +632,7 @@ function spiralAt(i, step, centre) {
   return { x: centre.x + Math.cos(a) * r, y: centre.y + Math.sin(a) * r };
 }
 
-// The right-hand side of everything placed so far, for a group with no cards yet.
+// The right-hand side of everything placed so far, for a group with no bundles yet.
 function cornerRight(list) {
   if (!list.length) return { x: 0, y: 0 };
   return {
@@ -587,23 +641,170 @@ function cornerRight(list) {
   };
 }
 
-// The group and subgroup a card is in, as one string.
+// A body's parts, once its bundles are apart: each subgroup as a cloud of its own, and each bundle with no subgroup.
+function partsOf(body) {
+  return [
+    ...subgroupsOf(body.bundles).map((s) => ({ bundles: body.bundles.filter((n) => n.subgroup === s), pad: SUB_PAD, group: body.group })),
+    ...body.bundles.filter((n) => !n.subgroup).map((n) => ({ bundles: [n], pad: 0, group: body.group })),
+  ];
+}
+
+// A cloud's bundles are settled one at a time, so none overlaps another. A body's parts are then placed, so no subgroup's
+// cloud crosses a sibling. A body whose inside moved is changed as a whole, so it is checked against every cloud.
+function settleInside(cloud) {
+  const was = cloud.bundles.map((n) => [n.x, n.y]);
+  placeInOrder(cloud.bundles.map((n) => ({ bundles: [n], pad: 0 })));
+  if (cloud.kind === 'body') placeInOrder(partsOf(cloud), false);
+  if (cloud.bundles.some((n, i) => n.x !== was[i][0] || n.y !== was[i][1])) cloud.forced = true;
+}
+
+// A bundle that changed: new, moved to another group or subgroup, or a different size from when it was saved.
+const changedOf = (p) => p.forced === true || p.bundles.some((n) => n.changed);
+
+// A piece as it is drawn: its padding, and each bundle's place and size. Two pieces with the same key draw the same outline.
+const outlineOf = (p) => `${p.pad}|${p.bundles.map((n) => [n.id, n.x, n.y, n.width, n.height].join()).sort().join(';')}`;
+
+// The order a refresh places pieces in: pinned first, then the ones that changed, then the tallest, then by id.
+function orderPieces(pieces) {
+  const rank = (p) => [p.fixed ? 0 : 1, p.bundles.some((n) => n.pinned) ? 0 : 1, changedOf(p) ? 0 : 1, -Math.max(...p.bundles.map((n) => n.height))];
+  const id = (p) => p.bundles.map((n) => n.id).sort()[0];
+  return [...pieces].sort((x, y) => {
+    const [rx, ry] = [rank(x), rank(y)];
+    return rx[0] - ry[0] || rx[1] - ry[1] || rx[2] - ry[2] || rx[3] - ry[3] || (id(x) < id(y) ? -1 : 1);
+  });
+}
+
+// A cloud as it is drawn, grown by half of BLOB_GAP and by what its samples may miss of its curve, and taken as its convex
+// hull: two such shapes apart keep BLOB_GAP between their drawn outlines. Its anchor is the mean centre of its bundles, as solidOf's is.
+function drawnShape(rects, pad) {
+  const cx = rects.reduce((s, r) => s + r.x + r.width / 2, 0) / rects.length;
+  const cy = rects.reduce((s, r) => s + r.y + r.height / 2, 0) / rects.length;
+  const inside = blobOutline(rects, pad + BLOB_GAP / 2).error(8);
+  const outline = blobOutline(rects, pad + BLOB_GAP / 2 + inside);
+  const poly = hull(outline.polygon(8)).map(([x, y]) => [x - cx, y - cy]);
+  return { x: cx, y: cy, poly, r: Math.max(...poly.map(([x, y]) => Math.hypot(x, y))) };
+}
+
+// Whether two drawn clouds cross. Their 8-step polygons are tried first: further apart than both can be from their curves,
+// the curves cannot cross. A closer pair is measured again with FINE px at most on each side, and that answer decides.
+const FINE = 0.5;
+// A cloud as that question sees it: its two polygons, each with its box and error, made when first asked for.
+function drawnOutline(rects, pad) {
+  let outline, coarse, fine;
+  const at = (steps) => {
+    const poly = outline.polygon(steps);
+    const xs = poly.map(([x]) => x), ys = poly.map(([, y]) => y);
+    return { poly, err: outline.error(steps), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  };
+  // The box the whole cloud lies in, from its cards alone, as blobs.js builds it: the cards' core corners, grown by the
+  // largest corner radius and a scallop's depth.
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, reach = 0;
+  for (const r of rects) {
+    const q = Math.min(r.width, r.height) / 2;
+    reach = Math.max(reach, Math.SQRT2 * q);
+    x0 = Math.min(x0, r.x + q); y0 = Math.min(y0, r.y + q);
+    x1 = Math.max(x1, r.x + r.width - q); y1 = Math.max(y1, r.y + r.height - q);
+  }
+  const spread = reach + pad + SCALLOP;
+  return {
+    box: { x0: x0 - spread, y0: y0 - spread, x1: x1 + spread, y1: y1 + spread },
+    coarse: () => coarse ??= at((outline = blobOutline(rects, pad), 8)),
+    fine: () => fine ??= at(outline.stepsWithin(FINE)),
+  };
+}
+// Whether two polygons come within their errors of each other, or one holds the other: no two clouds compared here nest.
+function near(A, B) {
+  const reach = A.err + B.err;
+  const x0 = Math.max(A.x0, B.x0) - reach, x1 = Math.min(A.x1, B.x1) + reach;
+  const y0 = Math.max(A.y0, B.y0) - reach, y1 = Math.min(A.y1, B.y1) + reach;
+  if (x0 > x1 || y0 > y1) return false;
+  // Two edges within reach both lie where the boxes, grown by it, overlap.
+  const edges = (poly) => poly.map((p, i) => [p, poly[(i + 1) % poly.length]])
+    .filter(([p, q]) => Math.max(p[0], q[0]) >= x0 && Math.min(p[0], q[0]) <= x1 && Math.max(p[1], q[1]) >= y0 && Math.min(p[1], q[1]) <= y1);
+  const eb = edges(B.poly);
+  return edges(A.poly).some(([p, q]) => eb.some(([r, s]) => segmentsWithin(p, q, r, s, reach)))
+    || insidePolygon(A.poly[0], B.poly) || insidePolygon(B.poly[0], A.poly);
+}
+const cross = (a, b) => boxesOverlap(a.box, b.box) && near(a.coarse(), b.coarse()) && near(a.fine(), b.fine());
+function segmentsWithin(p, q, r, s, reach) {
+  if (Math.min(p[0], q[0]) > Math.max(r[0], s[0]) + reach || Math.min(r[0], s[0]) > Math.max(p[0], q[0]) + reach
+    || Math.min(p[1], q[1]) > Math.max(r[1], s[1]) + reach || Math.min(r[1], s[1]) > Math.max(p[1], q[1]) + reach) return false;
+  const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  if (side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0) return true;
+  const off = (v, a, b) => {
+    const x = b[0] - a[0], y = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((v[0] - a[0]) * x + (v[1] - a[1]) * y) / (x * x + y * y || 1)));
+    return Math.hypot(v[0] - a[0] - t * x, v[1] - a[1] - t * y);
+  };
+  return off(p, r, s) <= reach || off(q, r, s) <= reach || off(r, p, q) <= reach || off(s, p, q) <= reach;
+}
+
+// A bundle on its own, as a shape: its rectangle, with no blob room round it.
+function rectShape(r) {
+  const w = r.width / 2, h = r.height / 2;
+  return { x: r.x + w, y: r.y + h, poly: [[-w, -h], [w, -h], [w, h], [-w, h]], r: Math.hypot(w, h) };
+}
+
+// The nearest spiral offset `blocked` allows; past the spiral's reach, the offset right of all placed outlines.
+function freeOffset(solid, blocked, placed) {
+  for (let i = 0; i < FAR; i++) {
+    const p = spiralAt(i, SPIRAL, solid);
+    const dx = p.x - solid.x, dy = p.y - solid.y;
+    if (!blocked(dx, dy)) return { dx, dy };
+  }
+  const right = Math.max(...placed.map((q) => boxOf(q.solid()).x1));
+  return { dx: right + BLOB_GAP - boxOf(solid).x0, dy: 0 };
+}
+
+const once = (make) => {
+  let made;
+  return () => (made ??= make());
+};
+const movedSolid = (s, dx, dy) => ({ ...s, x: s.x + dx, y: s.y + dy });
+
+// Two pieces that did not change stay, unless their cards overlap or their drawn clouds cross. A changed piece also keeps
+// BLOB_GAP from the others, and a piece that has to move counts as changed for the pieces after it.
+function placeInOrder(pieces, outlines = true) {
+  const placed = [];
+  for (const piece of orderPieces(pieces)) {
+    const { bundles, pad } = piece;
+    const rects = bundles.map(rectOf); // where the piece is now
+    // A hull is made only when asked for: most pieces are only compared by their drawn outlines.
+    const solid = once(() => (pad ? drawnShape(rects, pad) : piece.kind === 'float' ? solidOf(rects, 0) : rectShape(rects[0])));
+    const drawn = pad ? drawnOutline(rects, pad) : null; // only asked of pieces that did not move
+    const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
+    // A loose card dropped inside a group's cloud was dropped into that group: any cloud of the group may cover it.
+    const outlineHit = (dx, dy, q) => !(q.fixed && piece.kind !== 'tethered' && q.dropInto.has(piece.group)) && (outlines || (pad && q.pad)) && clash(movedSolid(solid(), dx, dy), q.solid());
+    const stays = piece.fixed || (changedOf(piece)
+      ? !placed.some((q) => bundleHit(0, 0, q) || outlineHit(0, 0, q))
+      : !placed.some((q) => bundleHit(0, 0, q) || (q.changed ? outlineHit(0, 0, q) : drawn && q.drawn && cross(drawn, q.drawn))));
+    const { dx, dy } = stays ? { dx: 0, dy: 0 } : freeOffset(solid(), (x, y) => placed.some((q) => bundleHit(x, y, q) || outlineHit(x, y, q)), placed);
+    for (const n of bundles) { n.x += dx; n.y += dy; }
+    placed.push({ solid: once(() => movedSolid(solid(), dx, dy)), drawn, bundles, pad, changed: changedOf(piece) || !stays, fixed: piece.fixed === true, dropInto: piece.dropInto });
+  }
+}
+
+// The group and subgroup a bundle is in, as one string.
 export const homeOf = (n) => `${n.group ?? ''}/${n.subgroup ?? ''}`;
 
-// The record the page keeps for each card: [x, y, pinned, tether, home].
-export function savedOf(nodes) {
-  return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER, homeOf(n)]]));
+// What makes a board the same board: every bundle's id, group, subgroup and size, in any order.
+export const signatureOf = (nodes) => JSON.stringify(nodes.map((n) => [n.id, n.group, n.subgroup ?? null, n.width, n.height]).sort());
+
+// The record the page keeps for each bundle: [x, y, pinned, tether, home, width, height, away]. `away` says the bundle's
+// subgroup is away, which is the one place an away subgroup is saved.
+export function savedOf(nodes, away = new Set()) {
+  return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER, homeOf(n), n.width, n.height, away.has(homeOf(n))]]));
 }
 
 // Job C: a piece as placeAround compares it. `solid` is its outline's shape, used when either side is a cloud; two
-// single cards are compared as the bare rectangles (`rect`), with the cards' own air. A loose card inside its group
+// single bundles are compared as the bare rectangles (`rect`), with the bundles' own air. A loose bundle inside its group
 // has no outline, so its solid is its rectangle too.
-function shapeOf(cards, at, pad, cloud, loose = false) {
-  const rects = cards.map((n) => rectAt(n, at.get(n)));
+function shapeOf(bundles, at, pad, cloud, loose = false) {
+  const rects = bundles.map((n) => rectAt(n, at.get(n)));
   const [r] = rects;
   const w = r.width / 2, h = r.height / 2;
   const rect = cloud ? null : { x: r.x + w, y: r.y + h, poly: [[-w, -h], [w, -h], [w, h], [-w, h]], r: Math.hypot(w, h) };
-  return { cards, cloud, rect, solid: loose ? rect : solidOf(rects, pad) };
+  return { bundles, cloud, rect, solid: loose ? rect : solidOf(rects, pad) };
 }
 const facing = (a, b) => (a.cloud || b.cloud ? [a.solid, b.solid, BLOB_GAP] : [a.rect, b.rect, PUSH_AIR]);
 const touching = (a, b) => {
@@ -637,8 +838,8 @@ function wallOf(a, b) {
 }
 
 // The shortest move that is inside no wall, over WAYS directions: along each, past every wall it runs into.
-// shortcut: every wall found searches all the directions again, so a drop into a crowd can pass 60 ms: 164 cards in
-// 100 subgroups took 89 to 126 ms, and a subgroup of 71 cards dropped on 29 others of its own group up to 86 ms.
+// shortcut: every wall found searches all the directions again, so a drop into a crowd can pass 60 ms: 164 bundles in
+// 100 subgroups took 89 to 126 ms, and a subgroup of 71 bundles dropped on 29 others of its own group up to 86 ms.
 // Search only past the newest wall, or skip far pieces, if a board ever gets near such a crowd.
 function wayOut(walls) {
   let best = Infinity, way = [0, 0];
@@ -688,19 +889,19 @@ function placeApart(held, rest, at) {
     }
     fixed.push(now);
     moved.push(now);
-    for (const n of p.cards) at.set(n, { x: at.get(n).x + v[0], y: at.get(n).y + v[1] });
+    for (const n of p.bundles) at.set(n, { x: at.get(n).x + v[0], y: at.get(n).y + v[1] });
   }
 }
 
-// The cards a dragged cloud holds: a group's body, or a subgroup's cards in its cloud.
+// The bundles a dragged cloud holds: a group's body, or a subgroup's bundles in its cloud.
 function heldBy(nodes, away, id) {
   const { group, sub } = blobIdOf(id);
   return nodes.filter((n) => n.group === group && n.tether === NO_TETHER && (sub == null ? !awayOf(n, away) : n.subgroup === sub));
 }
 
-// Where every card goes when the cloud `id` is dragged by `delta` from the places `starts`, and which subgroups are
+// Where every bundle goes when the cloud `id` is dragged by `delta` from the places `starts`, and which subgroups are
 // away then. It depends on nothing else: no time, no earlier frames. Holding a subgroup that is near its group, first
-// only that group's insides make room (its other subgroups and loose cards), then the board does.
+// only that group's insides make room (its other subgroups and loose bundles), then the board does.
 // Overlaps that were there before the drag stay, unless one of the two is held or moved.
 // A held subgroup is away or joined right at TETHER, with no hysteresis: the same drag always ends the same.
 export function placeAround(nodes, groups, away, starts, id, delta) {
@@ -711,7 +912,7 @@ export function placeAround(nodes, groups, away, starts, id, delta) {
   let now = away;
   if (sub != null) {
     const rest = nodes.filter((n) => n.group === group && n.tether === NO_TETHER && !awayOf(n, away) && n.subgroup !== sub);
-    const rects = (cards) => cards.map((n) => rectAt(n, at.get(n)));
+    const rects = (bundles) => bundles.map((n) => rectAt(n, at.get(n)));
     now = new Set(away);
     // Far or near is measured from where the rest of the group started, so joining or leaving never feeds back.
     if (rest.length && farFrom(unionOf(rects(held)), rects(rest))) now.add(id);
@@ -724,31 +925,33 @@ export function placeAround(nodes, groups, away, starts, id, delta) {
       placeApart(shapeOf(held, at, SUB_PAD, true), inner, at);
     }
   }
-  const board = piecesOf(nodes, groups, now).map((p) => shapeOf(p.cards, at, p.pad, p.kind === 'body' || p.kind === 'away'));
-  const top = board.find((p) => p.cards.includes(held[0]));
+  const board = piecesOf(nodes, groups, now).map((p) => shapeOf(p.bundles, at, p.pad, p.kind === 'body' || p.kind === 'away'));
+  const top = board.find((p) => p.bundles.includes(held[0]));
   placeApart(top, board.filter((p) => p !== top), at);
   return { at, away: now };
 }
 
-// Job B: one card moved by hand. Every card's place is worked out from where the cards were when the drag began and
-// where the held card is now, never from the last frame: a card the held card has passed goes back. The held card is
-// exact; the drawn cards ease towards their places, and a drop sets them there at once.
+// Job B: one bundle moved by hand. Every bundle's place is worked out from where the bundles were when the drag began and
+// where the held bundle is now, never from the last frame: a bundle the held bundle has passed goes back. The held bundle is
+// exact; the drawn bundles ease towards their places, and a drop sets them there at once.
 // A cloud drag (holdBlob) works its places out the same way, with placeAround, and only its drawing eases after a drop.
 export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds = [] } = {}) {
   let nodes = [], links = [], groups = [], byId = new Map(), adj = new Map();
   let away = new Set(awayIds); // the away subgroups, as "group/sub"
   let job = null; // the placement in progress: a generator
-  let baseClouds = null; // the clouds where the card drag starts: a float is outside all of them then
+  let baseClouds = null; // the clouds where the bundle drag starts: a float is outside all of them then
   let held = null, target = null, followers = [], moving = new Set(), pending = false;
   let starts = new Map(); // node -> {x, y} where it was when the drag began
   let goals = null; // node -> {x, y} where the drag puts it, worked out from the starts
-  let easing = false; // some drawn card is still on its way to its goal
-  let cloud = null; // a cloud drag: {id, cards (held), starts, away (at the start), delta, pending}
+  let easing = false; // some drawn bundle is still on its way to its goal
+  let cloud = null; // a cloud drag: {id, bundles (held), starts, away (at the start), delta, pending}
+  let sizes = new Map(); // each bundle's size at the last graph
+  let piecesBefore = []; // the pieces as they were drawn before the last graph: a card dropped into one of them may lie in it still
 
   const neighbours = (n) => (adj.get(n.id) ?? []).map((id) => byId.get(id)).filter((m) => m && m !== n);
 
-  // Pushes every card that overlaps a card in `queue` out of its way, the shortest way, until none overlaps. `fixed`
-  // never moves. A pushed card keeps PUSH_AIR from the card that pushed it. Returns the cards pushed.
+  // Pushes every bundle that overlaps a bundle in `queue` out of its way, the shortest way, until none overlaps. `fixed`
+  // never moves. A pushed bundle keeps PUSH_AIR from the bundle that pushed it. Returns the bundles pushed.
   function resolve(queue, fixed, list) {
     const pushed = new Set();
     let guard = 0;
@@ -769,8 +972,8 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     return pushed;
   }
 
-  // The places for this drag, all from the starts: the held card at the pointer, its direct links at FOLLOW of the
-  // held card's move since the start, then everything it now overlaps pushed out of the way.
+  // The places for this drag, all from the starts: the held bundle at the pointer, its direct links at FOLLOW of the
+  // held bundle's move since the start, then everything it now overlaps pushed out of the way.
   function solve() {
     const h = held, s0 = starts.get(h);
     const dx = target.x - s0.x, dy = target.y - s0.y;
@@ -787,16 +990,16 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     return shadows;
   }
 
-  // A card with no group that the drag's cloud grows over moves out during the drag, the shortest way, as a solid: the
-  // clouds are solid too. A card moved this way may overlap a card, so those are resolved again.
+  // A bundle with no group that the drag's cloud grows over moves out during the drag, the shortest way, as a solid: the
+  // clouds are solid too. A bundle moved this way may overlap a bundle, so those are resolved again.
   function floatsAside(shadows, fixed) {
     const floats = shadows.filter((s) => s.n.group == null && s.n !== held);
     if (!floats.length) return;
     const rectBox = (s) => ({ x0: s.x - s.width / 2, y0: s.y - s.height / 2, x1: s.x + s.width / 2, y1: s.y + s.height / 2 });
-    for (let pass = 0; pass < 4; pass++) { // shortcut: 4 passes move a card out of a cloud the drag grew over; upgrade if a float is left in a cloud during a drag
-      // Only the groups with a card off its start are worked out again; the others keep their clouds from the start.
+    for (let pass = 0; pass < 4; pass++) { // shortcut: 4 passes move a bundle out of a cloud the drag grew over; upgrade if a float is left in a cloud during a drag
+      // Only the groups with a bundle off its start are worked out again; the others keep their clouds from the start.
       const changed = new Set(shadows.filter((s) => s.n.group != null && (s.x !== starts.get(s.n).x || s.y !== starts.get(s.n).y)).map((s) => s.n.group));
-      // A cloud lies within a card's reach of its group's cards: a group with no float near its cards covers none.
+      // A cloud lies within a bundle's reach of its group's bundles: a group with no float near its bundles covers none.
       const near = new Set([...changed].filter((g) => {
         const bs = shadows.filter((s) => s.n.group === g).map(rectBox);
         const box = { x0: Math.min(...bs.map((b) => b.x0)) - 200, y0: Math.min(...bs.map((b) => b.y0)) - 200, x1: Math.max(...bs.map((b) => b.x1)) + 200, y1: Math.max(...bs.map((b) => b.y1)) + 200 };
@@ -813,15 +1016,15 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       const pushed = [];
       for (const s of shadows) {
         if (s.n.group != null || s.n === held) continue;
-        const card = solidOf([rectOf({ x: s.x, y: s.y, width: s.width, height: s.height })], 0);
+        const bundle = solidOf([rectOf({ x: s.x, y: s.y, width: s.width, height: s.height })], 0);
         // A float still at its start was outside every cloud then, so only the clouds that changed can cover it.
         const unmoved = s.x === starts.get(s.n).x && s.y === starts.get(s.n).y;
-        // Only a card the cloud actually covers moves; it then clears the cloud by the air the cards keep.
+        // Only a bundle the cloud actually covers moves; it then clears the cloud by the air the bundles keep.
         let v = null;
-        const cb = boxOf(card);
+        const cb = boxOf(bundle);
         for (const cl of unmoved ? changedNow : clouds) {
-          if (!boxesOverlap(cb, boxOf(cl)) || !separation(card, cl, 0)) continue;
-          v = separation(card, cl, PUSH_AIR);
+          if (!boxesOverlap(cb, boxOf(cl)) || !separation(bundle, cl, 0)) continue;
+          v = separation(bundle, cl, PUSH_AIR);
           break;
         }
         if (!v) continue;
@@ -834,7 +1037,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     }
   }
 
-  // Works out the drag's places and starts easing towards them. Only the cards that end away from their start move.
+  // Works out the drag's places and starts easing towards them. Only the bundles that end away from their start move.
   function applyMove() {
     goals = new Map();
     moving = new Set();
@@ -848,7 +1051,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     pending = false;
   }
 
-  // Moves every drawn card a step towards its goal. The held card is not eased. Stops once all are there.
+  // Moves every drawn bundle a step towards its goal. The held bundle is not eased. Stops once all are there.
   function ease(dt) {
     const k = reduced ? 1 : 1 - Math.exp(-dt / EASE_MS);
     let left = false;
@@ -863,27 +1066,27 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     easing = left;
   }
 
-  // Sets every drawn card to its goal at once, and forgets the drag.
+  // Sets every drawn bundle to its goal at once, and forgets the drag.
   function settleAtGoals() {
     if (goals) for (const n of nodes) if (n !== held && goals.get(n)) { n.x = goals.get(n).x; n.y = goals.get(n).y; }
     goals = null;
     easing = false;
   }
-  // Sets every card back to where it was when the drag began, and forgets the drag.
+  // Sets every bundle back to where it was when the drag began, and forgets the drag.
   function backToStarts() {
     for (const [m, s0] of starts) { m.x = s0.x; m.y = s0.y; }
     goals = null;
     easing = false;
   }
 
-  // A card is far when it sits TETHER or more from the rest of its cloud: its group's body, or its away subgroup's cloud.
+  // A bundle is far when it sits TETHER or more from the rest of its cloud: its group's body, or its away subgroup's cloud.
   function farFromCloud(n) {
     const rest = nodes.filter((m) => m !== n && m.group === n.group && m.tether === NO_TETHER
       && awayOf(m, away) === awayOf(n, away) && (!awayOf(n, away) || m.subgroup === n.subgroup));
     return rest.length > 0 && farFrom(rectOf(n), rest.map(rectOf));
   }
 
-  // What a dropped card does to the rest: what it lies on moves aside, clouds that would cross are tethered, and a card
+  // What a dropped bundle does to the rest: what it lies on moves aside, clouds that would cross are tethered, and a bundle
   // with no group that a cloud now covers moves out.
   function settleDrop(n) {
     moving.add(n);
@@ -894,9 +1097,9 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     moving = new Set();
   }
 
-  // After a drop, two clouds may not cross. The first clash is settled by tethering one card of the clouds that moved,
-  // the dropped card first: the tether goes on the card, so nothing else has to move. Repeats until no clouds clash, or
-  // no moved card is left to tether. A cloud of one card may cross another: the cloud goes with it, so it is not checked.
+  // After a drop, two clouds may not cross. The first clash is settled by tethering one bundle of the clouds that moved,
+  // the dropped bundle first: the tether goes on the bundle, so nothing else has to move. Repeats until no clouds clash, or
+  // no moved bundle is left to tether. A cloud of one bundle may cross another: the cloud goes with it, so it is not checked.
   function settleTethers(dropped) {
     for (let guard = 0; guard < 500; guard++) {
       const pair = firstClash(cloudsOnBoard());
@@ -909,25 +1112,25 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       pick.tether = GROUP_TETHER;
     }
   }
-  // The clouds that may cross: each body and away cloud of two or more cards, and the subgroups drawn inside a body
+  // The clouds that may cross: each body and away cloud of two or more bundles, and the subgroups drawn inside a body
   // (they may not cross their siblings). A subgroup inside its own body nests in it, so that pair is not checked.
   function cloudsOnBoard() {
     const out = [];
     for (const p of piecesOf(nodes, groups, away)) {
-      if ((p.kind === 'body' || p.kind === 'away') && p.cards.length > 1) {
-        out.push({ id: p.id, group: p.group, inBody: false, solid: solidOf(p.cards.map(rectOf), p.pad) });
+      if ((p.kind === 'body' || p.kind === 'away') && p.bundles.length > 1) {
+        out.push({ id: p.id, group: p.group, inBody: false, bundles: p.bundles, solid: solidOf(p.bundles.map(rectOf), p.pad) });
       }
     }
     for (const g of groups) {
       for (const s of subgroupsOf(nodes.filter((n) => n.group === g.id))) {
-        const cards = nodes.filter((n) => n.group === g.id && n.subgroup === s && n.tether === NO_TETHER);
-        if (!away.has(`${g.id}/${s}`) && cards.length > 1) out.push({ id: `${g.id}/${s}`, group: g.id, inBody: true, solid: solidOf(cards.map(rectOf), SUB_PAD) });
+        const bundles = nodes.filter((n) => n.group === g.id && n.subgroup === s && n.tether === NO_TETHER);
+        if (!away.has(`${g.id}/${s}`) && bundles.length > 1) out.push({ id: `${g.id}/${s}`, group: g.id, inBody: true, bundles, solid: solidOf(bundles.map(rectOf), SUB_PAD) });
       }
     }
     return out;
   }
-  // After a drop, a card with no group that a cloud now covers moves to the free spot nearest its links, as it does at
-  // placement. The dropped card stays where it was put.
+  // After a drop, a bundle with no group that a cloud now covers moves to the free spot nearest its links, as it does at
+  // placement. The dropped bundle stays where it was put.
   function floatsOut(dropped) {
     const { groupSolids, subSolids } = outlinesOf(nodes, groups, away);
     const clouds = [...groupSolids.values(), ...subSolids.map((s) => s.solid)];
@@ -948,7 +1151,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     return null;
   }
 
-  // Works out every card's place for the cloud drag and starts easing towards it. The held cards are drawn at the
+  // Works out every bundle's place for the cloud drag and starts easing towards it. The held bundles are drawn at the
   // pointer already, and a subgroup that is now far from its group, or near it again, is drawn so at once.
   function applyCloud() {
     const placed = placeAround(nodes, groups, cloud.away, cloud.starts, cloud.id, cloud.delta);
@@ -965,20 +1168,31 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
 
   const layout = {
     setGraph(nextNodes, nextLinks, nextGroups, nextAway) {
-      if (cloud) layout.cancelBlob(); // a refresh ends a cloud drag that has not been dropped: the cards go back
+      if (cloud) layout.cancelBlob(); // a refresh ends a cloud drag that has not been dropped: the bundles go back
       else if (!held) settleAtGoals(); // a drop whose drawing is still easing is where it was going
       job = null; // a placement still running is for the old graph
+      // The clouds as they are drawn before this refresh: the old membership and sizes, and the places they have now.
+      piecesBefore = piecesOf(nodes.map((n) => ({ ...n, ...sizes.get(n.id) })), groups, away);
+      const drawnBefore = new Set(piecesBefore.map(outlineOf));
       nodes = nextNodes;
       links = nextLinks;
       groups = nextGroups;
+      for (const n of nodes) {
+        if (sizes.has(n.id) && (sizes.get(n.id).width !== n.width || sizes.get(n.id).height !== n.height)) n.changed = true;
+      }
+      sizes = new Map(nodes.map((n) => [n.id, { width: n.width, height: n.height, group: n.group, subgroup: n.subgroup }]));
       if (nextAway) away = new Set(nextAway);
-      // Saves from before the away set kept a subgroup off its group with DETACHED (3) cards: that subgroup is away
-      // now, with those cards in its cloud.
+      // Saves from before the away set kept a subgroup off its group with DETACHED (3) bundles: that subgroup is away
+      // now, with those bundles in its cloud.
       for (const n of nodes) {
         if (n.tether === 3) { away.add(`${n.group}/${n.subgroup}`); n.tether = NO_TETHER; }
         n.tether = n.group == null || !n.tether ? NO_TETHER : GROUP_TETHER;
       }
       settleBody(nodes, groups, away);
+      // A cloud whose drawn outline differs from before the refresh is changed, whatever the reason: its bundles are placed again.
+      for (const p of piecesOf(nodes, groups, away)) {
+        if ((p.kind === 'body' || p.kind === 'away') && !drawnBefore.has(outlineOf(p))) for (const n of p.bundles) n.changed = true;
+      }
       byId = new Map(nodes.map((n) => [n.id, n]));
       adj = new Map();
       for (const l of links) {
@@ -987,13 +1201,13 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       }
       if (held && !byId.has(held.id)) { backToStarts(); held = null; followers = []; pending = false; }
     },
-    // Ends a drop's easing: every card is where it was going.
+    // Ends a drop's easing: every bundle is where it was going.
     settle: settleAtGoals,
     // The away subgroups, as "group/sub", for saving.
     away() {
       return [...away];
     },
-    // Job A: place the cards from nothing. Runs in slices from step(), and the cards are not seen until it is done.
+    // Job A: place the bundles from nothing. Runs in slices from step(), and the bundles are not seen until it is done.
     placeAll(list = nodes) {
       job = placeBoard(list, links, groups);
     },
@@ -1001,7 +1215,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     run(next) {
       job = next;
     },
-    // Job B: a drag starts. The card's direct links that are not dropped follow it. Every card's start is kept.
+    // Job B: a drag starts. The bundle's direct links that are not dropped follow it. Every bundle's start is kept.
     hold(n) {
       if (job || cloud) return;
       settleAtGoals();
@@ -1018,7 +1232,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       target = { x, y };
       pending = x !== n.x || y !== n.y;
     },
-    // The card stays exactly where it was dropped, and the places the drag worked out are final at once. What it lies
+    // The bundle stays exactly where it was dropped, and the places the drag worked out are final at once. What it lies
     // on moves aside, and clouds that would cross are tethered. Saved through onEnd.
     release(n) {
       if (n !== held) return;
@@ -1031,14 +1245,21 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       settleDrop(n);
       onEnd([n]); // what the person dragged: what the drop moved besides is placed automatically
     },
-    // After a refresh or a reload, cards may lie on each other: one grew, or its text is set in another font. The taller
-    // one stays where it is and does what a dropped card does.
-    separate() {
-      for (const n of [...nodes].sort((a, b) => b.height - a.height)) {
-        if (nodes.some((m) => m !== n && overlaps(n, m))) settleDrop(n);
+    // `same`: the board is as it was when last settled, so nothing moves, whatever the saved records say.
+    separate({ same = false } = {}) {
+      settleBody(nodes, groups, away);
+      if (same) return;
+      const pieces = piecesOf(nodes, groups, away).map((p) => (p.kind === 'float' && p.bundles[0].pinned && !changedOf(p) ? { ...p, fixed: true } : p));
+      const fixed = pieces.filter((p) => p.fixed);
+      if (fixed.length) {
+        const clouds = piecesBefore.filter((p) => p.kind === 'body' || p.kind === 'away')
+          .map((p) => ({ group: p.group, poly: blobPolygon(p.bundles.map(rectOf), p.pad) }));
+        for (const p of fixed) p.dropInto = new Set(clouds.filter((c) => insidePolygon([p.bundles[0].x, p.bundles[0].y], c.poly)).map((c) => c.group));
       }
+      for (const p of pieces) if (p.kind === 'body' || p.kind === 'away') settleInside(p);
+      placeInOrder(pieces);
     },
-    // A cancelled drag: every card goes back to where it was when the drag began, and nothing is dropped.
+    // A cancelled drag: every bundle goes back to where it was when the drag began, and nothing is dropped.
     cancel(n) {
       if (n !== held) return;
       backToStarts();
@@ -1052,17 +1273,17 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     holdBlob(id) {
       if (job || held || cloud) return;
       settleAtGoals();
-      const cards = heldBy(nodes, away, id);
-      if (!cards.length) return;
+      const bundles = heldBy(nodes, away, id);
+      if (!bundles.length) return;
       const starts = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }]));
-      cloud = { id, cards, starts, away, delta: { x: 0, y: 0 }, pending: false };
+      cloud = { id, bundles, starts, away, delta: { x: 0, y: 0 }, pending: false };
     },
-    // The pointer has moved the cloud this far from where the drag began (px, in the board's units). The held cards are
+    // The pointer has moved the cloud this far from where the drag began (px, in the board's units). The held bundles are
     // drawn at the pointer now; the rest follows in the next frame.
     moveBlob(dx, dy) {
       if (!cloud) return;
       cloud.delta = { x: dx, y: dy };
-      for (const n of cloud.cards) {
+      for (const n of cloud.bundles) {
         const s = cloud.starts.get(n);
         n.x = s.x + dx; n.y = s.y + dy;
       }
@@ -1072,13 +1293,13 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     releaseBlob() {
       if (!cloud) return;
       if (cloud.pending) applyCloud();
-      const { cards } = cloud;
-      for (const n of cards) n.pinned = true;
+      const { bundles } = cloud;
+      for (const n of bundles) n.pinned = true;
       cloud = null;
       settleBody(nodes, groups, away);
-      onEnd(cards);
+      onEnd(bundles);
     },
-    // A cancelled cloud drag puts every card back where the drag began. Nothing was dropped, so nothing is changed.
+    // A cancelled cloud drag puts every bundle back where the drag began. Nothing was dropped, so nothing is changed.
     cancelBlob() {
       if (!cloud) return;
       for (const [m, s0] of cloud.starts) { m.x = s0.x; m.y = s0.y; }
@@ -1088,12 +1309,12 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       easing = false;
       onEnd();
     },
-    // A card where it will be saved: where the drawing is easing to, or where it is.
+    // A bundle where it will be saved: where the drawing is easing to, or where it is.
     placeOf(n) {
       const g = goals?.get(n);
       return g ? { ...n, x: g.x, y: g.y } : n;
     },
-    // Does the layout's work for up to `budget` ms, and eases the drawn cards `dt` ms on. Returns true when it did
+    // Does the layout's work for up to `budget` ms, and eases the drawn bundles `dt` ms on. Returns true when it did
     // any work.
     step(budget = STEP_MS, dt = FRAME_MS) {
       if (job) {
@@ -1153,7 +1374,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
     const vertical = side === 'left' || side === 'right';
     sides[side].push({ id: t.id, w: t.w, len: vertical ? height : t.w, at: vertical ? cy + dy * s : cx + dx * s });
   }
-  // A hint over a card hides the card's title, so it slides along its edge to the nearest stretch with no card under it.
+  // A hint over a bundle hides the bundle's title, so it slides along its edge to the nearest stretch with no bundle under it.
   // Hints are placed one after another, each clear of the hints placed before it (on any edge), with `gap` between.
   const findSpot = (side, w, x, y, obstacles) => {
     const vertical = side === 'left' || side === 'right';
@@ -1195,7 +1416,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
     for (const h of list) {
       const x = side === 'left' ? inset : side === 'right' ? size.width - inset - h.w : h.at - h.w / 2;
       const y = side === 'top' ? inset : side === 'bottom' ? size.height - inset - height : h.at - height / 2;
-      // A hint covering a card is better than one covering a hint, so the cards are cleared first, then only the hints.
+      // A hint covering a bundle is better than one covering a hint, so the bundles are cleared first, then only the hints.
       const p = findSpot(side, h.w, x, y, [...blocked, ...fixed, ...placed]) ?? findSpot(side, h.w, x, y, [...fixed, ...placed]);
       if (!p) continue; // no free place: the hint is left out
       placed.push({ x: p.x - gap, y: p.y - gap, width: h.w + 2 * gap, height: height + 2 * gap });
@@ -1205,15 +1426,21 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
   return spots;
 }
 
-// The storage key stays 'whatamidoing.canvas.2' so people keep their saved card positions.
-// The place a stored view and card positions live:
-// {view, nodes: {id: [x, y, pinned, tether, "group/subgroup"]}, away: ["group/sub"], builtAt: newest board saved}.
-export function createPositionStore(storage, key = 'whatamidoing.canvas.2') {
-  const empty = () => ({ view: null, nodes: {}, away: [] });
+// The place a stored view and bundle positions live. Version 3 is keyed by bundle, so the saves of version 2 are not read:
+// nearly every bundle changed its group.
+// {view, nodes: {bundleId: [x, y, pinned, tether, "group/subgroup", width, height, away]}, builtAt: newest board saved,
+// board: signatureOf the board last shown and settled}.
+export function createPositionStore(storage, key = 'whatamievendoing.canvas.3') {
+  const empty = () => ({ view: null, nodes: {} });
+  // A record is [x, y, pinned, tether, home, width, height, away], whole or dropped: every field of its kind, and a size above zero.
+  const isRecord = (r) => Array.isArray(r) && r.length === 8 && Number.isFinite(r[0]) && Number.isFinite(r[1])
+    && typeof r[2] === 'boolean' && [NO_TETHER, GROUP_TETHER].includes(r[3]) && typeof r[4] === 'string'
+    && Number.isFinite(r[5]) && r[5] > 0 && Number.isFinite(r[6]) && r[6] > 0 && typeof r[7] === 'boolean';
   return {
     load() {
       try {
-        return JSON.parse(storage.getItem(key)) ?? empty();
+        const saved = JSON.parse(storage.getItem(key)) ?? empty();
+        return { ...saved, nodes: Object.fromEntries(Object.entries(saved.nodes ?? {}).filter(([, r]) => isRecord(r))) };
       } catch {
         return empty();
       }

@@ -3,14 +3,14 @@
 // drawn, and every check reads what is drawn too. After each move the held cloud is at the pointer. After each drop it
 // is where the drag started plus how far it went, and what is drawn is checked again. Nothing touches that did not before
 // the drag, one-card clouds included, and what moved touches nothing.
-/* global console, performance */
+/* global console */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blobsFor, createLayout, createPositionStore, piecesOf, savedOf } from '../../web/layout.js';
 import { installDom } from './fake-dom.js';
 import { cloudlessGroups, layoutNode, makeBoard, mulberry32 } from './sweep-board.js';
 import {
-  assertDrawn, assertFloatingPlaced, CALL_MS, cardsOf, drawnFaults, faultsOf, LAYOUT_MS, memoryStorage, mount, settle,
+  assertDrawn, assertFloatingPlaced, CALL_MS, cardsOf, cpuMs, drawnFaults, faultsOf, LAYOUT_MS, memoryStorage, mount, settle,
   touchingPairs,
 } from './sweep-helpers.js';
 
@@ -31,9 +31,9 @@ test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
   let drops = 0, failed = 0, touching = 0, stale = 0, missed = 0, pieces = 0, longestMount = 0;
   const calls = [], failures = [], shifts = [];
   const timed = (call) => {
-    const t0 = performance.now();
+    const t0 = cpuMs();
     call();
-    calls.push(performance.now() - t0);
+    calls.push(cpuMs() - t0);
   };
   for (const seed of SEEDS) {
     const board = makeBoard(seed);
@@ -53,8 +53,8 @@ test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
       const start = new Map(nodes.map((n) => [n, { x: n.x, y: n.y }]));
       // What is not held, piece by piece. Inside the held cloud's own body, each subgroup and loose card is its own.
       const others = piecesOf(nodes, groups, new Set(layout.away())).flatMap((p) => {
-        const rest = p.cards.filter((n) => !members.includes(n));
-        return rest.length === p.cards.length ? [rest] : Object.values(Object.groupBy(rest, (n) => n.subgroup ?? n.id));
+        const rest = p.bundles.filter((n) => !members.includes(n));
+        return rest.length === p.bundles.length ? [rest] : Object.values(Object.groupBy(rest, (n) => n.subgroup ?? n.id));
       });
       pieces = Math.max(pieces, others.length + 1);
       const [dx, dy] = DIRS[k % DIRS.length];
@@ -103,7 +103,7 @@ test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
     // Saved, then shown again through the canvas: the same places, tethers, away subgroups and drawn picture.
     const before = pictureOf(blobsFor(nodes, groups, new Set(layout.away())));
     const storage = memoryStorage();
-    createPositionStore(storage).save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes), away: layout.away() });
+    createPositionStore(storage).save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes, new Set(layout.away())) });
     const shown = mount(env, storage, board);
     for (const n of nodes) {
       const at = shown.at.get(n.id);
@@ -144,9 +144,9 @@ test('a large board, 100 cards in 30 subgroups and 6 groups: a drop before the l
     const [dx, dy] = DIRS[k % DIRS.length];
     layout.holdBlob(id);
     layout.moveBlob(dx * DRAG_CLOUD, dy * DRAG_CLOUD);
-    const t0 = performance.now();
+    const t0 = cpuMs();
     layout.releaseBlob();
-    longest = Math.max(longest, performance.now() - t0);
+    longest = Math.max(longest, cpuMs() - t0);
     settle(layout);
   });
   console.log(`large board: ${ids.length} drops, slowest release ${longest.toFixed(1)} ms`);

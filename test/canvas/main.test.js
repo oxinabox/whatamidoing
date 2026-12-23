@@ -26,9 +26,11 @@ async function start(scenario) {
   await import(`../../web/main.js?${scenario}`);
   const theme = document.head.children.find((c) => c.id === 'theme-css');
   // No frame is run: drawing needs more of a browser than the fake one.
+  // A card is a cell in a column of its bundle.
   const cards = () => {
     const [world] = root.children;
-    return world.children.find((c) => c.className === 'canvas-cards').children.length;
+    const bundles = world.children.find((c) => c.className === 'canvas-bundles').children;
+    return bundles.flatMap((b) => b.children.flatMap((column) => column.children)).length;
   };
   return { theme, cards };
 }

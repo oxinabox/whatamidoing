@@ -4,7 +4,7 @@
 //   front     a second svg above the cards. The active card's links, and any link under the pointer or
 //             keyboard focus, are copied there so they come to the front. Required.
 //   onFollow  called with the link on a click, or Enter on it.
-//   links     [{ id, source, target, kind: 'blocked-by' | 'stack' | 'ticket-pr', resolved? }]
+//   links     [{ id, source, target, kind: 'blocked-by' | 'stack', resolved? }]
 //   rects     Map of card id to { x, y, width, height }, in world units.
 //   activeId  the hovered or focused card, or null.
 //   scale     the zoom. Lines keep a minimum width on screen; labels and ticks keep their size.
@@ -16,10 +16,11 @@ let instances = 0;
 
 const centre = (r) => [r.x + r.width / 2, r.y + r.height / 2];
 
-// The side of a rect nearest to a point, as its midpoint and outward normal.
+// The end of a link on a rect nearest to a point, as its point and outward normal. A framed card's rect has `spots`, its
+// places on the frame's outline, which are the choices; any other rect's are its four side midpoints.
 export function nearestSide(rect, [px, py]) {
   const { x, y, width: w, height: h } = rect;
-  const sides = [
+  const sides = rect.spots ?? [
     { p: [x + w / 2, y], n: [0, -1] },
     { p: [x + w / 2, y + h], n: [0, 1] },
     { p: [x, y + h / 2], n: [-1, 0] },
@@ -29,11 +30,12 @@ export function nearestSide(rect, [px, py]) {
   return sides.reduce((best, s) => (dist(s) < dist(best) ? s : best));
 }
 
-// Cubic curve between the nearest sides of two cards. Control points leave each side along its normal,
-// so the line leaves square. Two cards on one spot give a small loop, never NaN.
-export function linkCurve(from, to) {
-  const a = nearestSide(from, centre(to));
-  const b = nearestSide(to, centre(from));
+// Cubic curve between the nearest sides of two cards, each judged from the other's centre (`ref`). Control points leave
+// each side along its normal, so the line leaves square. Two cards on one spot give a small loop, never NaN. A loop is { bow, side } (below).
+export function linkCurve(from, to, loop) {
+  if (loop) return loopCurve(from, to, loop);
+  const a = nearestSide(from, to.ref ?? centre(to));
+  const b = nearestSide(to, from.ref ?? centre(from));
   const gap = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
   const k = Math.min(180, Math.max(24, gap * 0.45));
   const c1 = [a.p[0] + a.n[0] * k, a.p[1] + a.n[1] * k];
@@ -41,6 +43,31 @@ export function linkCurve(from, to) {
   const mid = [0, 1].map((i) => (a.p[i] + 3 * c1[i] + 3 * c2[i] + b.p[i]) / 8);
   const d = `M${f(a.p[0])} ${f(a.p[1])} C${f(c1[0])} ${f(c1[1])} ${f(c2[0])} ${f(c2[1])} ${f(b.p[0])} ${f(b.p[1])}`;
   return { d, mid };
+}
+
+// A stack link between two PRs of one bundle loops out to the right of the bundle's PR column, and a blocked-by link
+// between two of its tickets loops out to the left of the ticket column, instead of between the cards. A loop bows
+// `loopBow(cards between its ends)` past the column, so a loop over more cards bows further and the loops nest. The
+// bundle leaves `loopRoom(widest bow)` on that side for them and their labels.
+export const LOOP_BOW = 56;
+export const LOOP_STEP = 80;
+const LOOP_AIR = 24; // room past a loop's reach, for its label
+export const LOOP_ROOM = LOOP_BOW + LOOP_AIR;
+export const loopBow = (between) => LOOP_BOW + LOOP_STEP * between;
+export const loopRoom = (bow) => bow + LOOP_AIR;
+
+// The loop: leaves the column's edge on its side of the source and enters the same edge of the target, each at its
+// card's row (`row`, when the rect is a frame that spans its column). The two sides are the same curve mirrored.
+function loopCurve(from, to, { bow, side }) {
+  const s = side === 'left' ? -1 : 1;
+  const edge = (r) => (s > 0 ? r.x + r.width : r.x);
+  const a = [edge(from), from.row ?? from.y + from.height / 2];
+  const b = [edge(to), to.row ?? to.y + to.height / 2];
+  const loopX = s > 0 ? Math.max(a[0], b[0]) : Math.min(a[0], b[0]);
+  // Control points at 4/3 of the bow put the curve's middle exactly `bow` past the column.
+  const c = loopX + s * (bow * 4) / 3;
+  const d = `M${f(a[0])} ${f(a[1])} C${f(c)} ${f(a[1])} ${f(c)} ${f(b[1])} ${f(b[0])} ${f(b[1])}`;
+  return { d, mid: [(a[0] + 6 * c + b[0]) / 8, (a[1] + b[1]) / 2] };
 }
 
 // A branch id is branch:owner/repo:name. Other ids are shown after their prefix.
@@ -63,7 +90,7 @@ export function linkName(link) {
   return `${a} is linked to ${b}`;
 }
 
-const LABEL = { 'blocked-by': 'blocked by', stack: 'stacked on', 'ticket-pr': 'linked PR' };
+const LABEL = { 'blocked-by': 'blocked by', stack: 'stacked on' };
 const isDone = (link) => link.kind === 'blocked-by' && link.resolved === true;
 const sigOf = (link) => `${link.kind}|${isDone(link)}|${linkName(link)}`;
 
@@ -75,7 +102,6 @@ function labelFor(link) {
 // Which style a link has: a blocker's colour and arrow change once it is finished.
 function styleKey(link) {
   if (link.kind === 'stack') return 'stack';
-  if (link.kind === 'ticket-pr') return 'ticket';
   return isDone(link) ? 'done' : 'blocked';
 }
 
@@ -84,7 +110,6 @@ const LINE = {
   blocked: { width: 7, min: 4, dash: null },
   done: { width: 3, min: 2.5, dash: null },
   stack: { width: 4, min: 3, dash: [16, 5, 3, 5] },
-  ticket: { width: 2.5, min: 2.5, dash: [1, 7] },
 };
 // The focus ring and its halo sit around the line at every zoom: the ring is 8 px wider than the line, the halo
 // 6 px wider than that. The invisible hit stroke is 24 px.
@@ -118,11 +143,6 @@ function arrow(doc, id, cls) {
   return el(doc, 'marker', { id, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 3.2, markerHeight: 3.2, markerUnits: 'strokeWidth', orient: 'auto-start-reverse' }, [path]);
 }
 
-function dot(doc, id, cls) {
-  const circle = el(doc, 'circle', { class: cls, cx: 5, cy: 5, r: 5 });
-  return el(doc, 'marker', { id, viewBox: '0 0 10 10', refX: 5, refY: 5, markerWidth: 2.4, markerHeight: 2.4, markerUnits: 'strokeWidth' }, [circle]);
-}
-
 // Sets a label's text and sizes its pill to fit, roughly, at 13px.
 function writeLabel(label, text) {
   label.querySelector('.label-text').textContent = text;
@@ -148,7 +168,6 @@ export function createLinks(svg, { onFollow, front: above }) {
     arrow(doc, `${prefix}-blocked`, 'mk-blocked'),
     arrow(doc, `${prefix}-done`, 'mk-done'),
     arrow(doc, `${prefix}-stack`, 'mk-stack'),
-    dot(doc, `${prefix}-ticket`, 'mk-ticket'),
   ]);
   svg.style.pointerEvents = 'none';
   above.style.pointerEvents = 'none';
@@ -237,7 +256,7 @@ export function createLinks(svg, { onFollow, front: above }) {
       syncClone(entry, false);
       return;
     }
-    const { d, mid } = linkCurve(from, to);
+    const { d, mid } = linkCurve(from, to, link.loop);
     const ls = lineStyle(link, scale);
     setLine(entry.line, d, ls);
     entry.halo.setAttribute('d', d);

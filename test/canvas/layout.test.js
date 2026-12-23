@@ -2,10 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   blobGroups, blobsFor, createLayout, fitRect, frameBoth, GAP, GROUP_TETHER, hintSpots, NO_TETHER, PUSH_AIR,
-  placeNew, savedOf, TETHER,
+  BLOB_GAP, placeNew, savedOf, TETHER,
 } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 import { crossingPairs, floatingInClouds, overlappingPairs } from './sweep-board.js';
+import { drawnGap, realOutlines } from './outlines.js';
+import { newOverlaps } from './sweep-helpers.js';
 
 const W = 200, H = 110;
 const card = (id, group, x, y, extra = {}) => ({
@@ -47,9 +49,9 @@ test('a board is hidden while it is placed, and the layout reports when it is do
 });
 
 test('the centre group is placed at the origin', () => {
-  const nodes = [card('a', 'my-prs', 0, 0), card('b', 'other', 0, 0)];
+  const nodes = [card('a', 'my-in-progress', 0, 0), card('b', 'other', 0, 0)];
   const layout = createLayout();
-  layout.setGraph(nodes, [], groups('my-prs', 'other'));
+  layout.setGraph(nodes, [], groups('my-in-progress', 'other'));
   layout.placeAll(nodes);
   rest(layout);
   assert.ok(Math.abs(nodes[0].x) < 1e-9 && Math.abs(nodes[0].y) < 1e-9);
@@ -192,8 +194,8 @@ test('a subgroup outline that would cross a sibling is tethered at subgroup leve
 test('a saved tether comes back with the position', () => {
   const nodes = [card('a', 'g', 0, 0), card('far', 'g', 900, 0, { pinned: true, tether: GROUP_TETHER })];
   const saved = savedOf(nodes);
-  assert.deepEqual(saved.far, [900, 0, true, GROUP_TETHER, 'g/']);
-  assert.deepEqual(saved.a, [0, 0, false, NO_TETHER, 'g/']);
+  assert.deepEqual(saved.far.slice(0, 5), [900, 0, true, GROUP_TETHER, 'g/']);
+  assert.deepEqual(saved.a.slice(0, 5), [0, 0, false, NO_TETHER, 'g/']);
 });
 
 test('a new card goes to the free space nearest its repo, and overlaps nothing', () => {
@@ -491,4 +493,100 @@ test('a card with no group a card drag pushes into a cloud moves out during the 
   rest(layout);
   assert.deepEqual(floatingInClouds(nodes, groups('g')), [], 'during the drag it is outside the cloud');
   assert.deepEqual(overlappingPairs(nodes), [], 'and nothing overlaps');
+});
+
+// Codex's round 3 inputs, as they were given: no subgroups, and a card with no group that the person pinned.
+const bare = (id, group, x, y, width = 240, pinned = false) => ({ id, group, x, y, width, height: 120, pinned, tether: 0 });
+
+test('a pinned card with no group just outside a cloud: the cloud grows, moves clear of it, and nothing overlaps', () => {
+  const nodes = [bare('g', 'a', 0, 0), bare('f', null, 375, 0, 240, true)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('a'));
+  layout.separate();
+  const before = nodes.map((n) => ({ ...n }));
+  nodes[0].width = 496;
+  layout.setGraph(nodes, [], groups('a'));
+  layout.separate();
+  assert.deepEqual(newOverlaps(before, nodes, groups('a')), []);
+});
+
+test('a card with no group dropped inside one cloud: that cloud may grow round it, but another cloud grows clear of it', () => {
+  const nodes = [bare('a1', 'a', 0, -200), bare('a2', 'a', 0, 200), bare('f', null, 0, 0, 240, true), bare('b1', 'b', 405, 0, 240, true)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('a', 'b'));
+  layout.separate();
+  const before = nodes.map((n) => ({ ...n }));
+  nodes[3].width = 496;
+  layout.setGraph(nodes, [], groups('a', 'b'));
+  layout.separate();
+  assert.deepEqual(newOverlaps(before, nodes, groups('a', 'b')), []);
+});
+
+test('exact reproduction 1: the middle of three clouds widens between pinned outer ones, and no two clouds cross', () => {
+  const three = groups('a', 'b', 'c');
+  const nodes = [
+    bare('a0', 'a', 0, 0, 240, true), bare('a200', 'a', 0, 200, 240, true),
+    bare('b0', 'b', 480, 0), bare('b200', 'b', 480, 200),
+    bare('c0', 'c', 960, 0, 240, true), bare('c200', 'c', 960, 200, 240, true),
+  ];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], three);
+  assert.deepEqual(crossingPairs(nodes, three), []);
+  nodes[2].width = nodes[3].width = 496;
+  layout.setGraph(nodes, [], three);
+  layout.separate();
+  assert.deepEqual(crossingPairs(nodes, three), []);
+});
+
+// Codex's round 4 checker inputs: a detached subgroup, and a refresh that removes part of a cloud.
+test('codex 3: a detached subgroup moved wholly inside its parent body is an overlap the checker counts', () => {
+  const g = (id, x, y, sub) => ({ id, group: 'G', subgroup: sub, x, y, width: 240, height: 120, pinned: true, tether: 0 });
+  const before = [g('p', -600, 0, 'p'), g('q', 600, 0, 'q'), g('x', 0, 1000, 'x')];
+  const after = [before[0], before[1], { ...before[2], y: 0 }];
+  const away = new Set(['G/x']);
+  assert.deepEqual(newOverlaps(before, after, groups('G'), away, away), ['G|G/x']);
+});
+
+test('codex 4: a refresh that removes a bundle from a cloud does not hide the crossing that cloud still makes', () => {
+  const b = (id, group, x, y) => ({ id, group, subgroup: null, x, y, width: 240, height: 120, pinned: true, tether: 0 });
+  const before = [b('a1', 'G', 0, 0), b('a2', 'G', 0, 350), b('c', 'H', 350, 0)];
+  const after = [before[0], before[2]];
+  assert.deepEqual(newOverlaps(before, after, groups('G', 'H')), ['G|H']);
+});
+
+// Two clouds that do not cross, closer than BLOB_GAP but farther than twice the margin, and a card elsewhere that grows: on
+// a refresh they are compared on their curves, and that gap is not too close. Nothing moves.
+test('two clouds closer than BLOB_GAP and not crossing do not move when a card elsewhere grows', () => {
+  const nodes = [bare('a', 'G', 0, 0), bare('b', 'H', 394, 0), bare('c', 'K', 2000, 0)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('G', 'H', 'K'));
+  layout.separate();
+  Object.assign(nodes[1], { x: 397, y: -34 }); // as saved by hand: a settle keeps more air than this
+  const outs = realOutlines(nodes, groups('G', 'H', 'K'), new Set());
+  const gap = drawnGap(outs.find((o) => o.id === 'G'), outs.find((o) => o.id === 'H'));
+  assert.ok(gap > 10 && gap < BLOB_GAP, `the clouds are ${gap.toFixed(1)} px apart: more than twice the margin, less than BLOB_GAP`);
+  const before = nodes.map((n) => ({ ...n }));
+  for (const n of nodes) n.changed = false; // the canvas gives each bundle its own flag on every show
+  nodes[2].height = 170;
+  layout.setGraph(nodes, [], groups('G', 'H', 'K'));
+  layout.separate();
+  assert.deepEqual(nodes.map(({ x, y }) => [x, y]), before.map(({ x, y }) => [x, y]));
+});
+
+// Codex 16.3: the air a changed cloud keeps comes on top of what its samples may miss of its curve. Two tickets, each with a
+// stack loop: the second gets a fourth PR and grows towards the first, which is pinned.
+test('a big cloud that grew keeps BLOB_GAP of drawn air from the cloud beside it', () => {
+  const nodes = [bare('a', 'a', 0, 0, 652, true), bare('b', 'b', 631, 752, 652, true)];
+  nodes[0].height = 585;
+  nodes[1].height = 444;
+  const all = groups('a', 'b');
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], all);
+  layout.separate();
+  for (const n of nodes) n.changed = false;
+  nodes[1].height = 585;
+  layout.setGraph(nodes, [], all);
+  layout.separate();
+  const [a, b] = realOutlines(nodes, all, new Set());
+  assert.ok(drawnGap(a, b) >= BLOB_GAP, `the drawn gap is ${drawnGap(a, b).toFixed(2)} px`);
 });

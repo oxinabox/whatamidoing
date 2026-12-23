@@ -25,6 +25,9 @@
     light-dark(#ffd23f, #0f2447);
   --border: 3px solid light-dark(#14213d, #040b17);
   --radius: 18px;
+  --bundle-radius: 24px;
+  --bundle-seam-radius: 5px;
+  --bundle-step-radius: 20px;
   --panel-shadow: 0 8px 0 light-dark(#14213d, #040b17), 0 16px 26px #0003;
   --ink: light-dark(#14213d, #f3f6ff);
   --ink-soft: light-dark(#36435f, #c0cce6);
@@ -70,14 +73,14 @@
   --mark-changes: light-dark(#d62828, #ff8080);
   --mark-commented: light-dark(#5a6788, #a9b8d6);
 
-  --link-ticket-pr: light-dark(#7a3df0, #bda3fb);
   --link-blocked-by: light-dark(#d62828, #ff7a7a);
   --link-blocker-done: light-dark(#6b7a95, #8d9bb8);
   --link-stack: light-dark(#0e7490, #5fd3ef);
 
-  --group-my-prs-bg: light-dark(#c9d8ff, #1e2c5a);
-  --group-could-review-bg: light-dark(#fff3b0, #4a3e10);
-  --group-my-tasks-bg: light-dark(#cdf5ff, #114a5c);
-  --group-open-todos-bg: light-dark(#ffd6ec, #5a1a3e);
-  --group-in-review-bg: light-dark(#e4f7d8, #24481a);
+  --group-my-in-progress-bg: light-dark(#ffc98a, #6e3a12);
+  --group-my-in-review-bg: light-dark(#a9d6ff, #1e4a8a);
+  --group-could-review-bg: light-dark(#ffe98a, #5a4a10);
+  --group-could-pick-up-bg: light-dark(#ffd6ec, #5a1a3e);
+  --group-my-other-prs-bg: light-dark(#e4d6ff, #3a2a6e);
+  --group-my-done-bg: light-dark(#aef0a0, #1d5a31);
 }

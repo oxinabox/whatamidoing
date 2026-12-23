@@ -1,6 +1,42 @@
 // A small stand-in for the browser, enough for canvas.js and minimap.js to run under node --test:
 // elements with children, classes, attributes and listeners, plus an animation-frame queue the test drives.
+import { FRAME } from '../../web/canvas.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
+// A bundle's layout as canvas.css gives it. Two columns touch, each with the margin that holds its frame, and their cards
+// are 10 px apart; one column has no frame and its cards are 12 px apart. The columns are centred on each other. A loop's
+// room is the bundle's inline padding, on either side. The fake has no CSS, so the offsets are worked out here, the way
+// the browser gives them: a cell's offset is inside its column, a column's inside the bundle.
+function bundleLayout(bundle) {
+  if (!bundle?.classList?.contains('canvas-bundle')) return null;
+  const framed = bundle.children.length === 2;
+  const gap = framed ? -FRAME.seam : 12; // a framed column's cards overlap by their shared border
+  const columns = bundle.children.map((column, i) => {
+    const cells = column.children;
+    const width = Math.max(0, ...cells.map((c) => c.offsetWidth));
+    const height = cells.reduce((sum, c) => sum + c.offsetHeight, 0) + gap * Math.max(0, cells.length - 1);
+    const margin = framed
+      ? { top: FRAME.top, bottom: FRAME.bottom, left: i === 0 ? FRAME.side : 0, right: i === 1 ? FRAME.side : 0 }
+      : { top: 0, bottom: 0, left: 0, right: 0 };
+    return { column, cells, width, height, margin };
+  });
+  const outer = (c) => c.height + c.margin.top + c.margin.bottom;
+  const height = Math.max(0, ...columns.map(outer));
+  const cols = new Map();
+  const at = new Map();
+  let left = parseFloat(bundle.style.paddingLeft) || 0;
+  for (const c of columns) {
+    cols.set(c.column, { left: left + c.margin.left, top: (height - outer(c)) / 2 + c.margin.top, width: c.width, height: c.height });
+    let top = 0;
+    for (const cell of c.cells) {
+      at.set(cell, { top });
+      top += cell.offsetHeight + gap;
+    }
+    left += c.margin.left + c.width + c.margin.right;
+  }
+  const room = parseFloat(bundle.style.paddingRight) || 0;
+  return { width: left + room, height, cols, at };
+}
 
 class FakeEvent {
   constructor(type, props = {}) {
@@ -44,7 +80,7 @@ class FakeElement extends FakeTarget {
     this.children = [];
     this.parentNode = null;
     this.attributes = {};
-    this.style = {};
+    this.style = { setProperty(name, value) { this[name] = value; } }; // custom properties kept as keys
     this.dataset = {};
     this.text = '';
     this.size = null; // a measured size, for a card's box
@@ -104,11 +140,26 @@ class FakeElement extends FakeTarget {
   }
 
   get offsetWidth() {
-    return this.size?.width ?? this.firstChild?.offsetWidth ?? 0;
+    if (this.size) return this.size.width;
+    if (this.classList.contains('canvas-bundle')) return bundleLayout(this).width;
+    if (this.classList.contains('canvas-column')) return bundleLayout(this.parentNode)?.cols.get(this)?.width ?? 0;
+    return this.firstChild?.offsetWidth ?? 0;
   }
 
   get offsetHeight() {
-    return this.size?.height ?? this.firstChild?.offsetHeight ?? 0;
+    if (this.size) return this.size.height;
+    if (this.classList.contains('canvas-bundle')) return bundleLayout(this).height;
+    if (this.classList.contains('canvas-column')) return bundleLayout(this.parentNode)?.cols.get(this)?.height ?? 0;
+    return this.firstChild?.offsetHeight ?? 0;
+  }
+
+  // Offsets as the browser gives them: a column's from its bundle, a cell's from its column (so 0 across).
+  get offsetLeft() {
+    return bundleLayout(this.parentNode)?.cols.get(this)?.left ?? 0;
+  }
+
+  get offsetTop() {
+    return bundleLayout(this.parentNode)?.cols.get(this)?.top ?? bundleLayout(this.parentNode?.parentNode)?.at.get(this)?.top ?? 0;
   }
 
   getBoundingClientRect() {

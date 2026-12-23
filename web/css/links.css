@@ -13,7 +13,6 @@
 .link[data-kind="blocked-by"] .line { stroke: var(--link-blocked-by); }
 .link[data-kind="blocked-by"][data-done="yes"] .line { stroke: var(--link-blocker-done); opacity: 0.45; }
 .link[data-kind="stack"] .line { stroke: var(--link-stack); }
-.link[data-kind="ticket-pr"] .line { stroke: var(--link-ticket-pr); }
 
 /* A finished blocker keeps a tick by its midpoint. The mark (tick and label) keeps its size on screen. */
 .link .mark { pointer-events: none; }
@@ -24,7 +23,6 @@
 .mk-blocked { fill: var(--link-blocked-by); }
 .mk-done { fill: var(--link-blocker-done); }
 .mk-stack { fill: var(--link-stack); }
-.mk-ticket { fill: var(--link-ticket-pr); }
 
 /* The label shows on hover or keyboard focus. */
 .link .label { opacity: 0; pointer-events: none; transition: opacity 0.15s; }
@@ -34,7 +32,6 @@
 .link .pill { fill: var(--focus-halo); rx: var(--radius); stroke-width: 3px; }
 .link[data-kind="blocked-by"] .pill { stroke: var(--link-blocked-by); }
 .link[data-kind="stack"] .pill { stroke: var(--link-stack); }
-.link[data-kind="ticket-pr"] .pill { stroke: var(--link-ticket-pr); }
 .link .label-text { fill: var(--ink); font-family: var(--font-text); font-size: 13px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
 
 /* Active card: its links are copied to the front and the copy takes no pointer, so the link under it stays clickable. The others dim. */
@@ -56,11 +53,12 @@
 /* A group's or subgroup's cloud and its title take the press: the grab cursor, and a light-up on hover. Arms do not. */
 .blob-body, .blob-title { pointer-events: visiblePainted; cursor: grab; }
 .blob-body:hover, .blob-title:hover .pill { filter: brightness(1.06); }
-.paint[data-group="my-prs"] { fill: var(--group-my-prs-bg); }
+.paint[data-group="my-in-progress"] { fill: var(--group-my-in-progress-bg); }
+.paint[data-group="my-in-review"] { fill: var(--group-my-in-review-bg); }
 .paint[data-group="could-review"] { fill: var(--group-could-review-bg); }
-.paint[data-group="my-tasks"] { fill: var(--group-my-tasks-bg); }
-.paint[data-group="open-todos"] { fill: var(--group-open-todos-bg); }
-.paint[data-group="in-review"] { fill: var(--group-in-review-bg); }
+.paint[data-group="could-pick-up"] { fill: var(--group-could-pick-up-bg); }
+.paint[data-group="my-other-prs"] { fill: var(--group-my-other-prs-bg); }
+.paint[data-group="my-done"] { fill: var(--group-my-done-bg); }
 
 /* Titles: candy pills on the outline's top. A group's is yellow, a subgroup's is a small white pill. */
 .blob-title.is-hidden, .blob-title.is-empty, .blob-title.is-crowded { display: none; }

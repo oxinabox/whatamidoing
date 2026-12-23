@@ -1,12 +1,19 @@
 // A made-up board for the sweep and the browser check: 58 cards in 13 repos and 6 groups, one repo with 16
-// cards, 18 links, cards 240 wide and 100 to 190 high. The same seed always gives the same board.
+// cards, 18 links, cards 240 wide (or `width`) and 100 to 190 high. The same seed always gives the same board.
 // The checks here measure what the person sees: outline polygons from blobs.js's own blobShape, and
 // strict card overlap, not the layout's internal spacing.
 import { blobsFor, separation, solidOf } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
+import { LOOP_ROOM } from '../../web/links.js';
+import { FRAME } from '../../web/canvas.js';
 
 export const ROWS_WINDOW = 20; // px: cards whose top or left edges are this close count as sharing an edge
 export const ROWS_MAX = 3; // most cards of a cluster of 6 or more that may share one edge
+
+// The board's bundles when every card is a bundle of its own: a ticket alone, a PR alone, or a branch alone.
+export const singles = (nodes) => nodes.map((n) => ({
+  id: n.id, tickets: n.kind === 'ticket' ? [n.id] : [], prs: n.kind === 'ticket' ? [] : [n.id],
+}));
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -23,22 +30,36 @@ const REPOS = [
   'acme/rocket', 'acme/orbit', 'acme/comet', 'acme/nova', 'acme/quasar', 'acme/pulsar', 'acme/nebula',
   'acme/galaxy', 'acme/meteor', 'acme/lunar', 'acme/solar', 'acme/zenith', 'acme/apex',
 ];
-// The six groups of the real board, in the order docs/data-shapes.md gives them.
+// The six groups of the real board, in the order src/model/board.js gives them.
 const GROUPS = [
-  { id: 'my-prs', title: 'My CBH PRs' },
-  { id: 'could-review', title: 'Things I could Review' },
-  { id: 'my-tasks', title: 'My tasks' },
-  { id: 'open-todos', title: 'Open todos' },
-  { id: 'in-review', title: 'In review' },
+  { id: 'my-in-progress', title: 'My Inprogress/TODO' },
+  { id: 'my-in-review', title: 'My stuff in review' },
+  { id: 'could-review', title: 'Could review' },
+  { id: 'could-pick-up', title: 'Could pick up' },
+  { id: 'my-other-prs', title: 'My Other CBH PRs' },
+  { id: 'my-done', title: 'My Done' },
 ];
 
-// The subgroup the real board gives a card of the n-th repo: the repo under My PRs, the ticket's status under My tasks,
-// and none anywhere else.
-const STATES = ['Todo', 'In Progress', 'In Review'];
-export const subgroupOf = (group, repo, n) => (group === 'my-prs' ? repo : group === 'my-tasks' ? STATES[n % STATES.length] : null);
+// The subgroups the real rules give (src/model/grouping.js). My Other CBH PRs groups by repo; My Done and Could pick up
+// have none.
+const SUBGROUPS = {
+  'my-in-progress': ['PR back on me', 'PR ready to merge', 'In progress', 'Not started'],
+  'my-in-review': ['Needs first review', 'Needs re-review', 'Outside of github'],
+  'could-review': ['Needs reviewer', 'I am reviewer', 'Someone else'],
+};
+export function subgroupOf(group, repo, n) {
+  if (group === 'my-other-prs') return repo;
+  const states = SUBGROUPS[group];
+  return states ? states[n % states.length] : null;
+}
+
+// The fields a ticket card needs besides its identity and placement.
+const TICKET_FIELDS = { status: 'In Progress', mine: false, assignee: null, labels: [], description: '', priority: null };
+
+export const CARD_WIDTH = 240; // px: the width of a card on the sweep board
 
 // Board data in the shape canvas.show() takes: nodes with a group and a subgroup, and links.
-export function makeBoard(seed) {
+export function makeBoard(seed, width = CARD_WIDTH) {
   const rand = mulberry32(seed);
   const sizes = Array(12).fill(2); // the repos after the big one: 2 to 6 cards each, 42 cards in all
   for (let left = 18; left > 0;) {
@@ -51,9 +72,13 @@ export function makeBoard(seed) {
   REPOS.forEach((repo, r) => {
     for (let k = 0; k < repoSizes[r]; k++) {
       const id = `c${nodes.length}`;
+      const group = GROUPS[repoGroup[r]].id;
+      // Could review holds only PRs; the other groups mix in tickets, as the real board does.
+      const kind = group !== 'could-review' && rand() < 0.4 ? 'ticket' : 'pr';
       nodes.push({
-        id, kind: 'pr', title: `${repo.split('/')[1]} change ${k + 1}`, url: `https://example.test/${id}`,
-        group: GROUPS[repoGroup[r]].id, subgroup: subgroupOf(GROUPS[repoGroup[r]].id, repo, r), width: 240, height: 100 + Math.floor(rand() * 91),
+        id, kind, title: `${repo.split('/')[1]} change ${k + 1}`, url: `https://example.test/${id}`,
+        group, subgroup: subgroupOf(group, repo, r), width, height: 100 + Math.floor(rand() * 91),
+        ...(kind === 'ticket' ? { ...TICKET_FIELDS, identifier: id.toUpperCase() } : {}),
       });
     }
   });
@@ -62,7 +87,7 @@ export function makeBoard(seed) {
     const id = `f${k}`;
     nodes.push({
       id, kind: 'pr', title: `floating ${k + 1}`, url: `https://example.test/${id}`, group: null, subgroup: null,
-      extra: true, width: 240, height: 100 + Math.floor(rand() * 91),
+      extra: true, width, height: 100 + Math.floor(rand() * 91),
     });
   }
   // The order the cards are dragged in: shuffled, so no repo is always first.
@@ -79,7 +104,7 @@ export function makeBoard(seed) {
     seen.add(key);
     links.push({ id: `blocked-by:${nodes[a].id}->${nodes[b].id}`, source: nodes[a].id, target: nodes[b].id, kind: 'blocked-by', resolved: false });
   }
-  return { groups: GROUPS, nodes, links };
+  return { groups: GROUPS, bundles: singles(nodes), nodes, links };
 }
 
 // The layout's view of a board card: a centre, a size and the placement fields, all at rest.
@@ -88,6 +113,55 @@ export function layoutNode(data) {
     id: data.id, group: data.group, subgroup: data.subgroup ?? null, width: data.width, height: data.height,
     x: 0, y: 0, pinned: false, held: false, tether: 0,
   };
+}
+
+// The cards of each group and subgroup in runs of up to three, as bundles: the tickets of a run go in the left column
+// and its PRs in the right. Cards with no group are runs too. The board keeps its cards and links.
+export function bundled(board) {
+  const runs = new Map();
+  for (const n of board.nodes) {
+    const key = `${n.group}/${n.subgroup ?? ''}`;
+    runs.set(key, [...(runs.get(key) ?? []), n]);
+  }
+  const bundles = [];
+  for (const list of runs.values()) {
+    for (let i = 0; i < list.length; i += 3) {
+      const run = list.slice(i, i + 3);
+      const tickets = run.filter((n) => n.kind === 'ticket').map((n) => n.id);
+      const prs = run.filter((n) => n.kind === 'pr').map((n) => n.id);
+      bundles.push({ id: (tickets[0] ?? prs[0]), tickets, prs });
+    }
+  }
+  return { ...board, bundles };
+}
+
+// The layout's view of each bundle: its size as the page draws it (the columns touching, a frame round two of them,
+// and a loop's room), its group and subgroup, and the placement fields, all at rest. The numbers are canvas.css's.
+export function bundleLayoutNodes(board) {
+  const byId = new Map(board.nodes.map((n) => [n.id, n]));
+  return board.bundles.map((b) => {
+    const columns = [b.tickets, b.prs].filter((ids) => ids.length).map((ids) => ids.map((id) => byId.get(id)));
+    const framed = columns.length === 2;
+    const loops = board.links.some((l) => l.kind === 'stack' && b.prs.includes(l.source) && b.prs.includes(l.target));
+    const leftLoops = board.links.some((l) => l.kind === 'blocked-by' && b.tickets.includes(l.source) && b.tickets.includes(l.target));
+    const width = columns.reduce((sum, col) => sum + Math.max(...col.map((n) => n.width)), 0) + (framed ? 2 * FRAME.side : 0)
+      + (loops ? LOOP_ROOM : 0) + (leftLoops ? LOOP_ROOM : 0);
+    const height = Math.max(...columns.map((col) => col.reduce((sum, n) => sum + n.height, 0) + (framed ? -FRAME.seam : 12) * (col.length - 1)))
+      + (framed ? FRAME.top + FRAME.bottom : 0);
+    const first = byId.get(b.tickets[0] ?? b.prs[0]);
+    return {
+      id: b.id, group: first.group, subgroup: first.subgroup ?? null, width, height, x: 0, y: 0, pinned: false, held: false, tether: 0,
+    };
+  });
+}
+
+// The links between bundles: a card's link from one bundle to another, with each end named by its bundle. A link inside
+// one bundle is left out: the layout pulls bundles, not cards.
+export function bundleLinks(board) {
+  const bundleOf = new Map(board.bundles.flatMap((b) => [...b.tickets, ...b.prs].map((id) => [id, b.id])));
+  return board.links
+    .map((l) => ({ ...l, source: bundleOf.get(l.source), target: bundleOf.get(l.target) }))
+    .filter((l) => l.source !== l.target);
 }
 
 export const rectOfNode = (n) => ({ x: n.x - n.width / 2, y: n.y - n.height / 2, width: n.width, height: n.height });

@@ -18,6 +18,9 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 | `--panel-bg` | any | `background` of the header and status panels |
 | `--border` | any | `border` of panels, cards and group frames |
 | `--radius` | any | corner radius of panels, cards and buttons |
+| `--bundle-radius` | any | corner radius of the one frame round a bundle's two columns |
+| `--bundle-seam-radius` | any | corner radius of the cards in a framed column where they touch |
+| `--bundle-step-radius` | any | the most a frame's curve inwards gets, where its two columns differ in height |
 | `--panel-shadow` | any | `box-shadow` of panels and cards |
 | `--ink` | colour | text on a panel |
 | `--ink-soft` | colour | quieter text on a panel: times, counts, error text |
@@ -58,16 +61,16 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 | `--mark-approved-ink` | colour | the tick on the review mark for an approval |
 | `--mark-changes` | colour | the review mark for requested changes |
 | `--mark-commented` | colour | the review mark for a comment |
-| `--link-ticket-pr` | colour | a ticket-to-PR link line |
 | `--link-blocked-by` | colour | a blocked-by link line whose blocker is unfinished |
 | `--link-blocker-done` | colour | a blocked-by link line whose blocker is finished |
 | `--link-stack` | colour | a stack link line |
 | `--outline` | colour | the edge of a group or subgroup blob and of its tether arms (subgroups dashed). Non-text: at least 3:1 against the page and every group background |
-| `--group-my-prs-bg` | colour | background of the `my-prs` group frame |
+| `--group-my-in-progress-bg` | colour | background of the `my-in-progress` group frame |
+| `--group-my-in-review-bg` | colour | background of the `my-in-review` group frame |
 | `--group-could-review-bg` | colour | background of the `could-review` group frame |
-| `--group-my-tasks-bg` | colour | background of the `my-tasks` group frame |
-| `--group-open-todos-bg` | colour | background of the `open-todos` group frame |
-| `--group-in-review-bg` | colour | background of the `in-review` group frame |
+| `--group-could-pick-up-bg` | colour | background of the `could-pick-up` group frame |
+| `--group-my-other-prs-bg` | colour | background of the `my-other-prs` group frame |
+| `--group-my-done-bg` | colour | background of the `my-done` group frame |
 
 ## Hue rules
 

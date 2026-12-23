@@ -277,7 +277,7 @@ test('empty parts take no space: no description and no labels when there are non
 test('a hostile ticket shows its text as text, with no links, pictures or markup', () => {
   const node = {
     id: 'ticket:ROCK-999', kind: 'ticket', title: '<img src="x" onerror="alert(1)"><b>bold</b>', url: 'javascript:alert(1)',
-    group: 'my-tasks', subgroup: 'Todo', extra: false, avatarUrl: 'javascript:alert(2)', identifier: 'ROCK-999',
+    group: 'my-in-review', subgroup: 'Todo', extra: false, avatarUrl: 'javascript:alert(2)', identifier: 'ROCK-999',
     status: '<i>Todo</i>', statusType: 'unstarted', assignee: '<img src="x">', mine: false, priority: 'Low',
     labels: [{ name: '<script>x</script>', color: '000000' }], description: null,
   };
