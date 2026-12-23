@@ -6,6 +6,7 @@ import { createCanvas } from '../../web/canvas.js';
 import { GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
 import { makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
 import { drawnFaults, memoryStorage } from './sweep-helpers.js';
+import { crossingPairs } from './outlines.js';
 
 const env = installDom();
 const KEY = 'whatamievendoing.canvas.3';
@@ -536,4 +537,22 @@ test("another tab's view and away cloud are not overwritten by a drag", () => {
   drag(view, 'pr:mine', 40, 30);
   assert.deepEqual(saved(view.storage).view, other.view);
   assert.deepEqual(saved(view.storage).away, ['my-in-review/Done']);
+});
+
+test('a pinned card that grew stays where it was placed, and the taller card it now overlaps moves aside', () => {
+  const base = [card('mid', 'my-in-review', 120), card('tall', 'my-in-review', 220)];
+  const view = open(boardOf(base), { mid: [0, 0, true, 0], tall: [300, 0, false, 0] });
+  view.show(boardOf(change(base, 'mid', { width: 496 })));
+  assert.deepEqual(view.at().mid, [0, 0], 'the placed card did not move because it grew');
+  assert.deepEqual(overlapping(view), []);
+  assert.notDeepEqual(view.at().tall, [300, 0], 'the other card moved aside');
+});
+
+test('a card that grows into another cloud, without touching a card, leaves no two clouds crossing', () => {
+  const pairs = [card('a', 'my-in-review', 120), card('a2', 'my-in-review', 120), card('b', 'my-other-prs', 120), card('b2', 'my-other-prs', 120)];
+  const view = open(boardOf(pairs), { a: [0, 0, true, 0], a2: [0, 200, true, 0], b: [440, 0, true, 0], b2: [440, 200, true, 0] });
+  assert.deepEqual(crossingPairs(view.nodes(), view.shown.groups, new Set()), [], 'the clouds start apart');
+  view.show(boardOf(change(pairs, 'a', { width: 496 })));
+  assert.deepEqual(overlapping(view), []);
+  assert.deepEqual(crossingPairs(view.nodes(), view.shown.groups, new Set(saved(view.storage).away)), [], 'the clouds do not cross');
 });

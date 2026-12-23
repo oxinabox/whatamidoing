@@ -745,6 +745,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
   let goals = null; // node -> {x, y} where the drag puts it, worked out from the starts
   let easing = false; // some drawn card is still on its way to its goal
   let cloud = null; // a cloud drag: {id, cards (held), starts, away (at the start), delta, pending}
+  let sizes = new Map(), resized = new Set(); // each card's size at the last graph, and the cards whose size changed since
 
   const neighbours = (n) => (adj.get(n.id) ?? []).map((id) => byId.get(id)).filter((m) => m && m !== n);
 
@@ -972,6 +973,8 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       nodes = nextNodes;
       links = nextLinks;
       groups = nextGroups;
+      resized = new Set(nodes.filter((n) => sizes.has(n.id) && (sizes.get(n.id).width !== n.width || sizes.get(n.id).height !== n.height)));
+      sizes = new Map(nodes.map((n) => [n.id, { width: n.width, height: n.height }]));
       if (nextAway) away = new Set(nextAway);
       // Saves from before the away set kept a subgroup off its group with DETACHED (3) cards: that subgroup is away
       // now, with those cards in its cloud.
@@ -1032,12 +1035,30 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       settleDrop(n);
       onEnd([n]); // what the person dragged: what the drop moved besides is placed automatically
     },
-    // After a refresh or a reload, cards may lie on each other: one grew, or its text is set in another font. The taller
-    // one stays where it is and does what a dropped card does.
+    // After a refresh, cards may lie on each other, or a cloud may now cross another: a card grew, or was placed beside
+    // others. A card keeps its place unless it lies on a card before it in this order: a pinned card first, then one
+    // that changed size, then the taller. A card that must move goes the shortest way out. Then the cards that moved
+    // are tethered where clouds cross, and the clouds settle, as after a drop.
     separate() {
-      for (const n of [...nodes].sort((a, b) => b.height - a.height)) {
-        if (nodes.some((m) => m !== n && overlaps(n, m))) settleDrop(n);
-      }
+      const rank = (n) => [n.pinned ? 0 : 1, resized.has(n) ? 0 : 1, -n.height];
+      const order = [...nodes].sort((a, b) => {
+        const [ra, rb] = [rank(a), rank(b)];
+        return ra[0] - rb[0] || ra[1] - rb[1] || ra[2] - rb[2];
+      });
+      const was = new Map(nodes.map((n) => [n, { x: n.x, y: n.y }]));
+      order.forEach((n, i) => {
+        const before = order.slice(0, i);
+        for (let guard = 0; guard < 100; guard++) {
+          const e = before.find((m) => overlaps(n, m));
+          if (!e) break;
+          resolve([n], e, [e, n]);
+        }
+      });
+      moving = new Set(nodes.filter((n) => resized.has(n) || n.x !== was.get(n).x || n.y !== was.get(n).y));
+      settleTethers([...resized][0] ?? null);
+      moving = new Set();
+      settleBody(nodes, groups, away);
+      floatsOut(null);
     },
     // A cancelled drag: every card goes back to where it was when the drag began, and nothing is dropped.
     cancel(n) {
