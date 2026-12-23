@@ -8,7 +8,7 @@ import {
 } from './layout.js';
 import { createMinimap } from './minimap.js';
 import { linkName, loopBow, loopRoom } from './links.js';
-import { placeTip } from './cards.js';
+import { createTip } from './tip.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const MIN_FOLLOW_K = 0.9; // a followed link ends at this zoom or more, so the titles stay readable
@@ -84,8 +84,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   let builtAt; // when the board on the screen was built
   let blobList = [], rects = new Map();
   let drawnK = null; // the zoom the cards, blobs and links were last drawn at
-  let zoomWritten = null; // the zoom last written to the hovered icon, so a pan writes nothing
-  let hoverIcon = null; // the last icon the pointer entered: its tip is the one that shows the zoom
+  let viewShown = null; // the view the tooltip was last closed for: a change of it closes the tooltip
   let hoverId = null, focusId = null; // card ids
   let dropped = false; // a press that moved: the click that ends it is swallowed
   let gesture = null; // the drag or pan in progress: { nodeId, cancel() }
@@ -118,7 +117,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   controls.className = 'canvas-controls';
   const bar = document.createElement('div');
   bar.className = 'canvas-bar';
-  root.append(world, controls);
+  const tip = createTip(root); // the one tooltip, last in the root so it is above the world and the controls
+  root.append(world, controls, tip.el);
 
   const layout = createLayout({ onEnd: settled, reduced });
   const blobs = createBlobs(blobLayer, { titles: titleLayer });
@@ -232,7 +232,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // The world's transform, the minimap's frame and the edge hints. A pan or zoom stops here.
   function drawView() {
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
-    if (view.k !== zoomWritten) { zoomWritten = view.k; hoverIcon?.style.setProperty('--zoom', String(view.k)); } // its tip reads it
+    const shown = `${view.x},${view.y},${view.k}`;
+    if (shown !== viewShown) { viewShown = shown; tip.hide(); } // a pan or a zoom closes the tooltip
     minimap.frame(view, size());
     drawHints();
   }
@@ -657,6 +658,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') spaceDown = false; });
 
   root.addEventListener('pointerdown', (e) => {
+    tip.hide(); // any press (a drag, a pan, a middle button, Space) closes the tooltip
     if ((e.button !== 0 && e.button !== 1) || e.target.closest?.(CONTROL)) return;
     if (e.button === 1) e.preventDefault(); // the middle button pans; it does not scroll the page
     stopMotion();
@@ -679,9 +681,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   root.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
   root.addEventListener('dragstart', (e) => e.preventDefault());
   // A canvas that changes size has other edges for the hints and another frame for the minimap.
-  if (globalThis.ResizeObserver) new globalThis.ResizeObserver(() => paint('view')).observe(root);
+  if (globalThis.ResizeObserver) new globalThis.ResizeObserver(() => { tip.hide(); paint('view'); }).observe(root);
   root.addEventListener('wheel', (e) => {
     e.preventDefault();
+    tip.hide(); // a wheel closes the tooltip even when a zoom at its limit changes nothing
     stopMotion();
     const r = root.getBoundingClientRect();
     const unit = e.deltaMode === 1 ? 16 : 1;
@@ -689,14 +692,11 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     else pan(-e.deltaX * unit, -e.deltaY * unit);
   }, { passive: false });
 
+  // The tooltip opens over the icon the pointer enters, and closes when the pointer leaves it: two delegated listeners, not one per icon.
+  root.addEventListener('pointerover', (e) => tip.enter(e.target, e));
+  root.addEventListener('pointermove', (e) => tip.enter(e.target, e)); // a real move over an icon that was closed (by a pan, say) opens it again
+  root.addEventListener('pointerout', (e) => tip.leave(e));
   // The active card is the hovered one, or else the focused one. Its links come to the front.
-  // A card's icon tip opens the way that keeps it in the window, once the pointer is on its icon.
-  root.addEventListener('pointerover', (e) => {
-    const icon = e.target.closest?.('.state, .reviewer, .comments');
-    if (!icon) return;
-    hoverIcon = icon;
-    placeTip(icon, view.k);
-  });
   root.addEventListener('pointerover', (e) => {
     const id = cardOf(e.target)?.id ?? null;
     if (id === hoverId) return;
@@ -735,6 +735,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const act = keys.get(e.key);
     if (!act) return;
     e.preventDefault();
+    tip.hide();
     stopMotion();
     act();
   });
@@ -848,6 +849,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // Otherwise a new bundle goes to the free space nearest its repo, a bundle that changed its group or subgroup goes to
   // its new one like a new one, bundles that now lie on each other are moved apart, and nothing else moves.
   function show(board) {
+    tip.hide(); // a refresh closes the tooltip
     if (dragging) { pendingBoard = board; return; } // nothing changes under a drag: the drop applies it
     const held = heldFocus();
     groups = board.groups;

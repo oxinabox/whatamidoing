@@ -126,7 +126,7 @@
   font-size: 11px;
   white-space: nowrap;
 }
-.comments { position: relative; display: flex; align-items: center; gap: 2px; }
+.comments { display: flex; align-items: center; gap: 2px; }
 
 .icon {
   flex: none;
@@ -140,9 +140,8 @@
 }
 
 .badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-/* A round icon on its own colour, so it reads on every card colour. Its tooltip is a .tip, shown by CSS over it. */
+/* A round icon on its own colour, so it reads on every card colour. Its tooltip is the canvas's one tooltip. */
 .state {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -179,7 +178,6 @@
 
 /* Avatars sit side by side with a gap wider than a mark's overhang, so no mark is covered. */
 .reviewers { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; padding: 0 4px 4px 0; }
-.reviewer { position: relative; }
 
 .avatar {
   position: relative;
@@ -219,9 +217,9 @@
 .mark--changes { background: var(--mark-changes); }
 .mark--commented { background: var(--mark-commented); }
 
-/* The look of every tooltip on a card: the reviewers' list, and the tip over each icon. */
+/* The look of every tooltip: the reviewers' list on a card, and the canvas's one tooltip. */
 .reviewer-list,
-.tip {
+.card-tip {
   border: var(--border);
   border-radius: var(--radius);
   background: var(--panel-bg);
@@ -247,35 +245,28 @@
 }
 .card:focus-visible .reviewer-list { display: flex; }
 .reviewer-line { min-width: 0; overflow-wrap: anywhere; }
+/* The list shows only for keyboard focus, and never takes the pointer. While the one tooltip is open it steps aside. */
+.reviewer-list { pointer-events: none; }
+.canvas-root.tip-open .reviewer-list { display: none; }
 
-/* One tip, over the icon the pointer is on, and only that one. It sits above its icon, stacks over the cards around
-   it, and never takes the pointer. A dragged board hides every tip. Its scale is 1 / zoom below zoom 1, so it keeps its
-   zoom-1 size on screen, and 1 above it, where it grows with the board. The zoom is --zoom on the icon: placeTip sets
-   it when the pointer enters, and the canvas updates the hovered icon on a zoom. placeTip in web/cards.js also turns the
-   tip to the other side when it would leave the window. */
-.tip {
+/* The canvas's one tooltip. It is a child of the canvas root, not of the zoomed world: above the cards, their frames,
+   the links and the controls, at its normal size at every zoom. canvas.js places it inside the window and shows it
+   only over an icon; it never takes the pointer. */
+.card-tip {
   display: none;
   position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  z-index: 3;
+  z-index: 20;
   width: max-content;
-  max-width: 220px;
+  max-width: min(260px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  overflow: hidden;
   padding: 6px 8px;
   pointer-events: none;
   overflow-wrap: anywhere;
   line-height: 1.3;
-  transform-origin: left bottom;
-  transform: scale(calc(1 / min(var(--zoom, 1), 1)));
 }
-.tip.tip-right { left: auto; right: 0; transform-origin: right bottom; }
-.tip.tip-below { top: calc(100% + 6px); bottom: auto; transform-origin: left top; }
-.tip.tip-right.tip-below { transform-origin: right top; }
-.tip-line { display: block; }
-.state:hover > .tip,
-.reviewer:hover > .tip,
-.comments:hover > .tip { display: block; }
-.canvas-root.dragging .tip { display: none; }
+.card-tip.open { display: block; }
+.card-tip-line { display: block; }
 
 /* The description for screen readers: read out, never shown. */
 .sr-only {
