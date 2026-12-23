@@ -68,6 +68,23 @@ const approvedText = (node) => {
 };
 const labelNames = (list) => list.map((label) => label.name).join(', ');
 
+// The CI tooltip: the state, then the failed names, then the running names, then the passed and skipped counts. A list
+// shows 5 names and how many more there are, from the full count (the list holds at most 20). Zero parts are left out.
+const SHOWN_NAMES = 5;
+const namesLine = (label, names, count) => {
+  const more = count > SHOWN_NAMES ? `, and ${count - SHOWN_NAMES} more` : '';
+  return `${label}: ${names.slice(0, SHOWN_NAMES).join(', ')}${more}`;
+};
+function ciLines(state, checks) {
+  const lines = [state.text];
+  if (!checks) return lines;
+  if (checks.failedCount) lines.push(namesLine('Failed', checks.failed, checks.failedCount));
+  if (checks.runningCount) lines.push(namesLine('Running', checks.running, checks.runningCount));
+  const counts = [checks.passed && `${checks.passed} passed`, checks.skipped && `${checks.skipped} skipped`].filter(Boolean);
+  if (counts.length) lines.push(counts.join(', '));
+  return lines;
+}
+
 // What a screen reader hears first: kind, number, title, turn, CI and approval.
 function cardName(node) {
   const ci = ciOf(node.ci).text;
@@ -250,7 +267,7 @@ function fillPr(card, node) {
   const badges = el('span', 'badges');
   if (node.approved) badges.append(stateIcon('approved', 'check-circle', [approvedText(node)]));
   const ci = ciOf(node.ci);
-  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, [ci.text]));
+  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, ciLines(ci, node.checks)));
   if (node.autoMerge) badges.append(stateIcon('auto-merge', 'git-merge', ['Auto-merge is on']));
 
   const foot = el('span', 'card-foot');
@@ -289,7 +306,7 @@ function fillBranch(card, node) {
 
   const ci = ciOf(node.ci);
   const badges = el('span', 'badges');
-  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, [ci.text]));
+  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, ciLines(ci, node.checks)));
   card.append(head('Branch', shortRepo(node.repo), null, node.repo), el('span', 'card-title mono', node.title), meta, badges);
 }
 
