@@ -606,6 +606,9 @@ function settleInside(cloud) {
 // A bundle that changed: new, moved to another group or subgroup, or a different size from when it was saved.
 const changedOf = (p) => p.bundles.some((n) => n.changed);
 
+// A bundle at the size it was saved at, so what lay inside a cloud before a refresh is still known.
+const wasOf = (n) => ({ ...n, width: n.was?.width ?? n.width, height: n.was?.height ?? n.height });
+
 // The order a refresh places pieces in: pinned first, then the ones that changed, then the tallest, then by id.
 function orderPieces(pieces) {
   const rank = (p) => [p.fixed ? 0 : 1, p.bundles.some((n) => n.pinned) ? 0 : 1, changedOf(p) ? 0 : 1, -Math.max(...p.bundles.map((n) => n.height))];
@@ -639,15 +642,15 @@ function placeInOrder(pieces, outlines = true) {
   const placed = [];
   for (const piece of orderPieces(pieces)) {
     const { bundles, pad } = piece;
-    const solid = pad ? solidOf(bundles.map(rectOf), pad) : rectShape(rectOf(bundles[0]));
+    const solid = pad || piece.kind === 'float' ? solidOf(bundles.map(rectOf), pad) : rectShape(rectOf(bundles[0]));
     const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
-    const outlineHit = (dx, dy, q) => !q.fixed && (outlines || (pad && q.pad)) && clash({ ...solid, x: solid.x + dx, y: solid.y + dy }, q.solid);
+    const outlineHit = (dx, dy, q) => !q.dropped && (outlines || (pad && q.pad)) && clash({ ...solid, x: solid.x + dx, y: solid.y + dy }, q.solid);
     const stays = piece.fixed || (changedOf(piece)
       ? !placed.some((q) => bundleHit(0, 0, q) || outlineHit(0, 0, q))
       : !placed.some((q) => bundleHit(0, 0, q) || (q.changed && outlineHit(0, 0, q))));
     const { dx, dy } = stays ? { dx: 0, dy: 0 } : freeOffset(solid, (x, y) => placed.some((q) => bundleHit(x, y, q) || outlineHit(x, y, q)), placed);
     for (const n of bundles) { n.x += dx; n.y += dy; }
-    placed.push({ solid: { ...solid, x: solid.x + dx, y: solid.y + dy }, bundles, pad, changed: changedOf(piece) || !stays, fixed: piece.fixed === true });
+    placed.push({ solid: { ...solid, x: solid.x + dx, y: solid.y + dy }, bundles, pad, changed: changedOf(piece) || !stays, fixed: piece.fixed === true, dropped: piece.dropped === true });
   }
 }
 
@@ -1102,7 +1105,13 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     },
     separate() {
       settleBody(nodes, groups, away);
-      const pieces = piecesOf(nodes, groups, away).map((p) => (p.kind === 'float' && p.bundles[0].pinned && !changedOf(p) ? { ...p, fixed: true } : p));
+      const was = piecesOf(nodes.map(wasOf), groups, away).filter((p) => p.kind === 'body' || p.kind === 'away')
+        .map((p) => solidOf(p.bundles.map(rectOf), p.kind === 'body' ? GROUP_PAD : SUB_PAD));
+      const pieces = piecesOf(nodes, groups, away).map((p) => {
+        if (p.kind !== 'float' || !p.bundles[0].pinned || changedOf(p)) return p;
+        const solid = solidOf([rectOf(p.bundles[0])], 0);
+        return { ...p, fixed: true, dropped: was.some((s) => separation(solid, s, 0) !== null) };
+      });
       for (const p of pieces) if (p.kind === 'body' || p.kind === 'away') settleInside(p);
       placeInOrder(pieces);
     },

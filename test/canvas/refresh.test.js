@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas } from '../../web/canvas.js';
 import { GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
-import { makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
+import { floatingInClouds, makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
 import { drawnFaults, memoryStorage } from './sweep-helpers.js';
 import { crossingPairs } from './outlines.js';
 
@@ -611,5 +611,22 @@ test('a new bundle joins its group at a refresh and gets no tether, beside a car
   const view = open(boardOf(nodes), { a: [0, 0, false, 0], a2: [0, 200, false, 0], f: [0, 400, true, 0] });
   view.show(boardOf([...nodes, card('n', 'my-in-review', 120)]));
   noTethers(view);
+  assert.deepEqual(overlapping(view), []);
+});
+
+test('a pinned card with no group, just outside a cloud, is not covered when the cloud grows towards it', () => {
+  const nodes = [card('a', 'my-in-review', 120), card('a2', 'my-in-review', 120), card('f', null, 120)];
+  const view = open(boardOf(nodes), { a: [0, 0, false, 0], a2: [0, 200, false, 0], f: [400, 100, true, 0] });
+  view.show(boardOf(change(nodes, 'a', { width: 496 })));
+  assert.deepEqual(view.at().f, [400, 100], 'the card did not move');
+  assert.deepEqual(overlapping(view), []);
+  assert.deepEqual(floatingInClouds(view.nodes(), view.shown.groups, new Set(saved(view.storage).away)), []);
+});
+
+test('a card with no group dropped inside a cloud stays there when the cloud grows around it', () => {
+  const nodes = [card('a', 'my-in-review', 120), card('a2', 'my-in-review', 120), card('f', null, 120)];
+  const view = open(boardOf(nodes), { a: [0, 0, false, 0], a2: [0, 300, false, 0], f: [0, 150, true, 0] });
+  view.show(boardOf(change(nodes, 'a', { width: 496 })));
+  assert.deepEqual(view.at().f, [0, 150], 'the card stays where it was dropped');
   assert.deepEqual(overlapping(view), []);
 });

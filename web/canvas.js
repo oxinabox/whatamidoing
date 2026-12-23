@@ -875,6 +875,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     for (const node of moved) Object.assign(node, { pinned: false, tether: 0 });
     for (const node of nodes) {
       const record = known[node.id];
+      node.was = { width: record?.[5] ?? node.width, height: record?.[6] ?? node.height };
       node.changed = !record || record[4] === undefined || moved.has(node) || (record[5] !== undefined && (record[5] !== node.width || record[6] !== node.height));
     }
     layout.setGraph(nodes, bundleLinks, groups, theirs.away);
