@@ -114,6 +114,13 @@ test('two columns are one framed piece: they touch, and the frame lies inside th
   assert.equal(t.height, 100 + FRAME.top + FRAME.bottom, 'a card\'s height, with the frame\'s top and foot');
 });
 
+test('the cards in a column touch: the card below overlaps the one above by their shared 3 px border', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('T2', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1', 'T2'], prs: ['P1'] }]));
+  const [top, below] = columnsOf(bundleOf(view.cards, 'T1'))[0].children;
+  assert.equal(below.offsetTop - top.offsetTop, 100 - 3, 'no gap between them: the next card starts 3 px above the foot of this one');
+});
+
 test('a stack link between two PRs in one bundle reaches the renderer, from one card to the other', () => {
   const view = open();
   view.show(boardOf(

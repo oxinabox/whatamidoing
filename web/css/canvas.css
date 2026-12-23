@@ -49,9 +49,21 @@
    reaching 7 px out on each side and 15 px below, so its room is the column's margin and the bundle's size counts it.
    The margins and the frame's reach below are the same numbers: FRAME in web/canvas.js. A bundle of one column has none. */
 .canvas-bundle:has(.canvas-column + .canvas-column) { isolation: isolate; }
-.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column { gap: 10px; margin: 7px 0 15px; }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column { gap: 0; margin: 7px 0 15px; }
 .canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column:first-child { margin-left: 7px; }
 .canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column:last-child { margin-right: 7px; }
+/* The cards of a framed column touch: each shares its 3 px border with the one above, and the corners where they meet are
+   nearly square. They keep no shadow or bob of their own inside the frame. */
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-cell + .canvas-cell { margin-top: -3px; }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-cell > .card { animation: none; box-shadow: none; }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-cell:not(:first-child) > .card {
+  border-top-left-radius: var(--bundle-seam-radius);
+  border-top-right-radius: var(--bundle-seam-radius);
+}
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-cell:not(:last-child) > .card {
+  border-bottom-left-radius: var(--bundle-seam-radius);
+  border-bottom-right-radius: var(--bundle-seam-radius);
+}
 .canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column::before {
   content: '';
   position: absolute;

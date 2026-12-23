@@ -20,6 +20,14 @@ test('only a bundle with two columns has a frame, and the frame takes a press, w
   assert.match(css('canvas.css'), /\.canvas-column::before\s*\{[^}]*pointer-events:\s*auto/);
 });
 
+test('the cards of a framed column touch: the card after the first overlaps the one above by its border, with no shadow or bob', () => {
+  const rules = css('canvas.css');
+  assert.match(rules, /:has\(\.canvas-column \+ \.canvas-column\) \.canvas-cell \+ \.canvas-cell \{[^}]*margin-top: -3px/);
+  const framedCard = rules.match(/:has\(\.canvas-column \+ \.canvas-column\) \.canvas-cell > \.card \{([^}]*)\}/)?.[1] ?? '';
+  assert.match(framedCard, /box-shadow: none/);
+  assert.match(framedCard, /animation: none/);
+});
+
 test('a bundle still being placed takes no press, its cards included', () => {
   assert.match(css('canvas.css'), /\.canvas-bundle\.placing \.canvas-cell\s*\{[^}]*pointer-events:\s*none/);
 });
