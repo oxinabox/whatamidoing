@@ -50,7 +50,7 @@ test('a blocker outside the cycle has no assignee field at all, so nobody is nam
   assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-110').assignee, null);
 });
 
-test('a blocker outside the cycle is built from its relation, with the null fields', () => {
+test('a blocker outside the cycle is built from its relation, with the null fields and its own bundle', () => {
   const changed = JSON.parse(JSON.stringify(linear));
   const blocker = {
     id: 'lin_999',
@@ -70,6 +70,7 @@ test('a blocker outside the cycle is built from its relation, with the null fiel
     group: null,
     subgroup: null,
     extra: true,
+    bundle: 'ticket:ROCK-999',
     avatarUrl: null,
     identifier: 'ROCK-999',
     status: 'Todo',
@@ -222,5 +223,210 @@ test('with no GitHub snapshot the board is tickets only, and says why', () => {
   assert.equal(built.sources.github.error, 'GitHub did not answer');
   assert.ok(built.nodes.length > 0);
   assert.ok(built.nodes.every((n) => n.kind === 'ticket'));
-  assert.deepEqual(built.links.filter((l) => l.kind === 'ticket-pr'), []);
+});
+
+// Small snapshots written out in each test. The viewer is me-user, and Me in Linear.
+const T0 = '2026-12-22T09:00:00.000Z';
+const ME = { id: 'usr_me', name: 'Me', avatarUrl: null };
+const SAM = { id: 'usr_sam', name: 'Sam', avatarUrl: null };
+const REPO = { name: 'rocket', nameWithOwner: 'acme/rocket', defaultBranchRef: { name: 'main' } };
+const STARTED = { name: 'In Progress', type: 'started' };
+const DONE = { name: 'Done', type: 'completed' };
+const BACKLOG = { name: 'Backlog', type: 'backlog' };
+
+const pr = (number, fields = {}) => ({
+  number,
+  title: `PR ${number}`,
+  url: `https://github.com/acme/rocket/pull/${number}`,
+  isCrossRepository: false,
+  bodyText: '',
+  isDraft: false,
+  createdAt: T0,
+  updatedAt: T0,
+  additions: 1,
+  deletions: 1,
+  baseRefName: 'main',
+  headRefName: `branch-${number}`,
+  author: { __typename: 'User', login: 'alex', avatarUrl: null },
+  comments: { totalCount: 0 },
+  commentAuthors: [],
+  labels: { nodes: [] },
+  repository: REPO,
+  ci: 'SUCCESS',
+  timelineItems: { nodes: [] },
+  pushes: [],
+  stack: null,
+  ...fields,
+});
+const mine = { author: { __typename: 'User', login: 'me-user', avatarUrl: null } };
+
+const issue = (identifier, fields = {}) => ({
+  id: `lin_${identifier}`,
+  identifier,
+  title: identifier,
+  url: `https://linear.app/acme/issue/${identifier}`,
+  description: null,
+  priority: 2,
+  priorityLabel: 'High',
+  estimate: null,
+  dueDate: null,
+  updatedAt: T0,
+  state: { name: 'Todo', type: 'unstarted' },
+  assignee: null,
+  labels: { nodes: [] },
+  project: null,
+  relations: { nodes: [] },
+  inverseRelations: { nodes: [] },
+  attachments: { nodes: [] },
+  ...fields,
+});
+const attachedTo = (...numbers) => numbers.map((n) => ({
+  sourceType: 'github',
+  title: `PR ${n}`,
+  url: `https://github.com/acme/rocket/pull/${n}`,
+}));
+// `identifier` blocks the ticket that the relation is on.
+const blockedBy = (identifier, state) => ({
+  type: 'blocks',
+  issue: { id: `lin_${identifier}`, identifier, title: identifier, url: `https://linear.app/acme/issue/${identifier}`, state },
+});
+
+const boardOf = ({ prs = [], branches = [], issues = [] }) => buildBoard({
+  github: { fetchedAt: T0, viewer: { login: 'me-user' }, prs, branches },
+  linear: {
+    fetchedAt: T0,
+    source: 'test',
+    data: {
+      viewer: { id: 'usr_me', name: 'Me' },
+      cycle: { id: 'cyc', name: 'Cycle', number: 1, startsAt: T0, endsAt: T0 },
+      issues: { nodes: issues },
+    },
+  },
+  errors: { github: null, linear: null },
+  now: NOW,
+});
+const nodeNamed = (built, id) => built.nodes.find((n) => n.id === id);
+const linkOf = (built, kind, source, target) => built.links.find((l) => l.kind === kind && l.source === source && l.target === target);
+
+test('the board has the six groups, in order', () => {
+  assert.deepEqual(boardOf({}).groups.map((g) => g.id), [
+    'my-in-progress', 'my-in-review', 'could-review', 'could-pick-up', 'my-other-prs', 'my-done',
+  ]);
+});
+
+test('a chain of tickets and PRs is one bundle, and all of it shares its group, subgroup and bundle', () => {
+  const built = boardOf({
+    prs: [pr(1, mine), pr(2, mine), pr(3, mine)],
+    issues: [
+      issue('ROCK-1', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(1, 2) } }),
+      issue('ROCK-2', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(2, 3) } }),
+    ],
+  });
+  for (const id of ['ticket:ROCK-1', 'ticket:ROCK-2', 'pr:acme/rocket#1', 'pr:acme/rocket#2', 'pr:acme/rocket#3']) {
+    const node = nodeNamed(built, id);
+    assert.equal(node.bundle, 'ticket:ROCK-1', id);
+    assert.equal(node.group, 'my-in-review', id);
+    assert.equal(node.subgroup, 'Needs first review', id);
+    assert.equal(node.extra, false, id);
+  }
+});
+
+test('a PR with no ticket is a bundle of one, in its repo subgroup', () => {
+  const built = boardOf({ prs: [pr(5, mine)] });
+  const node = nodeNamed(built, 'pr:acme/rocket#5');
+  assert.equal(node.bundle, 'pr:acme/rocket#5');
+  assert.equal(node.group, 'my-other-prs');
+  assert.equal(node.subgroup, 'acme/rocket');
+});
+
+test("a bundle that is neither grouped nor context is not on the board: someone else's started ticket", () => {
+  const built = boardOf({ issues: [issue('ROCK-9', { assignee: SAM, state: STARTED })] });
+  assert.deepEqual(built.nodes, []);
+  assert.deepEqual(built.links, []);
+});
+
+test('an unfinished blocker of a grouped ticket shows as context, one step only, and brings no further blockers', () => {
+  const built = boardOf({
+    issues: [
+      issue('ROCK-1', {
+        assignee: ME,
+        state: STARTED,
+        inverseRelations: { nodes: [blockedBy('ROCK-2', STARTED), blockedBy('ROCK-9', BACKLOG)] },
+      }),
+      issue('ROCK-2', { assignee: SAM, state: STARTED, inverseRelations: { nodes: [blockedBy('ROCK-3', STARTED)] } }),
+      issue('ROCK-3', { assignee: SAM, state: STARTED }),
+    ],
+  });
+  assert.equal(nodeNamed(built, 'ticket:ROCK-1').group, 'my-in-progress');
+  assert.equal(nodeNamed(built, 'ticket:ROCK-2').extra, true);
+  assert.equal(nodeNamed(built, 'ticket:ROCK-2').group, null);
+  assert.equal(nodeNamed(built, 'ticket:ROCK-9').extra, true);
+  assert.equal(nodeNamed(built, 'ticket:ROCK-3'), undefined);
+  assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-1', 'ticket:ROCK-2').resolved, false);
+  assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-1', 'ticket:ROCK-9').resolved, false);
+  assert.equal(built.links.some((l) => l.kind === 'ticket-pr'), false);
+});
+
+test('a context ticket brings its whole bundle along', () => {
+  const built = boardOf({
+    prs: [pr(7)],
+    issues: [
+      issue('ROCK-1', { assignee: ME, state: STARTED, inverseRelations: { nodes: [blockedBy('ROCK-2', STARTED)] } }),
+      issue('ROCK-2', { assignee: SAM, state: STARTED, attachments: { nodes: attachedTo(7) } }),
+    ],
+  });
+  for (const id of ['ticket:ROCK-2', 'pr:acme/rocket#7']) {
+    assert.equal(nodeNamed(built, id).bundle, 'ticket:ROCK-2', id);
+    assert.equal(nodeNamed(built, id).extra, true, id);
+    assert.equal(nodeNamed(built, id).group, null, id);
+  }
+});
+
+test('an unfinished ticket of this cycle blocked by a grouped ticket is context, whoever it belongs to', () => {
+  const built = boardOf({
+    issues: [
+      issue('ROCK-1', { assignee: ME, state: STARTED }),
+      issue('ROCK-4', { assignee: SAM, state: STARTED, inverseRelations: { nodes: [blockedBy('ROCK-1', STARTED)] } }),
+    ],
+  });
+  assert.equal(nodeNamed(built, 'ticket:ROCK-4').extra, true);
+  assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-4', 'ticket:ROCK-1').resolved, false);
+});
+
+test("a finished blocker that is mine is shown and resolved; someone else's finished blocker is not shown", () => {
+  const built = boardOf({
+    issues: [
+      issue('ROCK-1', {
+        assignee: ME,
+        state: STARTED,
+        inverseRelations: { nodes: [blockedBy('ROCK-5', DONE), blockedBy('ROCK-6', DONE)] },
+      }),
+      issue('ROCK-5', { assignee: ME, state: DONE }),
+      issue('ROCK-6', { assignee: SAM, state: DONE }),
+    ],
+  });
+  assert.equal(nodeNamed(built, 'ticket:ROCK-5').group, 'my-done');
+  assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-1', 'ticket:ROCK-5').resolved, true);
+  assert.equal(nodeNamed(built, 'ticket:ROCK-6'), undefined);
+  assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-1', 'ticket:ROCK-6'), undefined);
+});
+
+test('a stack from a grouped PR is context: the PR under it, and the branch under that', () => {
+  const branch = {
+    name: 'feat/base',
+    repository: REPO,
+    headCommit: { message: '', author: { name: 'Alex', login: 'alex', avatarUrl: null }, committedDate: T0 },
+    ci: null,
+    mergedPr: null,
+  };
+  const built = boardOf({
+    prs: [pr(10, { ...mine, baseRefName: 'branch-11' }), pr(11, { baseRefName: 'feat/base' })],
+    branches: [branch],
+  });
+  assert.equal(nodeNamed(built, 'pr:acme/rocket#10').group, 'my-other-prs');
+  assert.equal(nodeNamed(built, 'pr:acme/rocket#11').extra, true);
+  assert.equal(nodeNamed(built, 'branch:acme/rocket:feat/base').extra, true);
+  assert.equal(nodeNamed(built, 'branch:acme/rocket:feat/base').bundle, 'branch:acme/rocket:feat/base');
+  assert.ok(linkOf(built, 'stack', 'pr:acme/rocket#10', 'pr:acme/rocket#11'));
+  assert.ok(linkOf(built, 'stack', 'pr:acme/rocket#11', 'branch:acme/rocket:feat/base'));
 });

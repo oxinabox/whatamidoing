@@ -1,17 +1,18 @@
 import { prTurn } from './turn.js';
 import { findStacks } from './stacks.js';
+import { chooseGroup, isFinished } from './grouping.js';
 
 const GROUPS = [
-  { id: 'my-prs', title: 'My CBH PRs' },
-  { id: 'could-review', title: 'Things I could Review' },
-  { id: 'my-tasks', title: 'My tasks' },
-  { id: 'open-todos', title: 'Open todos' },
-  { id: 'in-review', title: 'In review' },
+  { id: 'my-in-progress', title: 'My Inprogress/TODO' },
+  { id: 'my-in-review', title: 'My stuff in review' },
+  { id: 'could-review', title: 'Could review' },
+  { id: 'could-pick-up', title: 'Could pick up' },
+  { id: 'my-other-prs', title: 'My Other CBH PRs' },
+  { id: 'my-done', title: 'My Done' },
 ];
 const GROUP_ORDER = new Map(GROUPS.map((g, i) => [g.id, i]));
 // Extra nodes (group null) come after every group.
 const groupRank = (n) => (n.group === null ? GROUPS.length : GROUP_ORDER.get(n.group));
-const FINISHED = new Set(['completed', 'canceled', 'duplicate']);
 
 const prIdOf = (pr) => `pr:${pr.repository.nameWithOwner}#${pr.number}`;
 const branchIdOf = (b) => `branch:${b.repository.nameWithOwner}:${b.name}`;
@@ -22,26 +23,26 @@ const link = (kind, source, target, extra) => ({ id: `${kind}:${source}->${targe
 // Encodes each part of a branch name, so # and ? stay in the name, and keeps the slashes.
 const encodeRef = (name) => name.split('/').map(encodeURIComponent).join('/');
 
+// A PR with the turn the board shows: `turn`, `approved` and `reviews`.
+const withTurn = (pr) => ({ ...pr, ...prTurn(pr) });
+
 const isMine = (issue, viewerId) => !!issue.assignee && issue.assignee.id === viewerId;
+const blockersOf = (issue) => issue.inverseRelations.nodes.filter((rel) => rel.type === 'blocks');
 
-// Groups 3 to 5. Returns null for a ticket that is not shown on its own, and for a finished ticket that is not the viewer's.
-function ticketGroup(issue, viewerId) {
-  if (isMine(issue, viewerId)) return 'my-tasks';
-  if (FINISHED.has(issue.state.type)) return null;
-  if (issue.state.type === 'unstarted' && !issue.assignee) return 'open-todos';
-  if (issue.state.name === 'In Review') return 'in-review';
-  return null;
-}
+// Where a node sits: its group and subgroup, whether it is only context, and its bundle.
+const groupedPlace = (choice, bundleId) => ({ ...choice, extra: false, bundle: bundleId });
+const contextPlace = (bundleId) => ({ group: null, subgroup: null, extra: true, bundle: bundleId });
 
-function ticketNode(issue, group, extra, viewerId) {
+function ticketNode(issue, place, viewerId) {
   return {
     id: ticketId(issue.identifier),
     kind: 'ticket',
     title: issue.title,
     url: issue.url,
-    group,
-    subgroup: group === 'my-tasks' ? issue.state.name : null,
-    extra,
+    group: place.group,
+    subgroup: place.subgroup,
+    extra: place.extra,
+    bundle: place.bundle,
     avatarUrl: issue.assignee ? issue.assignee.avatarUrl : null,
     identifier: issue.identifier,
     status: issue.state.name,
@@ -54,16 +55,17 @@ function ticketNode(issue, group, extra, viewerId) {
   };
 }
 
-// A blocker outside the cycle has only the relation's fields.
-function outOfCycleNode(issue) {
+// A blocker outside the cycle has only the relation's fields, and no assignee field at all.
+function outOfCycleNode(issue, place) {
   return {
     id: ticketId(issue.identifier),
     kind: 'ticket',
     title: issue.title,
     url: issue.url,
-    group: null,
-    subgroup: null,
-    extra: true,
+    group: place.group,
+    subgroup: place.subgroup,
+    extra: place.extra,
+    bundle: place.bundle,
     avatarUrl: null,
     identifier: issue.identifier,
     status: issue.state.name,
@@ -75,17 +77,17 @@ function outOfCycleNode(issue) {
   };
 }
 
-function prNode(pr, group, extra, viewerLogin) {
-  const turn = prTurn(pr);
+function prNode(pr, place, viewerLogin) {
   const repo = pr.repository.nameWithOwner;
   return {
     id: prIdOf(pr),
     kind: 'pr',
     title: pr.title,
     url: pr.url,
-    group,
-    subgroup: group === 'my-prs' ? repo : null,
-    extra,
+    group: place.group,
+    subgroup: place.subgroup,
+    extra: place.extra,
+    bundle: place.bundle,
     avatarUrl: pr.author ? pr.author.avatarUrl : null,
     number: pr.number,
     repo,
@@ -98,13 +100,13 @@ function prNode(pr, group, extra, viewerLogin) {
     deletions: pr.deletions,
     updatedAt: pr.updatedAt,
     ci: pr.ci,
-    approved: turn.approved,
-    turn: turn.turn,
-    reviews: turn.reviews,
+    approved: pr.approved,
+    turn: pr.turn,
+    reviews: pr.reviews,
   };
 }
 
-function branchNode(branch) {
+function branchNode(branch, place) {
   const repo = branch.repository.nameWithOwner;
   const { headCommit: commit, mergedPr: merged } = branch;
   return {
@@ -112,9 +114,10 @@ function branchNode(branch) {
     kind: 'branch',
     title: branch.name,
     url: merged ? merged.url : `https://github.com/${repo}/compare/${encodeRef(branch.repository.defaultBranchRef.name)}...${encodeRef(branch.name)}`,
-    group: null,
-    subgroup: null,
-    extra: true,
+    group: place.group,
+    subgroup: place.subgroup,
+    extra: place.extra,
+    bundle: place.bundle,
     avatarUrl: commit.author.avatarUrl,
     repo,
     ci: branch.ci,
@@ -130,43 +133,21 @@ const sourceLine = (snapshot, error) => ({
   ...(snapshot?.notice === undefined ? {} : { notice: snapshot.notice }),
 });
 
-// Builds the board from the snapshots. A null snapshot, or one with no data, gives no nodes from that source.
-export function buildBoard({ github, linear, errors, now }) {
-  const viewerLogin = github ? github.viewer.login : null;
-  const viewerId = linear?.data ? linear.data.viewer.id : null;
-  const prs = github ? github.prs : [];
-  const branches = github ? github.branches : [];
-  const cycle = linear?.data ? linear.data.issues.nodes : [];
-  const prByUrl = new Map(prs.map((pr) => [pr.url, pr]));
-  const prById = new Map(prs.map((pr) => [prIdOf(pr), pr]));
-  const branchById = new Map(branches.map((b) => [branchIdOf(b), b]));
-  const cycleById = new Map(cycle.map((issue) => [ticketId(issue.identifier), issue]));
-  const nodes = new Map();
-  const links = new Map();
-
-  for (const issue of cycle) {
-    const group = ticketGroup(issue, viewerId);
-    if (group) nodes.set(ticketId(issue.identifier), ticketNode(issue, group, false, viewerId));
-  }
-
-  const reviewUrls = new Set(cycle
-    .filter((issue) => issue.state.name === 'In Review')
-    .flatMap((issue) => issue.attachments.nodes.map((a) => a.url)));
-  for (const pr of prs) {
-    if (pr.author && pr.author.login === viewerLogin) nodes.set(prIdOf(pr), prNode(pr, 'my-prs', false, viewerLogin));
-    else if (reviewUrls.has(pr.url)) nodes.set(prIdOf(pr), prNode(pr, 'could-review', false, viewerLogin));
-  }
-
-  // Any shown PR pulls in its whole stack: every PR and branch connected to it by stack links.
+// A map from each id to the ids linked to it, in both directions.
+function neighboursOf(pairs) {
   const neighbours = new Map();
-  const addNeighbour = (from, to) => neighbours.set(from, [...(neighbours.get(from) ?? []), to]);
-  const stackLinks = findStacks(prs, branches);
-  for (const { source, target } of stackLinks) {
-    addNeighbour(source, target);
-    addNeighbour(target, source);
+  const add = (from, to) => neighbours.set(from, [...(neighbours.get(from) ?? []), to]);
+  for (const [a, b] of pairs) {
+    add(a, b);
+    add(b, a);
   }
-  const queue = [...nodes.values()].filter((n) => n.kind === 'pr').map((n) => n.id);
-  const reached = new Set(queue);
+  return neighbours;
+}
+
+// Every id reachable from the seeds, the seeds included.
+function reachable(seeds, neighbours) {
+  const reached = new Set(seeds);
+  const queue = [...seeds];
   while (queue.length > 0) {
     for (const next of neighbours.get(queue.pop()) ?? []) {
       if (!reached.has(next)) {
@@ -175,57 +156,183 @@ export function buildBoard({ github, linear, errors, now }) {
       }
     }
   }
-  for (const id of reached) {
-    if (nodes.has(id)) continue;
-    if (prById.has(id)) nodes.set(id, prNode(prById.get(id), null, true, viewerLogin));
-    else if (branchById.has(id)) nodes.set(id, branchNode(branchById.get(id)));
-  }
-  for (const stackLink of stackLinks) {
-    if (nodes.has(stackLink.source) && nodes.has(stackLink.target)) links.set(stackLink.id, stackLink);
-  }
+  return reached;
+}
 
-  // One record per blocker, used for its card, whether it is shown, and resolved: the cycle's ticket, else the
-  // first relation that says finished (from any cycle ticket, hidden ones too), else the first relation found.
+// Splits the ids into groups that are linked, directly or through each other.
+function connectedGroups(ids, neighbours) {
+  const seen = new Set();
+  const groups = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    const group = reachable([id], neighbours);
+    for (const member of group) seen.add(member);
+    groups.push([...group]);
+  }
+  return groups;
+}
+
+// Step 1: a bundle is the tickets and PRs joined through ticket attachments, and each branch on its own.
+function makeBundles(viewer, cycle, prs, branches) {
+  const prByUrl = new Map(prs.map((pr) => [pr.url, pr]));
+  const ticketById = new Map(cycle.map((issue) => [ticketId(issue.identifier), issue]));
+  const prById = new Map(prs.map((pr) => [prIdOf(pr), pr]));
+  const attachedPrs = new Map(cycle.map((issue) => [
+    ticketId(issue.identifier),
+    issue.attachments.nodes.map((a) => prByUrl.get(a.url)).filter(Boolean),
+  ]));
+
+  const pairs = [...attachedPrs].flatMap(([id, attached]) => attached.map((pr) => [id, prIdOf(pr)]));
+  const groups = connectedGroups([...ticketById.keys(), ...prById.keys()], neighboursOf(pairs));
+  const joinedBundles = groups.map((members) => {
+    const ticketIds = members.filter((id) => ticketById.has(id)).sort(byId);
+    const prIds = members.filter((id) => prById.has(id)).sort(byId);
+    return {
+      id: ticketIds.length > 0 ? ticketIds[0] : prIds[0],
+      viewer,
+      tickets: ticketIds.map((id) => ({ ...ticketById.get(id), prs: attachedPrs.get(id) })),
+      prs: prIds.map((id) => prById.get(id)),
+      branches: [],
+    };
+  });
+  const branchBundles = branches.map((branch) => ({
+    id: branchIdOf(branch),
+    viewer,
+    tickets: [],
+    prs: [],
+    branches: [branch],
+  }));
+  return [...joinedBundles, ...branchBundles];
+}
+
+// Each ticket, PR and branch id, mapped to the bundle it is in.
+function bundleIndex(bundles) {
+  const index = new Map();
+  for (const bundle of bundles) {
+    for (const issue of bundle.tickets) index.set(ticketId(issue.identifier), bundle);
+    for (const pr of bundle.prs) index.set(prIdOf(pr), bundle);
+    for (const branch of bundle.branches) index.set(branchIdOf(branch), bundle);
+  }
+  return index;
+}
+
+// Step 2: each bundle takes the group the chart gives it. A bundle with no group is not placed yet.
+function chooseGroups(bundles) {
+  const placed = new Map();
+  for (const bundle of bundles) {
+    const choice = chooseGroup(bundle);
+    if (choice) placed.set(bundle.id, groupedPlace(choice, bundle.id));
+  }
+  return placed;
+}
+
+// The record that stands for a blocker: its cycle ticket, else the first relation that says finished, else the first relation.
+function recordLookup(cycle, cycleById) {
   const relationOf = new Map();
   for (const issue of cycle) {
-    for (const rel of issue.inverseRelations.nodes) {
-      if (rel.type !== 'blocks') continue;
+    for (const rel of blockersOf(issue)) {
       const target = ticketId(rel.issue.identifier);
       const kept = relationOf.get(target);
-      if (!kept || (!FINISHED.has(kept.state.type) && FINISHED.has(rel.issue.state.type))) relationOf.set(target, rel.issue);
+      if (!kept || (!isFinished(kept) && isFinished(rel.issue))) relationOf.set(target, rel.issue);
     }
   }
-  const recordOf = (target) => cycleById.get(target) ?? relationOf.get(target);
+  return (id) => cycleById.get(id) ?? relationOf.get(id);
+}
 
-  // Blockers of unfinished tickets from groups 3 to 5. Blockers are not followed further.
-  const primary = cycle.filter((issue) => ticketGroup(issue, viewerId) && !FINISHED.has(issue.state.type));
-  for (const issue of primary) {
-    const source = ticketId(issue.identifier);
-    for (const rel of issue.inverseRelations.nodes) {
-      if (rel.type !== 'blocks') continue;
-      const target = ticketId(rel.issue.identifier);
-      const blocker = recordOf(target);
-      const resolved = FINISHED.has(blocker.state.type);
-      if (!nodes.has(target)) {
-        // A finished blocker is shown only as the viewer's ticket, and those are already in nodes.
-        if (resolved) continue;
-        nodes.set(target, cycleById.has(target)
-          ? ticketNode(blocker, null, true, viewerId)
-          : outOfCycleNode(blocker));
+// Step 3: context, one step from the grouped bundles. Every step reads only the grouped bundles, never other context.
+// Returns the blockers outside the cycle that are shown, by id.
+function addContext({ cycle, cycleById, recordOf, bundleOf, bundles, placed, stackLinks }) {
+  const grouped = bundles.filter((bundle) => placed.has(bundle.id));
+  const groupedIds = new Set(grouped.map((bundle) => bundle.id));
+  const outOfCycle = new Map();
+  const placeContext = (bundleId) => {
+    if (!placed.has(bundleId)) placed.set(bundleId, contextPlace(bundleId));
+  };
+
+  // The rest of a stack, branches included, from every grouped PR.
+  const stackNeighbours = neighboursOf(stackLinks.map((stack) => [stack.source, stack.target]));
+  for (const id of reachable(grouped.flatMap((bundle) => bundle.prs.map(prIdOf)), stackNeighbours)) {
+    placeContext(bundleOf.get(id).id);
+  }
+
+  // An unfinished ticket that blocks an unfinished ticket in a grouped bundle: the blocker shows, in or out of the cycle.
+  for (const bundle of grouped) {
+    for (const issue of bundle.tickets) {
+      if (isFinished(issue)) continue;
+      for (const rel of blockersOf(issue)) {
+        const target = ticketId(rel.issue.identifier);
+        const blocker = recordOf(target);
+        if (isFinished(blocker)) continue;
+        if (cycleById.has(target)) placeContext(bundleOf.get(target).id);
+        else outOfCycle.set(target, blocker);
       }
-      links.set(`blocked-by:${source}->${target}`, link('blocked-by', source, target, { resolved }));
     }
   }
 
-  // A ticket-pr link needs both ends shown.
+  // An unfinished ticket of this cycle that is blocked by an unfinished ticket in a grouped bundle: its bundle shows, whoever it belongs to.
+  for (const issue of cycle) {
+    if (isFinished(issue)) continue;
+    const blockedByGrouped = blockersOf(issue).some((rel) => {
+      const blocker = cycleById.get(ticketId(rel.issue.identifier));
+      return !!blocker && !isFinished(blocker) && groupedIds.has(bundleOf.get(ticketId(blocker.identifier)).id);
+    });
+    if (blockedByGrouped) placeContext(bundleOf.get(ticketId(issue.identifier)).id);
+  }
+
+  return outOfCycle;
+}
+
+// Step 4a: a node for everything placed.
+function buildNodes({ bundles, placed, outOfCycle, viewer }) {
+  const nodes = new Map();
+  for (const bundle of bundles) {
+    const place = placed.get(bundle.id);
+    if (!place) continue;
+    for (const issue of bundle.tickets) nodes.set(ticketId(issue.identifier), ticketNode(issue, place, viewer.id));
+    for (const pr of bundle.prs) nodes.set(prIdOf(pr), prNode(pr, place, viewer.login));
+    for (const branch of bundle.branches) nodes.set(branchIdOf(branch), branchNode(branch, place));
+  }
+  for (const [id, issue] of outOfCycle) nodes.set(id, outOfCycleNode(issue, contextPlace(id)));
+  return nodes;
+}
+
+// Step 4b: a stack link when both ends are shown, and a blocked-by link from each shown unfinished ticket to each shown blocker.
+function buildLinks({ cycle, nodes, stackLinks, recordOf }) {
+  const links = new Map();
+  for (const stack of stackLinks) {
+    if (nodes.has(stack.source) && nodes.has(stack.target)) links.set(stack.id, stack);
+  }
   for (const issue of cycle) {
     const source = ticketId(issue.identifier);
-    if (!nodes.has(source)) continue;
-    for (const a of issue.attachments.nodes) {
-      const pr = prByUrl.get(a.url);
-      if (pr && nodes.has(prIdOf(pr))) links.set(`ticket-pr:${source}->${prIdOf(pr)}`, link('ticket-pr', source, prIdOf(pr)));
+    if (!nodes.has(source) || isFinished(issue)) continue;
+    for (const rel of blockersOf(issue)) {
+      const target = ticketId(rel.issue.identifier);
+      if (!nodes.has(target)) continue;
+      links.set(`blocked-by:${source}->${target}`, link('blocked-by', source, target, { resolved: isFinished(recordOf(target)) }));
     }
   }
+  return links;
+}
+
+export function buildBoard({ github, linear, errors, now }) {
+  const viewer = {
+    id: linear?.data ? linear.data.viewer.id : null,
+    login: github ? github.viewer.login : null,
+  };
+  const prs = github ? github.prs.map(withTurn) : [];
+  const branches = github ? github.branches : [];
+  const cycle = linear?.data ? linear.data.issues.nodes : [];
+  const cycleById = new Map(cycle.map((issue) => [ticketId(issue.identifier), issue]));
+  const recordOf = recordLookup(cycle, cycleById);
+  const stackLinks = findStacks(prs, branches);
+
+  const bundles = makeBundles(viewer, cycle, prs, branches);
+  const bundleOf = bundleIndex(bundles);
+  const placed = chooseGroups(bundles);
+  const outOfCycle = addContext({ cycle, cycleById, recordOf, bundleOf, bundles, placed, stackLinks });
+
+  const nodes = buildNodes({ bundles, placed, outOfCycle, viewer });
+  const links = buildLinks({ cycle, nodes, stackLinks, recordOf });
 
   return {
     builtAt: now,
