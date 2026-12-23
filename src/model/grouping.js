@@ -52,14 +52,21 @@ function isReadyToMerge(pr) {
   return pr.turn === 'ready' || pr.turn === 'ci-pending';
 }
 
+// A review by a bot is not a person's review.
+const isBotReview = (review) => review.isBot;
+
+// A comment by a bot is not a person's comment.
+const isBotComment = (comment) => comment.__typename === 'Bot';
+
 function hasPersonReview(pr) {
-  return pr.reviews.some((review) => !review.isBot);
+  return pr.reviews.some((review) => !isBotReview(review));
 }
 
-function commentersOf(pr) {
+// The people who reviewed or commented on the PR, except its author.
+function reviewedOrCommentedBy(pr) {
   const authorLogin = pr.author ? pr.author.login : null;
-  const reviewers = pr.reviews.filter((review) => !review.isBot).map((review) => review.login);
-  const commenters = pr.commentAuthors.filter((comment) => comment.__typename !== 'Bot').map((comment) => comment.login);
+  const reviewers = pr.reviews.filter((review) => !isBotReview(review)).map((review) => review.login);
+  const commenters = pr.commentAuthors.filter((comment) => !isBotComment(comment)).map((comment) => comment.login);
   return [...reviewers, ...commenters].filter((login) => login !== authorLogin);
 }
 
@@ -111,11 +118,11 @@ function anyWaitingPrOnInReviewTicket(bundle) {
 }
 
 function anyWaitingPrHasNoComments(bundle) {
-  return waitingPrsOnInReviewTickets(bundle).some((pr) => commentersOf(pr).length === 0);
+  return waitingPrsOnInReviewTickets(bundle).some((pr) => reviewedOrCommentedBy(pr).length === 0);
 }
 
 function iCommentedOnAnyWaitingPr(bundle) {
-  return waitingPrsOnInReviewTickets(bundle).some((pr) => commentersOf(pr).includes(bundle.viewer.login));
+  return waitingPrsOnInReviewTickets(bundle).some((pr) => reviewedOrCommentedBy(pr).includes(bundle.viewer.login));
 }
 
 function anyUnassignedToDo(bundle) {
