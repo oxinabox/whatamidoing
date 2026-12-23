@@ -11,11 +11,13 @@ import {
 import {
   assertFloatingPlaced, assertSettled, awayOfSaved, CALL_MS, cpuMs, drawnFaults, drawnOverlaps, memoryStorage, mount, newOverlaps, settle,
 } from './sweep-helpers.js';
+import { touchingNow } from './clashes.js';
+import { CARDS_ALONE, CARDS_MOVED, dropMoves } from './drop-moves.js';
 
 const DRAG = 250; // px each card is dragged, then dropped
 const STEP = 10; // px per pointer move
 const MOVED = 5; // px: a card that moved more than this counts as moved
-const MAX_MOVED = 15; // most other cards that may move during one drag
+const MAX_MOVED = CARDS_MOVED; // most other cards that may move during one drop, a whole cloud counted in full (drop-moves.js)
 // most old bundles that may move when new cards arrive. The frame makes each bundle 14 px wider and 22 px taller, so more
 // neighbours are pushed apart: 16 on seed 3 and 19 on seed 13 with the frame, at most 15 before it.
 const MAX_MOVED_ON_NEW = 20;
@@ -45,7 +47,7 @@ function runSeed(env, seed, width) {
   // Job B: each bundle in turn, dragged 250 px and dropped. The board carries on from each drop to the next.
   nodes.forEach((n, i) => {
     const [dx, dy] = DIRS[i % DIRS.length];
-    const before = new Map(nodes.map((m) => [m.id, { x: m.x, y: m.y }]));
+    const before = new Map(nodes.map((m) => [m.id, { id: m.id, x: m.x, y: m.y, group: m.group, subgroup: m.subgroup, tether: m.tether }]));
     const sx = n.x, sy = n.y;
     const t0 = cpuMs();
     layout.hold(n);
@@ -59,11 +61,14 @@ function runSeed(env, seed, width) {
     const want = { x: sx + dx * DRAG, y: sy + dy * DRAG };
     const err = Math.hypot(n.x - want.x, n.y - want.y);
     stats.dragErr = Math.max(stats.dragErr, err);
-    const moved = nodes.filter((m) => m !== n && Math.hypot(m.x - before.get(m.id).x, m.y - before.get(m.id).y) > MOVED).length;
-    stats.dragMoved.push(moved);
+    const check = dropMoves(before, nodes, groups, new Set(layout.away()), n);
+    stats.dragMoved.push(check.moved);
     assert.ok(err <= 0.5, `seed ${seed}: ${n.id} is ${err.toFixed(2)} px from where it was dropped`);
     assertSettled(nodes, groups, layout.away(), `seed ${seed} after dropping ${n.id}`);
-    assert.ok(moved <= MAX_MOVED, `seed ${seed}: dropping ${n.id} moved ${moved} other cards`);
+    assert.deepEqual(touchingNow(nodes, groups, new Set(layout.away())), [], `seed ${seed} after dropping ${n.id}: things touch`);
+    assert.deepEqual(check.faults, [], `seed ${seed} after dropping ${n.id}: a cloud moved wrongly`);
+    assert.ok(check.moved <= CARDS_MOVED, `seed ${seed}: dropping ${n.id} moved ${check.moved} other cards (limit ${CARDS_MOVED})`);
+    assert.ok(check.alone <= CARDS_ALONE, `seed ${seed}: dropping ${n.id} pushed ${check.alone} cards on their own (limit ${CARDS_ALONE})`);
   });
   assert.ok(stats.callMs <= CALL_MS, `seed ${seed}: a layout call during a drag took ${stats.callMs.toFixed(1)} ms`);
 

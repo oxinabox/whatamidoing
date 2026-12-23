@@ -799,19 +799,27 @@ function wayOut(walls) {
   return way;
 }
 
-// Places each of `rest` once, nearest the held piece first, and writes what moves into `at`. A piece stays exactly
-// where it is unless it touches the held piece or one already moved; then it takes the shortest way to a place with
-// air from every piece already placed. So it always ends, and what moved touches nothing.
-function placeApart(held, rest, at) {
-  const h = boxOf(held.solid);
+// Places each of `rest` once, nearest the held pieces first, and writes what moves into `at`. The held pieces never move.
+// A piece stays exactly where it is unless it touches a held piece or one already moved; then it takes the shortest way
+// to a place with air from every piece already placed. So it always ends, and what moved touches nothing.
+// `free` are pieces that moved already (a linked bundle the drag pulled): they are placed like moved pieces, so they stay
+// unless they crowd a piece already placed, and then the pieces they touch move.
+function placeApart(helds, rest, at, free = []) {
   const gapTo = (p) => {
     const b = boxOf(p.solid);
-    return Math.hypot(Math.max(h.x0 - b.x1, b.x0 - h.x1, 0), Math.max(h.y0 - b.y1, b.y0 - h.y1, 0));
+    return Math.min(...helds.map((held) => {
+      const h = boxOf(held.solid);
+      return Math.hypot(Math.max(h.x0 - b.x1, b.x0 - h.x1, 0), Math.max(h.y0 - b.y1, b.y0 - h.y1, 0));
+    }));
   };
-  const off = (p) => Math.hypot(p.solid.x - held.solid.x, p.solid.y - held.solid.y);
-  const fixed = [held], moved = [held];
-  for (const p of rest.map((q) => [gapTo(q), off(q), q]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((v) => v[2])) {
-    if (!moved.some((m) => touching(p, m))) { fixed.push(p); continue; }
+  const off = (p) => Math.min(...helds.map((held) => Math.hypot(p.solid.x - held.solid.x, p.solid.y - held.solid.y)));
+  const fixed = [...helds];
+  let moved = [...helds, ...free];
+  // The free pieces come first, so the pieces they touch move round them and not the other way about.
+  const order = rest.map((q) => [free.includes(q) ? 0 : 1, gapTo(q), off(q), q]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  for (const p of order.map((v) => v[3])) {
+    if (!free.includes(p) && !moved.some((m) => touching(p, m))) { fixed.push(p); continue; }
+    moved = moved.filter((m) => m !== p);
     const walls = [], seen = new Set();
     let v = [0, 0], now = p;
     for (;;) {
@@ -838,10 +846,10 @@ function heldBy(nodes, away, id) {
 // only that group's insides make room (its other subgroups and loose bundles), then the board does.
 // Overlaps that were there before the drag stay, unless one of the two is held or moved.
 // A held subgroup is away or joined right at TETHER, with no hysteresis: the same drag always ends the same.
-export function placeAround(nodes, groups, away, starts, id, delta) {
+// `held` is the bundles that move: the cloud's own by default, or a tethered bundle's, which is its own little cloud.
+export function placeAround(nodes, groups, away, starts, id, delta, held = heldBy(nodes, away, id), follow = []) {
   const { group, sub } = blobIdOf(id);
   const at = new Map(starts);
-  const held = heldBy(nodes, away, id);
   for (const n of held) at.set(n, { x: starts.get(n).x + delta.x, y: starts.get(n).y + delta.y });
   let now = away;
   if (sub != null) {
@@ -856,13 +864,23 @@ export function placeAround(nodes, groups, away, starts, id, delta) {
         ...subgroupsOf(rest).map((s) => shapeOf(rest.filter((n) => n.subgroup === s), at, SUB_PAD, true)),
         ...rest.filter((n) => n.subgroup == null).map((n) => shapeOf([n], at, 0, false, true)),
       ];
-      placeApart(shapeOf(held, at, SUB_PAD, true), inner, at);
+      placeApart([shapeOf(held, at, SUB_PAD, true)], inner, at);
     }
   }
-  const board = piecesOf(nodes, groups, now).map((p) => shapeOf(p.bundles, at, p.pad, p.kind === 'body' || p.kind === 'away'));
-  const top = board.find((p) => p.bundles.includes(held[0]));
-  placeApart(top, board.filter((p) => p !== top), at);
+  placePieces(nodes, groups, now, at, held, follow);
   return { at, away: now };
+}
+
+// The board's pieces placed around the pieces that hold the bundles `held`, which stay where they are. A tethered bundle is
+// drawn with its little cloud, so it is compared as one.
+// `follow` are bundles the drag pulled: their pieces are placed as free pieces (see placeApart).
+function placePieces(nodes, groups, away, at, held, follow = []) {
+  const board = piecesOf(nodes, groups, away).map((p) => (p.kind === 'tethered'
+    ? shapeOf(p.bundles, at, SUB_PAD, true)
+    : shapeOf(p.bundles, at, p.pad, p.kind === 'body' || p.kind === 'away')));
+  const tops = board.filter((p) => p.bundles.some((b) => held.includes(b)));
+  const rest = board.filter((p) => !tops.includes(p));
+  placeApart(tops, rest, at, rest.filter((p) => p.bundles.some((b) => follow.includes(b))));
 }
 
 // Job B: one bundle moved by hand. Every bundle's place is worked out from where the bundles were when the drag began and
@@ -1020,31 +1038,96 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     return rest.length > 0 && farFrom(rectOf(n), rest.map(rectOf));
   }
 
-  // What a dropped bundle does to the rest: what it lies on moves aside, clouds that would cross are tethered, and a bundle
-  // with no group that a cloud now covers moves out.
-  function settleDrop(n) {
+  // What a dropped bundle does to the rest: clouds that would cross are tethered, then the dropped bundle's piece stays
+  // where it was put and the pieces it touches move aside, as a cloud drag places them. A dropped bundle with no group,
+  // or a cloud it lies in, keeps its place; a bundle with no group that a cloud now covers moves out.
+  // `pulled` are the bundles the drag pulled along: they keep their places, and their clouds are cleared like any other.
+  // Order: the bodies the drop touches are settled inside first, the dropped bundle's and the pulled bundles' parts held,
+  // so sibling subgroups and loose bundles make room. Then the pieces outside are placed round the bodies as they now
+  // are, the dropped one held. Nothing is settled after that.
+  function settleDrop(n, pulled) {
     moving.add(n);
-    for (const p of resolve([n], n, nodes)) moving.add(p);
-    settleTethers(n);
+    // A bundle alone in its cloud is never pushed bundle by bundle: its piece is placed whole.
+    if (!loneCloudOf(n)) for (const p of resolve([n], n, nodes)) moving.add(p);
+    const tethered = settleTethers(n);
+    settleBody(nodes, groups, away);
+    // A lone away subgroup dropped near its group's body joins it again, as a cloud drag does.
+    if (n.group != null && n.tether === NO_TETHER && awayOf(n, away) && loneCloudOf(n)) {
+      const rest = nodes.filter((m) => m.group === n.group && m.tether === NO_TETHER && !awayOf(m, away));
+      if (rest.length && !farFrom(rectOf(n), rest.map(rectOf))) away.delete(`${n.group}/${n.subgroup}`);
+    }
+    const fixed = [n, ...pulled];
+    const bodies = new Set(fixed.filter((m) => m.group != null && m.tether === NO_TETHER && !awayOf(m, away)).map((m) => m.group));
+    // Only the dropped bundle is held inside its body: a pulled bundle stays where the pull put it unless it overlaps.
+    for (const g of bodies) settleBodyInside(g, [n]);
+    // An away subgroup the drop or the pull reached: its bundles settle apart too.
+    const seen = new Set();
+    for (const m of fixed) {
+      if (m.group == null || m.tether !== NO_TETHER || !awayOf(m, away) || seen.has(m)) continue;
+      const cloud = nodes.filter((k) => k.group === m.group && k.subgroup === m.subgroup && k.tether === NO_TETHER);
+      for (const k of cloud) seen.add(k);
+      settleApart(cloud, [n]);
+    }
+    if (n.group != null) placeOutside(n, [], pulled);
+    // A bundle with no group leaves each body the drop or the pull reached to be placed round it, as a held body.
+    else for (const g of bodies) placeOutside(nodes.find((m) => m.group === g && m.tether === NO_TETHER && !awayOf(m, away)), [n], pulled);
+    for (const m of tethered) if (m !== n) placeOutside(m, [n], pulled);
     settleBody(nodes, groups, away);
     floatsOut(n);
     moving = new Set();
   }
 
-  // After a drop, two clouds may not cross. The first clash is settled by tethering one bundle of the clouds that moved,
-  // the dropped bundle first: the tether goes on the bundle, so nothing else has to move. Repeats until no clouds clash, or
-  // no moved bundle is left to tether. A cloud of one bundle may cross another: the cloud goes with it, so it is not checked.
+  // A body settled inside: its parts (each subgroup, each loose bundle) are placed so none crosses or covers a sibling. The
+  // parts holding a `fixed` bundle stay where they are. Only the body's own parts move.
+  function settleBodyInside(group, fixed) {
+    const bundles = nodes.filter((m) => m.group === group && m.tether === NO_TETHER && !awayOf(m, away));
+    settleApart(bundles, fixed);
+    const parts = partsOf({ bundles, group }).map((p) => ({
+      ...p, forced: true, fixed: p.bundles.some((b) => fixed.includes(b)), dropInto: new Set(),
+    }));
+    placeInOrder(parts, false);
+  }
+
+  // The bundles of one cloud, each settled apart from the others; those in `fixed` stay where they are.
+  function settleApart(bundles, fixed) {
+    placeInOrder(bundles.map((b) => ({ bundles: [b], pad: 0, forced: true, fixed: fixed.includes(b), dropInto: new Set() })), false);
+  }
+
+  // Places the pieces round bundle m, which stays where it is; the bundles in `also` stay too, and `pulled` are free.
+  function placeOutside(m, also, pulled) {
+    const here = new Map(nodes.map((b) => [b, { x: b.x, y: b.y }]));
+    placePieces(nodes, groups, away, here, [m, ...also], pulled);
+    for (const [b, p] of here) { b.x = p.x; b.y = p.y; }
+  }
+
+  // The cloud a bundle is alone in, as placeAround holds it: its id, and the bundles it holds when they are not the id's
+  // own. Null when it shares its cloud with another bundle: then tethering settles any clash.
+  function loneCloudOf(m) {
+    if (m.tether !== NO_TETHER) return { id: m.group, held: [m] };
+    const inSub = (k) => k.group === m.group && k.tether === NO_TETHER && k.subgroup === m.subgroup;
+    if (awayOf(m, away)) return nodes.filter(inSub).length === 1 ? { id: `${m.group}/${m.subgroup}` } : null;
+    if (nodes.filter((k) => k.group === m.group && k.tether === NO_TETHER && !awayOf(k, away)).length === 1) return { id: m.group };
+    if (m.subgroup != null && nodes.filter((k) => inSub(k) && !awayOf(k, away)).length === 1) return { id: `${m.group}/${m.subgroup}` };
+    return null;
+  }
+  // After a drop, two clouds of two or more bundles may not cross. The first clash is settled by tethering one bundle of
+  // the clouds that moved, the dropped bundle first: the tether goes on the bundle, so nothing else has to move. Repeats
+  // until no clouds clash, or no moved bundle is left to tether. Returns the bundles tethered. A cloud of one bundle is
+  // never tethered: placeOutside moves what touches it instead.
   function settleTethers(dropped) {
+    const tethered = [];
     for (let guard = 0; guard < 500; guard++) {
       const pair = firstClash(cloudsOnBoard());
-      if (!pair) return;
+      if (!pair) return tethered;
       const ids = pair.map((c) => c.id);
       const cands = [...moving].filter((m) => m.tether === NO_TETHER && m.group != null
         && (ids.includes(m.group) || (m.subgroup != null && ids.includes(`${m.group}/${m.subgroup}`))));
-      if (!cands.length) return;
+      if (!cands.length) return tethered;
       const pick = cands.includes(dropped) ? dropped : cands[cands.length - 1];
       pick.tether = GROUP_TETHER;
+      tethered.push(pick);
     }
+    return tethered;
   }
   // The clouds that may cross: each body and away cloud of two or more bundles, and the subgroups drawn inside a body
   // (they may not cross their siblings). A subgroup inside its own body nests in it, so that pair is not checked.
@@ -1174,9 +1257,14 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       settleAtGoals();
       n.pinned = true;
       n.tether = n.group != null && farFromCloud(n) ? GROUP_TETHER : NO_TETHER;
+      const pulled = followers;
+      // What the drag pushed aside goes back to where the drag began, so the drop settles from the board it started on,
+      // whatever path the pointer took. The dropped bundle and the pulled ones keep the places the drag gave them.
+      for (const [m, s0] of starts) if (m !== n && !pulled.includes(m)) { m.x = s0.x; m.y = s0.y; }
       held = null;
       followers = [];
-      settleDrop(n);
+      moving = new Set();
+      settleDrop(n, pulled);
       onEnd([n]); // what the person dragged: what the drop moved besides is placed automatically
     },
     separate() {
