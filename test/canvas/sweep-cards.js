@@ -9,7 +9,7 @@ import {
   bundleLayoutNodes, bundleLinks, bundled, layoutNode, makeBoard, singles, subgroupOf, worstRows, ROWS_MAX,
 } from './sweep-board.js';
 import {
-  assertFloatingPlaced, assertSettled, CALL_MS, cpuMs, memoryStorage, mount, newOverlaps, settle,
+  assertFloatingPlaced, assertSettled, CALL_MS, cpuMs, drawnFaults, memoryStorage, mount, newOverlaps, settle,
 } from './sweep-helpers.js';
 
 const DRAG = 250; // px each card is dragged, then dropped
@@ -129,6 +129,31 @@ function runSeed(env, seed) {
     for (const n of afterG) if (tethers.has(n.id)) assert.equal(n.tether, tethers.get(n.id), `seed ${seed}: ${n.id} changed its tether on a refresh`);
     before = afterG;
   });
+
+  // Then a refresh that moves three bundles to another group: each joins its new cloud, with no arm, and no overlap is new.
+  const movers = shown.bundles.filter((b) => b.prs.length).slice(3, 6);
+  assert.equal(movers.length, 3, `seed ${seed}: three bundles with PRs to move to another group`);
+  const groupIdx = (b) => groups.findIndex((g) => g.id === shown.nodes.find((n) => n.id === (b.tickets[0] ?? b.prs[0])).group);
+  const target = new Map(movers.map((b) => [b.id, groups[(groupIdx(b) + 1) % groups.length].id]));
+  const toGroup = new Map(movers.flatMap((b) => [...b.tickets, ...b.prs].map((id) => [id, target.get(b.id)])));
+  shown = { ...shown, nodes: shown.nodes.map((n) => (toGroup.has(n.id) ? { ...n, group: toGroup.get(n.id), subgroup: null } : n)) };
+  const movedAt = mount(env, storage, shown);
+  const storedM = store.load().nodes;
+  const afterM = bundleLayoutNodes(shown).map((n) => {
+    const at = movedAt.at.get(n.id);
+    return { ...n, x: at.x, y: at.y, tether: storedM[n.id][3] };
+  });
+  assertSettled(afterM, groups, layout.away(), `seed ${seed} after three bundles changed group`);
+  assert.deepEqual(newOverlaps(before, afterM, groups, new Set(layout.away()), new Set(layout.away())), [], `seed ${seed} after three bundles changed group: an overlap the refresh made`);
+  const faultsM = [...drawnFaults(afterM, groups, layout.away()).keys()];
+  for (const b of movers) {
+    const was = before.find((n) => n.id === b.id), now = afterM.find((n) => n.id === b.id);
+    assert.equal(storedM[b.id][4], `${target.get(b.id)}/`, `seed ${seed}: ${b.id} is saved in its new group`);
+    assert.ok(Math.hypot(now.x - was.x, now.y - was.y) > MOVED, `seed ${seed}: ${b.id} did not move to its new cloud`);
+    assert.equal(now.tether, NO_TETHER, `seed ${seed}: ${b.id} has an arm`);
+    assert.deepEqual(faultsM.filter((f) => f.startsWith(`${b.id} `) && f.includes('is neither inside its cloud')), [], `seed ${seed}: ${b.id} is not in its new cloud`);
+  }
+  before = afterM;
 
   // Then a refresh that takes bundles away: two more with PRs, and every bundle of the smallest group, its main cloud too. Each pick must find something. What is left is settled, and no overlap is new.
   const groupOf = new Map(shown.nodes.map((n) => [n.id, n.group]));

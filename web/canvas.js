@@ -843,11 +843,14 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       cards.delete(id);
     }
     const added = new Set();
+    const shown = new Map(); // bundle id -> its home as this page last drew it
     for (const bundle of bundles) {
       let item = items.get(bundle.id);
       if (!item) {
         item = mountBundle(bundle);
         added.add(item.node);
+      } else {
+        shown.set(bundle.id, homeOf(item.node));
       }
       Object.assign(item.node, { group: bundle.group, subgroup: bundle.subgroup });
       const before = cardsOf(item).map((c) => c.id).join();
@@ -921,11 +924,12 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       if (!pos || !(added.has(node) || theirs.ids.has(node.id))) continue;
       [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
     }
-    // The saved group is the one baseline: a bundle now in another group or subgroup is placed there like a new one.
-    // One the person pulled out on a tether (dropped there, so pinned) stays, and only its arm goes to the new cloud.
+    // A bundle whose group or subgroup changed is placed like a new one, pinned or not: its old place was in the old
+    // cloud. It changed since this page last drew it, or, when the page has drawn nothing of it yet, since its save.
+    // None: a new bundle, or an older save, which counts as unchanged.
     const moved = new Set(nodes.filter((n) => {
-      const home = known[n.id]?.[4]; // none: a new bundle, or an older save, which counts as unchanged
-      return home !== undefined && home !== homeOf(n) && !(n.tether && n.pinned && n.group != null);
+      const was = shown.get(n.id) ?? known[n.id]?.[4];
+      return was !== undefined && was !== homeOf(n);
     }));
     for (const node of moved) Object.assign(node, { pinned: false, tether: 0 });
     for (const node of nodes) {

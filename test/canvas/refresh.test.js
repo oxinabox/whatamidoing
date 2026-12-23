@@ -112,12 +112,14 @@ test('a card that changed its subgroup is placed with its new subgroup', () => {
   assert.deepEqual(faults(view), []);
 });
 
-test('a card the person pulled out on a tether stays where it is, and its arm goes to the new cloud', () => {
+test('a card the person pulled out on a tether leaves its old place for its new cloud, with no arm', () => {
   const view = open(boardOf(APART), { ...APART_AT, b: [0, 900, true, GROUP_TETHER] });
   const before = view.at();
   view.show(boardOf(change(APART, 'b', { group: 'my-in-review', subgroup: 'Todo' })));
-  assert.deepEqual(view.at(), before);
-  assert.equal(saved(view.storage).nodes.b[3], GROUP_TETHER);
+  assert.deepEqual(without(view.at(), 'b'), without(before, 'b'));
+  assert.ok(distance(view.at().b, view.at().m1) < 600, `it is by its new cloud, at ${view.at().b}`);
+  assert.equal(saved(view.storage).nodes.b[3], NO_TETHER);
+  assert.deepEqual(overlapping(view), []);
   assert.deepEqual(faults(view), []);
 });
 
@@ -238,8 +240,9 @@ test('cards that are still to be placed count when a cloud\'s body is chosen', (
     q: [0, 0, false, 0], p: [0, 700, true, GROUP_TETHER], r: [800, 0, false, 0], s: [800, 105, false, 0],
   });
   view.show(boardOf(change(change(change(nodes, 'q', { group: 'my-in-review' }), 'p', { group: 'my-in-review' }), 'r', { height: 120 })));
-  assert.deepEqual(view.at().p, [0, 700]);
-  assert.equal(saved(view.storage).nodes.p[3], GROUP_TETHER, 'the pulled-out card keeps its arm');
+  assert.notDeepEqual(view.at().p, [0, 700], 'the pulled-out card changed group, so it leaves its old place');
+  assert.equal(saved(view.storage).nodes.p[3], NO_TETHER, 'and has no arm');
+  assert.deepEqual(overlapping(view), []);
 });
 
 // Linear's tickets on an older save, with a board on which Linear has failed, then one on which it answers.
@@ -313,7 +316,12 @@ function churn(seed) {
     assert.deepEqual(overlapping(view), [], label);
     // A card that grew without touching anything moves nobody, so two clouds may come to cross. That is not this check.
     assert.deepEqual(faults(view).filter((f) => !f.includes('is drawn inside')), [], label);
-    for (const [id, [x, y]] of pulled) if (!gone.has(id)) assert.deepEqual(view.at()[id], [x, y], `${label}: ${id} was pulled out`);
+    // A pulled-out card whose group or subgroup changed in this round joins its new cloud; the others stay.
+    for (const [id, [x, y, , , home]] of pulled) {
+      const node = nodes.find((n) => n.id === id);
+      if (gone.has(id) || !node || `${node.group ?? ''}/${node.subgroup ?? ''}` !== home) continue;
+      assert.deepEqual(view.at()[id], [x, y], `${label}: ${id} was pulled out`);
+    }
   }
   return view.at();
 }
@@ -379,7 +387,7 @@ for (const failed of ['github', 'linear']) {
           b?.show(sourced(CARDS)); // the other tab's ordinary poll
           if (b) assert.deepEqual(b.at()['pr:mine'], kept.slice(0, 2), 'the other tab takes over what was saved');
           b?.show(sourced(OTHERS, failed));
-          b?.show(sourced(change(CARDS, 'pr:mine', { group: 'could-pick-up' }))); // the board itself now changes the card
+          b?.show(sourced(change(CARDS, 'pr:mine', { height: 150 }))); // the board itself now changes the card
           b?.show(sourced(CARDS));
           a.show(sourced(OTHERS, failed));
           a.show(sourced(CARDS));
@@ -484,9 +492,12 @@ test('a tab that has not heard of a drag takes it over before the board changes 
   const a = open(sourced(CARDS), MINE_AT);
   const b = open(sourced(CARDS), null, a.storage);
   drag(a, 'pr:mine', 40, 30);
-  b.show(sourced(change(CARDS, 'pr:mine', { group: 'could-pick-up' }))); // pulled out, so it stays; only its group changes
-  assert.deepEqual(b.at()['pr:mine'], [2440, 1530]);
-  assert.deepEqual(saved(a.storage).nodes['pr:mine'].slice(0, 5), [2440, 1530, true, GROUP_TETHER, 'could-pick-up/']);
+  b.show(sourced(CARDS));
+  assert.deepEqual(b.at()['pr:mine'], [2440, 1530], 'the other tab took the drag over before the board changes the card');
+  b.show(sourced(change(CARDS, 'pr:mine', { group: 'could-pick-up' }))); // a new group: it joins that cloud, with no arm
+  const near = b.nodes().filter((n) => n.id !== 'pr:mine').sort((p, q) => distance([p.x, p.y], b.at()['pr:mine']) - distance([q.x, q.y], b.at()['pr:mine']))[0];
+  assert.equal(near.group, 'could-pick-up', `its nearest bundle is in its new group: ${near.id}`);
+  assert.deepEqual(saved(a.storage).nodes['pr:mine'].slice(0, 5), [b.at()['pr:mine'][0], b.at()['pr:mine'][1], false, NO_TETHER, 'could-pick-up/']);
 });
 
 test('a board that arrives during a drag takes over the other tab after the drop', () => {
@@ -774,3 +785,71 @@ for (const [label, bad] of Object.entries(BAD_RECORDS)) {
     assert.notDeepEqual(saved(view.storage).nodes.a, bad, 'the damaged record is not kept');
   });
 }
+
+// A bundle moves to another group (APART's b) or to another subgroup in one group (SUB's t1). It moves live, or the page
+// opens on the new board with the old places saved, or the page first shows an older board where the bundle is still
+// at its old home, while the save already has the new home.
+const SUB = [
+  card('t1', 'my-in-review', 100, { subgroup: 'Todo' }), card('t2', 'my-in-review', 160, { subgroup: 'Todo' }),
+  card('t3', 'my-in-review', 120, { subgroup: 'Todo' }),
+  card('p1', 'my-in-review', 140, { subgroup: 'In Progress' }), card('p2', 'my-in-review', 110, { subgroup: 'In Progress' }),
+];
+const SUB_AT = { t1: [0, 0, false, 0], t2: [0, 190, false, 0], t3: [0, 390, false, 0], p1: [560, 0, false, 0], p2: [560, 190, false, 0] };
+const MOVES = {
+  group: { nodes: APART, id: 'b', patch: { group: 'my-in-review', subgroup: 'Todo' }, places: APART_AT, cloud: 'm1' },
+  subgroup: { nodes: SUB, id: 't1', patch: { subgroup: 'In Progress' }, places: SUB_AT, cloud: 'p1' },
+};
+function moving(move, pinned, how) {
+  const { nodes, id, patch, places, cloud } = MOVES[move];
+  const before = boardOf(nodes), after = boardOf(change(nodes, id, patch));
+  const at = { ...places, [id]: [...places[id].slice(0, 2), pinned, pinned ? GROUP_TETHER : 0] }; // pinned: pulled out on a tether
+  const oldAt = [at[id][0] + nodes.find((n) => n.id === id).width / 2, at[id][1] + nodes.find((n) => n.id === id).height / 2];
+  const storage = memoryStorage();
+  const saveAs = how === 'older' ? after : before; // the home the save has
+  storage.setItem(KEY, JSON.stringify({
+    ...(how === 'older' ? { builtAt: '2026-12-22T10:03:00Z' } : {}), view: { x: 0, y: 0, k: 1 }, nodes: whole(at, saveAs), away: [],
+  }));
+  if (how === 'reopen') return { view: open(after, null, storage), id, cloud, oldAt, groups: after.groups };
+  if (how === 'live') {
+    const view = open(before, null, storage);
+    view.show(after);
+    return { view, id, cloud, oldAt, groups: after.groups };
+  }
+  const view = open(builtAt(2, before), null, storage);
+  view.show(builtAt(4, after));
+  return { view, id, cloud, oldAt, groups: after.groups };
+}
+for (const move of ['group', 'subgroup']) for (const pinned of [false, true]) for (const how of ['live', 'reopen', 'older']) {
+  test(`a ${move} change, ${pinned ? 'pinned' : 'unpinned'}, ${how}: the bundle leaves its old place and joins its new cloud`, () => {
+    const { view, id, cloud, oldAt, groups } = moving(move, pinned, how);
+    const at = view.at();
+    assert.ok(distance(at[id], oldAt) > 300, `it is not at its old place: ${at[id]}, was ${oldAt}`);
+    assert.ok(distance(at[id], at[cloud]) < 600, `it is by its new cloud: ${at[id]}, and ${cloud} at ${at[cloud]}`);
+    assert.deepEqual(overlapping(view), []);
+    assert.deepEqual(crossingPairs(view.nodes(), groups, new Set(), 1), []);
+    assert.deepEqual(faults(view), []);
+  });
+}
+
+// The exact input of Codex's round 8 review: an older board shows A in Not started, then the current board has it back
+// in In progress, and the save already says In progress.
+test('codex 8: a bundle shown in an older board\'s subgroup comes back to its own subgroup on the current board', () => {
+  const g = 'my-in-progress';
+  const groups = [{ id: g, title: 'My Inprogress/TODO' }];
+  const ticket = (id, subgroup) => card(id, g, 120, { kind: 'ticket', subgroup });
+  const A = ticket('ticket:A-1', 'In progress'), B = ticket('ticket:B-2', 'Not started'), X = ticket('ticket:X-4', 'In progress');
+  const storage = memoryStorage();
+  storage.setItem(KEY, JSON.stringify({
+    builtAt: '2026-12-22T10:03:00Z', view: { x: 0, y: 0, k: 1 }, away: [],
+    nodes: {
+      'ticket:A-1': [0, 400, false, 0, 'my-in-progress/In progress', 240, 120],
+      'ticket:B-2': [1500, 0, false, 0, 'my-in-progress/Not started', 240, 120],
+      'ticket:X-4': [0, 0, false, 0, 'my-in-progress/In progress', 240, 120],
+    },
+  }));
+  const view = open(builtAt(2, boardOf([{ ...A, subgroup: 'Not started' }, B, X], groups)), null, storage);
+  view.show(builtAt(4, boardOf([A, B, X], groups)));
+  assert.deepEqual(crossingPairs(view.nodes(), groups, new Set(), 1), [], 'no crossing of In progress and Not started');
+  assert.deepEqual(overlapping(view), []);
+  assert.ok(distance(view.at()['ticket:A-1'], view.at()['ticket:X-4']) < 600, `A is by X, at ${view.at()['ticket:A-1']}`);
+});
