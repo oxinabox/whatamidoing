@@ -119,6 +119,7 @@ Issue:
 | `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error, notice? }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. `notice` is a string, left out when the source has nothing to say (see the Linear snapshot). |
 
 | `groups` | array of `{ id, title }` | no | In this order: `my-in-progress` "My Inprogress/TODO", `my-in-review` "My stuff in review", `could-review` "Could review", `could-pick-up` "Could pick up", `my-other-prs` "My Other CBH PRs", `my-done` "My Done". |
+| `bundles` | array of `{ id, tickets, prs }` | no | One per shown bundle, sorted by `id`. See [Board](#board) below. |
 | `nodes` | array | no | Each item appears once. |
 | `links` | array | no | |
 
@@ -128,9 +129,13 @@ Source failures. A source module throws an `Error` whose message a person can re
 - A snapshot with a `notice` shows it on its source line, with no nodes from it and no error. If a later load fails, the notice has no data to keep, so the source's `fetchedAt` is null and the page shows the error, not the notice.
 - A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
 
-Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for a context node), `subgroup` (string or null), `extra` (bool), `bundle` (string, see [Bundles](#bundles)), and `avatarUrl` (string or null).
+Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for a context node), `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).
 
-`extra` is true for a context node: a node shown only as context for a grouped bundle (see [Context](#context)). A context node has `group` null, `subgroup` null and `extra` true, and it comes after every grouped node in `nodes`, sorted by `id`. All nodes of a bundle have the same `group`, `subgroup`, `extra` and `bundle`.
+`extra` is true for a context node: a node shown only as context for a grouped bundle (see [Context](#context)). A context node has `group` null, `subgroup` null and `extra` true, and it comes after every grouped node in `nodes`, sorted by `id`. All nodes of a bundle have the same `group`, `subgroup` and `extra`.
+
+Nodes have no bundle field. The `bundles` list says which nodes belong together.
+
+`bundles` is a list of `{ id, tickets, prs }`, one per shown bundle (see [Bundles](#bundles)), sorted by `id`. `tickets` and `prs` hold node ids, from top to bottom in the page's columns. A branch goes in `prs`. Tickets go by `id`. PRs and branches go by the average position of the tickets they are attached to, then by `id`, so a PR attached to two tickets sits between them. A bundle with no ticket has an empty `tickets` list.
 
 `pr` nodes add:
 
