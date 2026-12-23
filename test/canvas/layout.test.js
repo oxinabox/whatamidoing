@@ -47,9 +47,9 @@ test('a board is hidden while it is placed, and the layout reports when it is do
 });
 
 test('the centre group is placed at the origin', () => {
-  const nodes = [card('a', 'my-prs', 0, 0), card('b', 'other', 0, 0)];
+  const nodes = [card('a', 'my-in-progress', 0, 0), card('b', 'other', 0, 0)];
   const layout = createLayout();
-  layout.setGraph(nodes, [], groups('my-prs', 'other'));
+  layout.setGraph(nodes, [], groups('my-in-progress', 'other'));
   layout.placeAll(nodes);
   rest(layout);
   assert.ok(Math.abs(nodes[0].x) < 1e-9 && Math.abs(nodes[0].y) < 1e-9);

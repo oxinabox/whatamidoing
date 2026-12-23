@@ -369,8 +369,8 @@ test('a cloud body and its title carry exactly their blob id, and an arm carries
   const draw = createBlobs(svg, { titles });
   const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
   draw.update([
-    { id: 'group:my-prs', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers: [rect(900, 400, 200, 100)] },
-    { id: 'sub:my-prs:acme', title: 'Sub', group: 'my-prs', parent: 'group:my-prs', rects: [cards[0]], tethers: [rect(-600, 0, 200, 100)] },
+    { id: 'group:my-prs', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [rect(900, 400, 200, 100)] },
+    { id: 'sub:my-prs:acme', title: 'Sub', group: 'my-in-progress', parent: 'group:my-prs', rects: [cards[0]], tethers: [rect(-600, 0, 200, 100)] },
   ], 1);
   const all = (n) => [n, ...n.children.flatMap(all)];
   const ids = (nodes) => nodes.map((n) => n.getAttribute('data-blob'));
@@ -389,7 +389,7 @@ test('removing one tether keeps its blob: body and title stay, and both paths of
   const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
   const far1 = rect(900, 400, 200, 100);
   const far2 = rect(-600, 300, 200, 100);
-  const blob = (tethers) => ({ id: 'group:my-prs', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers });
+  const blob = (tethers) => ({ id: 'group:my-prs', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers });
   const all = (n) => [n, ...n.children.flatMap(all)];
   draw.update([blob([far1, far2])], 1);
   assert.equal(all(svg).filter((n) => n.classes.has('arm-rim')).length, 2);
@@ -416,7 +416,7 @@ test('a drawn arm starts at the nearest point of the cards hull to its far card'
     const svg = doc.createElementNS('svg', 'svg');
     const titles = doc.createElementNS('svg', 'svg');
     const draw = createBlobs(svg, { titles });
-    draw.update([{ id: 'g', title: 'Mine', group: 'my-prs', parent: null, rects: [rect(0, 0, 240, 110), rect(300, 0, 240, 110)], tethers: [far] }], 1);
+    draw.update([{ id: 'g', title: 'Mine', group: 'my-in-progress', parent: null, rects: [rect(0, 0, 240, 110), rect(300, 0, 240, 110)], tethers: [far] }], 1);
     const rim = svg.children.flatMap((g) => g.children).find((n) => n.classes.has('arm-rim'));
     const [x, y] = numbers(rim.getAttribute('d'));
     assert.ok(Math.abs(Math.hypot(x - start[0], y - start[1]) - 30) < 0.2, `far ${far.x}: the outline starts at ${x}, ${y}, not ${start}`);
@@ -498,8 +498,8 @@ test('a tether renders as a rim and a paint in the right layers, is not redrawn 
   const far = rect(900, 400, 200, 100);
   const farSub = rect(-600, 0, 200, 100);
   const blobs = [
-    { id: 'A', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers: [far] },
-    { id: 'S', title: 'Sub', group: 'my-prs', parent: 'A', rects: [cards[0]], tethers: [farSub] },
+    { id: 'A', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [far] },
+    { id: 'S', title: 'Sub', group: 'my-in-progress', parent: 'A', rects: [cards[0]], tethers: [farSub] },
   ];
   draw.update(blobs, 1);
   const layer = (cls) => svg.children.find((n) => n.classes.has(cls)).children;
@@ -552,8 +552,8 @@ test('at zoom 0.3 a group title is drawn at its shrunk size, and a subgroup titl
   const draw = createBlobs(svg, { titles });
   const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
   draw.update([
-    { id: 'group:a', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers: [] },
-    { id: 'sub:a', title: 'Sub', group: 'my-prs', parent: 'group:a', rects: [cards[0]], tethers: [] },
+    { id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [] },
+    { id: 'sub:a', title: 'Sub', group: 'my-in-progress', parent: 'group:a', rects: [cards[0]], tethers: [] },
   ], 0.3);
   const all = (n) => [n, ...n.children.flatMap(all)];
   const titleOf = (id) => all(titles).find((n) => n.classes.has('blob-title') && n.getAttribute('data-blob') === id);
@@ -576,7 +576,7 @@ test('a title drawn at zoom 1 and then updated to 0.3 shows 11 px text, not its 
   const svg = doc.createElementNS('svg', 'svg');
   const titles = doc.createElementNS('svg', 'svg');
   const draw = createBlobs(svg, { titles });
-  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-prs', parent: null, rects: [rect(0, 0, 240, 110)], tethers: [] }];
+  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: [rect(0, 0, 240, 110)], tethers: [] }];
   draw.update(blobs, 1);
   assert.ok(Math.abs(drawnFontOf(titles, 'group:a', 1) - 15) < 1e-9);
   draw.update(blobs, 0.3);
@@ -592,8 +592,8 @@ test('at zoom 0.5 a subgroup title is not crowded by its group title, with the s
   const draw = createBlobs(svg, { titles });
   const cards = [rect(0, 0, 240, 110), rect(224, 0, 240, 110)];
   draw.update([
-    { id: 'group:a', title: 'Mine', group: 'my-prs', parent: null, rects: cards, tethers: [] },
-    { id: 'sub:a', title: 'Sub', group: 'my-prs', parent: 'group:a', rects: [cards[0]], tethers: [] },
+    { id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [] },
+    { id: 'sub:a', title: 'Sub', group: 'my-in-progress', parent: 'group:a', rects: [cards[0]], tethers: [] },
   ], 0.5);
   const flatten = (n) => [n, ...n.children.flatMap(flatten)];
   const sub = flatten(titles).find((n) => n.classes.has('blob-title') && n.getAttribute('data-blob') === 'sub:a');
@@ -605,7 +605,7 @@ test('the drawn group title does not jump between zoom 0.5999 and 0.6', () => {
   const svg = doc.createElementNS('svg', 'svg');
   const titles = doc.createElementNS('svg', 'svg');
   const draw = createBlobs(svg, { titles });
-  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-prs', parent: null, rects: [rect(0, 0, 240, 110)], tethers: [] }];
+  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: [rect(0, 0, 240, 110)], tethers: [] }];
   draw.update(blobs, 0.5999);
   const before = drawnFontOf(titles, 'group:a', 0.5999);
   draw.update(blobs, 0.6);

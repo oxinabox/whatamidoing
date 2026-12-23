@@ -26,7 +26,7 @@ export const FOLLOW = 0.4; // a linked card moves at most this share of the held
 const SCALLOP = 20; // shortcut: how far blobs.js scallops bulge past the padded outline, copied from blobs.js
 const ROUND = 12; // sides of the polygon that stands in for a blob's rounded corners
 const GOLDEN = 2.39996; // golden angle in radians, so spiral spots never line up
-export const CENTRE_GROUP = 'my-prs'; // the group placed in the middle, and the one the start view is set on
+export const CENTRE_GROUP = 'my-in-progress'; // the group placed in the middle, and the one the start view is set on
 const TICKS = { cluster: 300, cards: 150, groups: 200 };
 const SPIRAL = 24, NEAR = 1200, FAR = 4000; // spiral candidates for a new card: near ones stay in their outline
 const STEP_MS = 4; // ms of layout work per frame, the rest of the 8 ms goes to drawing

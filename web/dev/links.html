@@ -56,15 +56,14 @@
     { id: 'blocked-by:ticket:ROCK-101->ticket:ROCK-130', source: 'ticket:ROCK-101', target: 'ticket:ROCK-130', kind: 'blocked-by', resolved: false },
     { id: 'stack:pr:acme/rocket#120->pr:acme/rocket#121', source: 'pr:acme/rocket#120', target: 'pr:acme/rocket#121', kind: 'stack' },
     { id: 'stack:pr:acme/rocket#121->branch:acme/rocket:feat/old-api', source: 'pr:acme/rocket#121', target: 'branch:acme/rocket:feat/old-api', kind: 'stack' },
-    { id: 'ticket-pr:ticket:ROCK-101->pr:acme/rocket#101', source: 'ticket:ROCK-101', target: 'pr:acme/rocket#101', kind: 'ticket-pr' },
   ];
 
   const blobs = [
-    { id: 'group:my-prs', title: 'My CBH PRs', group: 'my-prs', parent: null, rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121'), rect('pr:acme/rocket#101')], tethers: [] },
-    { id: 'sub:my-prs:acme-rocket', title: 'acme/rocket', group: 'my-prs', parent: 'group:my-prs', rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121')], tethers: [] },
-    { id: 'group:in-review', title: 'In review', group: 'in-review', parent: null, rects: [rect('ticket:ROCK-130')], tethers: [] },
-    { id: 'group:my-tasks', title: 'My tasks', group: 'my-tasks', parent: null, rects: [rect('ticket:ROCK-101')], tethers: [] },
-    { id: 'group:open-todos', title: 'Open todos', group: 'open-todos', parent: null, rects: [rect('ticket:ROCK-110')], tethers: [] },
+    { id: 'group:my-prs', title: 'My CBH PRs', group: 'my-in-progress', parent: null, rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121'), rect('pr:acme/rocket#101')], tethers: [] },
+    { id: 'sub:my-prs:acme-rocket', title: 'acme/rocket', group: 'my-in-progress', parent: 'group:my-prs', rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121')], tethers: [] },
+    { id: 'group:in-review', title: 'In review', group: 'my-other-prs', parent: null, rects: [rect('ticket:ROCK-130')], tethers: [] },
+    { id: 'group:my-tasks', title: 'My tasks', group: 'my-in-review', parent: null, rects: [rect('ticket:ROCK-101')], tethers: [] },
+    { id: 'group:open-todos', title: 'Open todos', group: 'could-pick-up', parent: null, rects: [rect('ticket:ROCK-110')], tethers: [] },
   ];
 
   const svgNs = 'http://www.w3.org/2000/svg';

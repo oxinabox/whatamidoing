@@ -25,17 +25,17 @@ const REPOS = [
 ];
 // The six groups of the real board, in the order docs/data-shapes.md gives them.
 const GROUPS = [
-  { id: 'my-prs', title: 'My CBH PRs' },
+  { id: 'my-in-progress', title: 'My CBH PRs' },
   { id: 'could-review', title: 'Things I could Review' },
-  { id: 'my-tasks', title: 'My tasks' },
-  { id: 'open-todos', title: 'Open todos' },
-  { id: 'in-review', title: 'In review' },
+  { id: 'my-in-review', title: 'My tasks' },
+  { id: 'could-pick-up', title: 'Open todos' },
+  { id: 'my-other-prs', title: 'In review' },
 ];
 
 // The subgroup the real board gives a card of the n-th repo: the repo under My PRs, the ticket's status under My tasks,
 // and none anywhere else.
 const STATES = ['Todo', 'In Progress', 'In Review'];
-export const subgroupOf = (group, repo, n) => (group === 'my-prs' ? repo : group === 'my-tasks' ? STATES[n % STATES.length] : null);
+export const subgroupOf = (group, repo, n) => (group === 'my-in-progress' ? repo : group === 'my-in-review' ? STATES[n % STATES.length] : null);
 
 // Board data in the shape canvas.show() takes: nodes with a group and a subgroup, and links.
 export function makeBoard(seed) {

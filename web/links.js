@@ -4,7 +4,7 @@
 //   front     a second svg above the cards. The active card's links, and any link under the pointer or
 //             keyboard focus, are copied there so they come to the front. Required.
 //   onFollow  called with the link on a click, or Enter on it.
-//   links     [{ id, source, target, kind: 'blocked-by' | 'stack' | 'ticket-pr', resolved? }]
+//   links     [{ id, source, target, kind: 'blocked-by' | 'stack', resolved? }]
 //   rects     Map of card id to { x, y, width, height }, in world units.
 //   activeId  the hovered or focused card, or null.
 //   scale     the zoom. Lines keep a minimum width on screen; labels and ticks keep their size.
@@ -63,7 +63,7 @@ export function linkName(link) {
   return `${a} is linked to ${b}`;
 }
 
-const LABEL = { 'blocked-by': 'blocked by', stack: 'stacked on', 'ticket-pr': 'linked PR' };
+const LABEL = { 'blocked-by': 'blocked by', stack: 'stacked on' };
 const isDone = (link) => link.kind === 'blocked-by' && link.resolved === true;
 const sigOf = (link) => `${link.kind}|${isDone(link)}|${linkName(link)}`;
 
@@ -75,7 +75,6 @@ function labelFor(link) {
 // Which style a link has: a blocker's colour and arrow change once it is finished.
 function styleKey(link) {
   if (link.kind === 'stack') return 'stack';
-  if (link.kind === 'ticket-pr') return 'ticket';
   return isDone(link) ? 'done' : 'blocked';
 }
 
@@ -84,7 +83,6 @@ const LINE = {
   blocked: { width: 7, min: 4, dash: null },
   done: { width: 3, min: 2.5, dash: null },
   stack: { width: 4, min: 3, dash: [16, 5, 3, 5] },
-  ticket: { width: 2.5, min: 2.5, dash: [1, 7] },
 };
 // The focus ring and its halo sit around the line at every zoom: the ring is 8 px wider than the line, the halo
 // 6 px wider than that. The invisible hit stroke is 24 px.
@@ -118,11 +116,6 @@ function arrow(doc, id, cls) {
   return el(doc, 'marker', { id, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 3.2, markerHeight: 3.2, markerUnits: 'strokeWidth', orient: 'auto-start-reverse' }, [path]);
 }
 
-function dot(doc, id, cls) {
-  const circle = el(doc, 'circle', { class: cls, cx: 5, cy: 5, r: 5 });
-  return el(doc, 'marker', { id, viewBox: '0 0 10 10', refX: 5, refY: 5, markerWidth: 2.4, markerHeight: 2.4, markerUnits: 'strokeWidth' }, [circle]);
-}
-
 // Sets a label's text and sizes its pill to fit, roughly, at 13px.
 function writeLabel(label, text) {
   label.querySelector('.label-text').textContent = text;
@@ -148,7 +141,6 @@ export function createLinks(svg, { onFollow, front: above }) {
     arrow(doc, `${prefix}-blocked`, 'mk-blocked'),
     arrow(doc, `${prefix}-done`, 'mk-done'),
     arrow(doc, `${prefix}-stack`, 'mk-stack'),
-    dot(doc, `${prefix}-ticket`, 'mk-ticket'),
   ]);
   svg.style.pointerEvents = 'none';
   above.style.pointerEvents = 'none';

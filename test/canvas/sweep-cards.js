@@ -73,7 +73,7 @@ function runSeed(env, seed) {
 
   // Given three new cards: the old cards stay exactly where they were, and the new ones fit.
   const added = [
-    { repo: 'acme/rocket', group: 'my-prs' }, { repo: 'acme/brand-new', group: 'could-review' }, { repo: 'acme/orbit', group: 'open-todos' },
+    { repo: 'acme/rocket', group: 'my-in-progress' }, { repo: 'acme/brand-new', group: 'could-review' }, { repo: 'acme/orbit', group: 'could-pick-up' },
   ].map((v, k) => ({
     id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: subgroupOf(v.group, v.repo, k), width: 240, height: 130,
   }));
