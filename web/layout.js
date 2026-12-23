@@ -1205,6 +1205,7 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
   return spots;
 }
 
+// The storage key stays 'whatamidoing.canvas.2' so people keep their saved card positions.
 // The place a stored view and card positions live:
 // {view, nodes: {id: [x, y, pinned, tether, "group/subgroup"]}, away: ["group/sub"], builtAt: newest board saved}.
 export function createPositionStore(storage, key = 'whatamidoing.canvas.2') {

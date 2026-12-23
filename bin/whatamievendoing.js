@@ -48,8 +48,8 @@ async function main() {
   // Loads .env first, so the settings below can come from it.
   const loadLinear = linearSource({ root, fetch: globalThis.fetch });
 
-  const org = process.env.WHATAMIDOING_ORG;
-  if (!org) throw new Error('Set WHATAMIDOING_ORG to the GitHub organisation to watch, in the environment or in .env.');
+  const org = process.env.WHATAMIEVENDOING_ORG;
+  if (!org) throw new Error('Set WHATAMIEVENDOING_ORG to the GitHub organisation to watch, in the environment or in .env.');
 
   const { graphql, rest } = createGithubClient({ token: await githubToken(), fetch: globalThis.fetch });
   const store = createStore({

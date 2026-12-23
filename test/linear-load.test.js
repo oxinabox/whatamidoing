@@ -76,7 +76,7 @@ function isolateEnv(t, names) {
 
 // A temporary repo root with the given files (path -> text), removed after the test.
 async function tempRoot(t, files) {
-  const root = await mkdtemp(join(tmpdir(), 'whatamidoing-root-'));
+  const root = await mkdtemp(join(tmpdir(), 'whatamievendoing-root-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   for (const [rel, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, rel)), { recursive: true });
@@ -281,17 +281,17 @@ test('a saved file with a notice and a broken data field gives a Linear error, a
 });
 
 test('linearSource: the environment wins over .env, and .env fills in what the environment lacks', async (t) => {
-  isolateEnv(t, ['LINEAR_API_KEY', 'WHATAMIDOING_ORG']);
+  isolateEnv(t, ['LINEAR_API_KEY', 'WHATAMIEVENDOING_ORG']);
   process.env.LINEAR_API_KEY = 'made-up-env-key';
-  const root = await tempRoot(t, { '.env': 'LINEAR_API_KEY=made-up-file-key\nWHATAMIDOING_ORG=made-up-org\n' });
+  const root = await tempRoot(t, { '.env': 'LINEAR_API_KEY=made-up-file-key\nWHATAMIEVENDOING_ORG=made-up-org\n' });
   const fake = fakeLinear();
   await linearSource({ root, fetch: fake.fetch })();
   assert.equal(fake.keys[0], 'made-up-env-key');
-  assert.equal(process.env.WHATAMIDOING_ORG, 'made-up-org');
+  assert.equal(process.env.WHATAMIEVENDOING_ORG, 'made-up-org');
 });
 
 test('linearSource: a missing .env is fine, and with no key the saved file in data/ is read', async (t) => {
-  isolateEnv(t, ['LINEAR_API_KEY', 'WHATAMIDOING_ORG']);
+  isolateEnv(t, ['LINEAR_API_KEY', 'WHATAMIEVENDOING_ORG']);
   const root = await tempRoot(t, { 'data/linear.json': await readFile(fixturePath, 'utf8') });
   const fake = fakeLinear();
   assert.deepEqual(await linearSource({ root, fetch: fake.fetch })(), await readLinear({ path: fixturePath }));
@@ -299,7 +299,7 @@ test('linearSource: a missing .env is fine, and with no key the saved file in da
 });
 
 test('linearSource: with a key in .env, the live tickets are used, not the saved ones', async (t) => {
-  isolateEnv(t, ['LINEAR_API_KEY', 'WHATAMIDOING_ORG']);
+  isolateEnv(t, ['LINEAR_API_KEY', 'WHATAMIEVENDOING_ORG']);
   const root = await tempRoot(t, { '.env': `LINEAR_API_KEY=${KEY}\n`, 'data/linear.json': await readFile(fixturePath, 'utf8') });
   const fake = fakeLinear();
   assert.equal((await linearSource({ root, fetch: fake.fetch })()).source, 'linear-api');
