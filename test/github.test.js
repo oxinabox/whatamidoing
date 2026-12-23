@@ -121,15 +121,7 @@ const project = (node, selection) => Object.fromEntries(Object.entries(node)
 const commentFields = (args) => new RegExp(`comments\\(${args}\\)\\s*\\{\\s*totalCount\\s+pageInfo\\s*\\{\\s*hasNextPage\\s+endCursor\\s*\\}\\s*nodes\\s*\\{\\s*author\\s*\\{\\s*__typename\\s+login\\s*\\}\\s*\\}\\s*\\}`);
 const FIRST_COMMENTS = commentFields('first:\\s*100');
 const LATER_COMMENTS = commentFields('first:\\s*100,\\s*after:\\s*\\$cursor');
-// The selection a field asks for in a query's text, as a tree. Arguments are skipped. Null when the field is not
-// in the query, or is a scalar with no selection.
-function selectionOf(query, field) {
-  const m = new RegExp(`\\b${field}\\b`).exec(query);
-  if (!m) return null;
-  let i = skipArgs(query, m.index + field.length);
-  while (/\s/.test(query[i])) i += 1;
-  return query[i] === '{' ? parseSet(query, i + 1).items : null;
-}
+// Arguments in a query's text are skipped when the fake reads its fields.
 function skipArgs(s, pos) {
   let i = pos;
   while (/\s/.test(s[i])) i += 1;
@@ -173,34 +165,33 @@ function parseSet(s, start) {
 }
 // Gives back a value with only the fields a selection asks for. A selected field the fake does not have is an error,
 // so a test cannot pass by leaving out a field the code reads. A fragment applies to nodes of its type only.
-function onlySelected(value, sel) {
+// A value with no __typename is read as any fragment's type: a fragment's field it lacks is left out, not an error.
+function onlySelected(value, sel, untyped = false) {
   if (value === null || value === undefined) return value;
   if (Array.isArray(value)) return value.map((v) => onlySelected(v, sel));
   const out = {};
   for (const item of sel) {
     if (item.frag) {
       if (value.__typename === item.frag) Object.assign(out, onlySelected(value, item.sel));
+      else if (value.__typename === undefined) Object.assign(out, onlySelected(value, item.sel, true));
       continue;
     }
     if (item.name === '__typename') {
       out.__typename = value.__typename;
       continue;
     }
-    if (!(item.name in value)) throw new Error(`fake GitHub has no ${item.name} for ${value.__typename ?? 'this value'}`);
+    if (!(item.name in value)) {
+      if (untyped) continue;
+      throw new Error(`fake GitHub has no ${item.name} for ${value.__typename ?? 'this value'}`);
+    }
     out[item.name] = item.sel ? onlySelected(value[item.name], item.sel) : value[item.name];
   }
   return out;
 }
-// Every statusCheckRollup in an answer is cut to what the query asks for, on any page.
-function projectRollups(query, data) {
-  const sel = selectionOf(query, 'statusCheckRollup');
-  if (!sel) return data;
-  const walk = (x) => {
-    if (Array.isArray(x)) return x.map(walk);
-    if (!x || typeof x !== 'object') return x;
-    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'statusCheckRollup' && v !== null ? onlySelected(v, sel) : walk(v)]));
-  };
-  return walk(data);
+// Every answer is cut to what its query asks for, at every level, as GitHub gives only the fields asked for. The body
+// of a query starts at its first brace: the variables in brackets hold no braces.
+function projectTo(query, data) {
+  return onlySelected(data, parseSet(query, query.indexOf('{') + 1).items);
 }
 
 function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, failChecks = [], mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
@@ -307,7 +298,7 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     return { data, next };
   };
   // What the code asks for is all the fake gives back, on the list, the branch and every later page.
-  const graphql = async (query, vars = {}) => projectRollups(query, await answer(query, vars));
+  const graphql = async (query, vars = {}) => projectTo(query, await answer(query, vars));
   return { graphql, rest, log };
 }
 
@@ -610,8 +601,8 @@ test('comments longer than one page are read to the end, each page by its cursor
       stacks: {},
       comments: {
         [node.id]: [
-          { after: 'c1', page: { pageInfo: { hasNextPage: true, endCursor: 'c2' }, nodes: [comment('kim'), comment('alex')] } },
-          { after: 'c2', page: { pageInfo: NO_MORE, nodes: [comment('review-bot[bot]', 'Bot')] } },
+          { after: 'c1', page: { totalCount: 5, pageInfo: { hasNextPage: true, endCursor: 'c2' }, nodes: [comment('kim'), comment('alex')] } },
+          { after: 'c2', page: { totalCount: 5, pageInfo: NO_MORE, nodes: [comment('review-bot[bot]', 'Bot')] } },
         ],
       },
     },
@@ -1045,6 +1036,42 @@ test('an extra checks page that fails leaves its PR with checks null, and the re
   // ci is still GitHub's own verdict; a null checks means no details, not no CI.
   assert.deepEqual([prs[0].ci, prs[0].checks], ['FAILURE', null]);
   assert.equal(prs[1].checks.passed, 1, 'the next PR still gets its checks');
+});
+
+test('a run whose workflow has no database id is kept beside a run of the same name, never merged into it', async () => {
+  const noId = { app: APP, workflowRun: { event: 'push', workflow: { databaseId: null, name: 'CI' } } };
+  const failed = checkRun('build', 'COMPLETED', 'FAILURE', 10, noId);
+  const passed = checkRun('build', 'COMPLETED', 'SUCCESS', 20, noId);
+  const first = prWithChecks('FAILURE', [[failed, passed]], 393);
+  const second = prWithChecks('FAILURE', [[passed, failed]], 394);
+  const api = fakeGithub({ nodes: [first.pr, second.pr], more: { checks: { ...first.more.checks, ...second.more.checks } } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  for (const p of prs) assert.deepEqual([p.checks.passed, p.checks.failedCount], [1, 1], `PR ${p.number}`);
+});
+
+test('an extra checks page with a missing or broken part leaves its PR with checks null, never a partial count', async () => {
+  // The fake answers a selected field it has as undefined, as a broken GitHub answer would.
+  const broken = [
+    [401, { pageInfo: undefined, nodes: [checkRun('more', 'COMPLETED', 'SUCCESS')] }],
+    [402, { pageInfo: { hasNextPage: false, endCursor: null }, nodes: null }],
+    [403, { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [null, checkRun('more', 'COMPLETED', 'FAILURE')] }],
+    [404, { pageInfo: { hasNextPage: 'yes', endCursor: null }, nodes: [] }],
+  ];
+  const made = broken.map(([number, page]) => ({
+    pr: prWithChecks('FAILURE', [[checkRun('lint', 'COMPLETED', 'FAILURE')], []], number).pr,
+    more: { checks: { [`COMMIT_pages_${number}`]: [{ after: 'k1', page }] } },
+  }));
+  const api = fakeGithub({ nodes: made.map((m) => m.pr), more: { checks: Object.assign({}, ...made.map((m) => m.more.checks)) } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.equal(prs.length, broken.length);
+  for (const p of prs) {
+    assert.equal(p.checks, null, `PR ${p.number}`);
+    assert.equal(p.ci, 'FAILURE', `PR ${p.number} keeps GitHub's verdict`);
+  }
 });
 
 test('a failed main request still fails the whole refresh', async () => {

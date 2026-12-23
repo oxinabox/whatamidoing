@@ -118,13 +118,15 @@ const nameOfCheck = (node) => (node.__typename === 'StatusContext' ? node.contex
 // The job a check run belongs to: its app, workflow, event and name. A job that ran again in the same workflow and
 // event has all four the same. The same name in another workflow or event is another job. JSON keeps the parts apart,
 // whatever characters a name holds. A run from an app with no workflow run has a null workflow and event.
-// Null when GitHub gave no app: then nothing says which job the run is, so it is never merged with another.
+// Null when GitHub gave no app, or a workflow run with no workflow id or event: then nothing says which job the run is,
+// so it is never merged with another. The display name is never used as an id.
 const jobOf = (node) => {
   const suite = node.checkSuite;
   const app = suite?.app?.slug;
   if (!app) return null;
   const run = suite.workflowRun;
-  return JSON.stringify(['check', app, run ? (run.workflow?.databaseId ?? run.workflow?.name ?? null) : null, run?.event ?? null, node.name]);
+  if (run && (typeof run.workflow?.databaseId !== 'number' || typeof run.event !== 'string')) return null;
+  return JSON.stringify(['check', app, run ? run.workflow.databaseId : null, run?.event ?? null, node.name]);
 };
 // Where a run sits in time, larger for a later run. Null when GitHub gave none: a check run's databaseId, a status's createdAt.
 const orderOf = (node) => {
@@ -189,19 +191,26 @@ function latestRuns(nodes) {
 // run of a job may be on any page. An extra page that fails leaves this commit with no details (null), and the refresh
 // goes on: `ci` is still GitHub's own verdict.
 // shortcut: a commit with thousands of checks costs one request per 100 of them. Upgrade if refreshes slow down.
+// A page is used only whole: every node is a check or status with a name, and the page says whether another follows.
+// A part that is missing or broken gives no details at all, never a count that leaves a check out.
+const readable = (page) => Array.isArray(page?.nodes)
+  && page.nodes.every((node) => node && (node.__typename === 'CheckRun' || node.__typename === 'StatusContext') && typeof nameOfCheck(node) === 'string')
+  && typeof page.pageInfo?.hasNextPage === 'boolean'
+  && (!page.pageInfo.hasNextPage || typeof page.pageInfo.endCursor === 'string');
 async function checksOf(soft, commit) {
   const rollup = commit?.statusCheckRollup;
   if (!rollup) return null;
   const nodes = [];
-  let page = rollup.contexts;
-  for (;;) {
-    nodes.push(...(page.nodes ?? []).filter(Boolean));
-    if (!page.pageInfo.hasNextPage) break;
-    try {
+  try {
+    let page = rollup.contexts;
+    for (;;) {
+      if (!readable(page)) return null;
+      nodes.push(...page.nodes);
+      if (!page.pageInfo.hasNextPage) break;
       page = await soft(CHECKS_PAGE, { id: commit.id, cursor: page.pageInfo.endCursor }, (d) => d.node.statusCheckRollup.contexts);
-    } catch {
-      return null;
     }
+  } catch {
+    return null;
   }
   const all = latestRuns(nodes);
   const kinds = all.map((node) => bucketOf(stateOfCheck(node)));

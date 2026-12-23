@@ -49,7 +49,7 @@ Names are GitHub's GraphQL names.
 | `labels` | `{ nodes: [{ name, color }] }` | no | `color` is six hex digits, no `#`. |
 | `repository` | `{ name, nameWithOwner, defaultBranchRef: { name } }` | no | |
 | `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | GitHub's own verdict on the head commit, as on github.com: `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. Nothing in `checks` overrules it. `null` means there is no CI. |
-| `checks` | `{ passed, skipped, failed, failedCount, running, runningCount }` or null | yes | The head commit's checks, see [Checks](#checks). `null` means no CI, or no details: an extra page of checks failed to load. `ci` tells which: a `null` `ci` means no CI. |
+| `checks` | `{ passed, skipped, failed, failedCount, running, runningCount }` or null | yes | The head commit's checks, see [Checks](#checks). `null` means no CI, or no details: a page of checks failed to load, or could not be read whole. `ci` tells which: a `null` `ci` means no CI. |
 | `autoMerge` | bool | no | `true` when GitHub has an auto-merge request on the PR (`autoMergeRequest` is not null). |
 | `timelineItems` | `{ nodes: [...] }` | no | Only the four event types below. May be empty. |
 | `pushes` | array of string | no | Times of pushes to `headRefName`. May be empty. |
@@ -66,7 +66,7 @@ Timeline nodes, by `__typename`:
 
 ### Checks
 
-`checks` is what the head commit's checks say, read from GitHub's `statusCheckRollup`. Check runs and old commit statuses both count. A job is one check, found by its app, workflow, event and name (a check run's `checkSuite`). A run replaces an earlier run of the same job only when both have an app and a known time, and the earlier one is older: a check run by its `databaseId`, a status by its `createdAt`. A rerun of a job in the same workflow and event therefore counts once, by its newer run. The same name in another workflow or event is a different job. A run with no app or no time is never replaced, so a failure is not lost to a missing field. Equal times keep the worse run. A status is one check by its context. Every page is read; if an extra page fails, the PR's `checks` is null and the refresh goes on. A failed first request still fails the refresh. Names are text from GitHub: they are kept as they are, and never read as markup or keys.
+`checks` is what the head commit's checks say, read from GitHub's `statusCheckRollup`. Check runs and old commit statuses both count. A job is one check, found by its app, workflow, event and name (a check run's `checkSuite`). A run replaces an earlier run of the same job only when both have an app and a known time, and the earlier one is older: a check run by its `databaseId`, a status by its `createdAt`. A rerun of a job in the same workflow and event therefore counts once, by its newer run. The same name in another workflow or event is a different job. A run with no app, no time, or a workflow run with no workflow id or event is never replaced, so a failure is not lost to a missing field. Equal times keep the worse run. A status is one check by its context. Every page is read; if an extra page fails, or a page has a missing or unreadable part, the PR's `checks` is null, never a partial count, and the refresh goes on. A failed first request still fails the refresh. Names are text from GitHub: they are kept as they are, and never read as markup or keys.
 
 | Field | Type | Meaning |
 |---|---|---|
