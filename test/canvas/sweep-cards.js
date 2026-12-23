@@ -99,6 +99,35 @@ function runSeed(env, seed) {
     return !(drop && Math.hypot(at.get(id).x - drop.x, at.get(id).y - drop.y) < 0.5);
   });
   assert.deepEqual(strays, [], `seed ${seed} with three new cards: a card with no group is inside a cloud`);
+
+  // Then three bundles that hold PRs each grow by one more PR, on a refresh. Bundles may move to make room, but at the end
+  // nothing overlaps, no two clouds cross, and no card with no group sits in a cloud unless it was dropped there.
+  const grow = board.bundles.filter((b) => b.prs.length).slice(0, 3);
+  const extra = grow.map((b, k) => {
+    const host = grownNodes.find((n) => n.id === b.prs[0]);
+    return {
+      id: `g${k}`, kind: 'pr', title: `grew ${k}`, url: `https://example.test/g${k}`, group: host.group, subgroup: host.subgroup, width: 240, height: 130,
+    };
+  });
+  const more = new Map(grow.map((b, k) => [b.id, `g${k}`]));
+  const bigBoard = {
+    ...board,
+    nodes: [...grownNodes, ...extra],
+    bundles: grownBundles.map((b) => (more.has(b.id) ? { ...b, prs: [...b.prs, more.get(b.id)] } : b)),
+  };
+  const big = mount(env, storage, bigBoard);
+  const bigStored = store.load().nodes;
+  const grownAfter = bundleLayoutNodes(bigBoard).map((n) => {
+    const at = big.at.get(n.id);
+    return { ...n, x: at.x, y: at.y, tether: bigStored[n.id][3] };
+  });
+  assertSettled(grownAfter, groups, layout.away(), `seed ${seed} after three bundles grew`);
+  const grownAt = new Map(grownAfter.map((n) => [n.id, n]));
+  const grownStrays = floatingInClouds(grownAfter, groups, new Set(layout.away())).filter((id) => {
+    const drop = insideDrops.get(id);
+    return !(drop && Math.hypot(grownAt.get(id).x - drop.x, grownAt.get(id).y - drop.y) < 0.5);
+  });
+  assert.deepEqual(grownStrays, [], `seed ${seed} after three bundles grew: a card with no group is inside a cloud`);
   return stats;
 }
 

@@ -185,9 +185,11 @@ test('what changed while the page was closed is handled when it opens', () => {
   assert.deepEqual(overlapping(view), []);
 });
 
-test('a save from before groups were kept moves nothing', () => {
+test('a save from before groups ends with no cloud crossing and no bundle overlapping, and nothing on a tether', () => {
   const view = open(boardOf(change(APART, 'b', { group: 'my-in-review' })), APART_AT);
-  assert.deepEqual(view.at(), Object.fromEntries(Object.entries(APART_AT).map(([id, [x, y]]) => [id, [x, y]])));
+  assert.deepEqual(crossingPairs(view.nodes(), view.shown.groups, new Set()), [], 'no two clouds cross');
+  assert.deepEqual(overlapping(view), []);
+  assert.deepEqual(Object.values(saved(view.storage).nodes).map((r) => r[3]), Object.values(APART_AT).map(() => 0), 'pushed, not tethered');
 });
 
 test('a press that the refresh moves the card under still drags it from where it now is', () => {
@@ -555,4 +557,5 @@ test('a card that grows into another cloud, without touching a card, leaves no t
   view.show(boardOf(change(pairs, 'a', { width: 496 })));
   assert.deepEqual(overlapping(view), []);
   assert.deepEqual(crossingPairs(view.nodes(), view.shown.groups, new Set(saved(view.storage).away)), [], 'the clouds do not cross');
+  assert.deepEqual(Object.values(saved(view.storage).nodes).map((r) => r[3]), [0, 0, 0, 0], 'pushed, not tethered');
 });

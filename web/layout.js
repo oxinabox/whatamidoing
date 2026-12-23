@@ -917,13 +917,13 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     const out = [];
     for (const p of piecesOf(nodes, groups, away)) {
       if ((p.kind === 'body' || p.kind === 'away') && p.bundles.length > 1) {
-        out.push({ id: p.id, group: p.group, inBody: false, solid: solidOf(p.bundles.map(rectOf), p.pad) });
+        out.push({ id: p.id, group: p.group, inBody: false, bundles: p.bundles, solid: solidOf(p.bundles.map(rectOf), p.pad) });
       }
     }
     for (const g of groups) {
       for (const s of subgroupsOf(nodes.filter((n) => n.group === g.id))) {
         const bundles = nodes.filter((n) => n.group === g.id && n.subgroup === s && n.tether === NO_TETHER);
-        if (!away.has(`${g.id}/${s}`) && bundles.length > 1) out.push({ id: `${g.id}/${s}`, group: g.id, inBody: true, solid: solidOf(bundles.map(rectOf), SUB_PAD) });
+        if (!away.has(`${g.id}/${s}`) && bundles.length > 1) out.push({ id: `${g.id}/${s}`, group: g.id, inBody: true, bundles, solid: solidOf(bundles.map(rectOf), SUB_PAD) });
       }
     }
     return out;
@@ -939,6 +939,25 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       f.x = spot.x;
       f.y = spot.y;
     }
+  }
+  // Pushes one of two clashing clouds clear of the other, as a whole, and what its bundles then overlap. The cloud that
+  // moves is the one with fewer pinned bundles, then fewer that changed size, then fewer bundles: so a pinned bundle
+  // moves only when the other cloud cannot, and a cloud that grew stays. Moving one bundle at a time does not do it: two
+  // clouds can cross with no bundle of either inside the other. False when neither cloud can move.
+  function pushClear([a, b]) {
+    const count = (c, keep) => c.bundles.filter(keep).length;
+    const key = (c) => [count(c, (n) => n.pinned), count(c, (n) => resized.has(n)), c.bundles.length];
+    const [ka, kb] = [key(a), key(b)];
+    const order = ka[0] - kb[0] || ka[1] - kb[1] || ka[2] - kb[2];
+    const [first, second] = order <= 0 ? [a, b] : [b, a];
+    for (const [mover, fixed] of [[first, second], [second, first]]) {
+      const v = separation(mover.solid, fixed.solid, PUSH_AIR);
+      if (!v) continue;
+      for (const n of mover.bundles) { n.x += v[0]; n.y += v[1]; }
+      for (const n of mover.bundles) resolve([n], null, nodes);
+      return true;
+    }
+    return false;
   }
   // The first two clouds that clash, or null.
   function firstClash(list) {
@@ -1035,28 +1054,35 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       settleDrop(n);
       onEnd([n]); // what the person dragged: what the drop moved besides is placed automatically
     },
-    // After a refresh, bundles may lie on each other, or a cloud may now cross another: a bundle grew, or was placed beside
-    // others. A bundle keeps its place unless it lies on a bundle before it in this order: a pinned bundle first, then one
-    // that changed size, then the taller. A bundle that must move goes the shortest way out. Then the bundles that moved
-    // are tethered where clouds cross, and the clouds settle, as after a drop.
+    // After a refresh no bundle overlaps a bundle and no two clouds cross, and nothing is left on a tether: the bundles
+    // that must move are pushed clear. A bundle keeps its place unless it lies on a bundle before it in this order: a
+    // pinned one first, then one that changed size, then the taller. A cloud that crosses another has one of its bundles
+    // pushed out of the other cloud: an unpinned one if one will do, then one that changed size.
     separate() {
       const rank = (n) => [n.pinned ? 0 : 1, resized.has(n) ? 0 : 1, -n.height];
       const order = [...nodes].sort((a, b) => {
         const [ra, rb] = [rank(a), rank(b)];
         return ra[0] - rb[0] || ra[1] - rb[1] || ra[2] - rb[2];
       });
-      const was = new Map(nodes.map((n) => [n, { x: n.x, y: n.y }]));
-      order.forEach((n, i) => {
+      const pushApart = () => order.forEach((n, i) => {
         const before = order.slice(0, i);
-        for (let guard = 0; guard < 100; guard++) {
+        for (let guard = 0; guard < 20; guard++) {
           const e = before.find((m) => overlaps(n, m));
-          if (!e) break;
+          if (!e) return;
           resolve([n], e, [e, n]);
         }
+        // Squeezed between earlier bundles with no way out that clears both: the nearest free spot instead.
+        if (!before.some((m) => overlaps(n, m))) return;
+        const spot = placeNew(n, nodes, groups, links, away);
+        n.x = spot.x;
+        n.y = spot.y;
       });
-      moving = new Set(nodes.filter((n) => resized.has(n) || n.x !== was.get(n).x || n.y !== was.get(n).y));
-      settleTethers([...resized][0] ?? null);
-      moving = new Set();
+      // A cloud pushed clear can put a bundle on another, so the bundles are pushed apart again after each cloud.
+      for (let round = 0; round < 20; round++) {
+        pushApart();
+        const pair = firstClash(cloudsOnBoard());
+        if (!pair || !pushClear(pair)) break;
+      }
       settleBody(nodes, groups, away);
       floatsOut(null);
     },
