@@ -61,6 +61,11 @@ export function initials(name) {
 const ciOf = (ci) => CI[ci] ?? CI.none;
 const shortRepo = (repo) => String(repo ?? '').split('/').pop();
 const reviewText = (review) => `${review.login}: ${(VERDICTS[review.verdict] ?? VERDICTS.commented).text}`;
+// Who approved, in review order, for the Approved tooltip. Just "Approved" when nobody is listed.
+const approvedText = (node) => {
+  const by = node.reviews.filter((review) => review.verdict === 'approved').map((review) => review.login);
+  return by.length ? `Approved by ${by.join(', ')}` : 'Approved';
+};
 const labelNames = (list) => list.map((label) => label.name).join(', ');
 
 // What a screen reader hears first: kind, number, title, turn, CI and approval.
@@ -125,12 +130,20 @@ function icon(name) {
   return svg;
 }
 
+// A tooltip: one .tip-line per entry, so a state can show more lines later. It is shown by CSS only over its own icon.
+// It is aria-hidden: the card's name and description say the same things for a screen reader.
+function tip(lines) {
+  const box = el('span', 'tip');
+  box.setAttribute('aria-hidden', 'true');
+  for (const line of lines) box.append(el('span', 'tip-line', line));
+  return box;
+}
+
 // A round icon for one state, with its tooltip. A screen reader gets the card's name instead, so this is hidden.
-function stateIcon(cls, iconName, tip) {
+function stateIcon(cls, iconName, lines) {
   const span = el('span', `state state--${cls}`);
-  span.setAttribute('title', tip);
   span.setAttribute('aria-hidden', 'true');
-  span.append(icon(iconName));
+  span.append(icon(iconName), tip(lines));
   return span;
 }
 
@@ -169,7 +182,8 @@ function labels(list) {
   return row;
 }
 
-// Every reviewer gets an avatar and a mark. The names and verdicts show as text on hover and focus.
+// Every reviewer gets an avatar and a mark. Hovering one shows only that person's tooltip. The keyboard focus shows
+// every name and verdict in a list.
 function reviewers(list) {
   const row = el('span', 'reviewers');
   for (const review of list) {
@@ -179,7 +193,7 @@ function reviewers(list) {
     const mark = el('span', `mark mark--${verdict.cls}`);
     mark.setAttribute('aria-hidden', 'true');
     mark.append(icon(verdict.icon));
-    who.append(mark);
+    who.append(mark, tip([reviewText(review)]));
     row.append(who);
   }
   if (list.length) {
@@ -204,15 +218,16 @@ function fillPr(card, node) {
   if (node.labels.length) meta.append(labels(node.labels));
   const stats = el('span', 'stats');
   const comments = el('span', 'comments');
-  comments.append(icon('bubble'), el('span', null, String(node.comments)));
+  const count = node.comments === 1 ? '1 comment' : `${node.comments} comments`;
+  comments.append(icon('bubble'), el('span', null, String(node.comments)), tip([count]));
   stats.append(el('span', null, `+${node.additions}`), el('span', null, `\u2212${node.deletions}`), comments);
   meta.append(stats);
 
   const badges = el('span', 'badges');
-  if (node.approved) badges.append(stateIcon('approved', 'check-circle', 'Approved'));
+  if (node.approved) badges.append(stateIcon('approved', 'check-circle', [approvedText(node)]));
   const ci = ciOf(node.ci);
-  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, ci.text));
-  if (node.autoMerge) badges.append(stateIcon('auto-merge', 'git-merge', 'Auto-merge is on'));
+  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, [ci.text]));
+  if (node.autoMerge) badges.append(stateIcon('auto-merge', 'git-merge', ['Auto-merge is on']));
 
   const foot = el('span', 'card-foot');
   foot.append(badges, reviewers(node.reviews));
@@ -246,11 +261,11 @@ function fillBranch(card, node) {
   if (node.alreadyMerged) card.dataset.merged = '';
   const meta = el('span', 'card-meta');
   meta.append(avatar(node.author, node.avatarUrl), el('span', 'login', node.author));
-  meta.append(node.alreadyMerged ? stateIcon('merged', 'git-merge', 'Already merged') : el('span', 'pill', 'No PR'));
+  meta.append(node.alreadyMerged ? stateIcon('merged', 'git-merge', ['Already merged']) : el('span', 'pill', 'No PR'));
 
   const ci = ciOf(node.ci);
   const badges = el('span', 'badges');
-  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, ci.text));
+  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, [ci.text]));
   card.append(head('Branch', shortRepo(node.repo), null, node.repo), el('span', 'card-title mono', node.title), meta, badges);
 }
 

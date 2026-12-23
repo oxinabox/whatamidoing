@@ -121,7 +121,9 @@ test('the short name has kind, number, title, turn, CI and approval', () => {
 });
 
 // The state icons: one round icon per state, with its tooltip, hidden from a screen reader.
-const statesOf = (card) => withClass(card, 'state').map((state) => [state.children[0].getAttribute('data-icon'), state.getAttribute('title')]);
+// A tooltip is a list of lines in a .tip, one .tip-line each; its text is the lines joined.
+const tipText = (item) => withClass(item, 'tip-line').map((line) => line.textContent).join('\n');
+const statesOf = (card) => withClass(card, 'state').map((state) => [state.children[0].getAttribute('data-icon'), tipText(state)]);
 
 // The start of each icon's drawn path, written out here by hand from the Octicons SVG files.
 // A blank or wrong icon fails on what it draws, not only on its name.
@@ -156,25 +158,25 @@ test('every state and reviewer mark draws its own Octicon, not a blank', () => {
 
 test('an approved PR with CI passing shows a check-circle and a check, each with its tooltip', () => {
   const card = render('pr:acme/rocket#101');
-  assert.deepEqual(statesOf(card), [['check-circle', 'Approved'], ['check', 'CI passing']]);
+  assert.deepEqual(statesOf(card), [['check-circle', 'Approved by alex'], ['check', 'CI passing']]);
   const svg = withClass(card, 'state')[0].children[0];
   assert.equal(svg.getAttribute('viewBox'), '0 0 16 16', 'Octicons are 16 px');
   assert.ok(svg.className.includes('icon--filled'), 'Octicons are filled, not stroked');
 });
 
 test('CI failing shows an x with its tooltip', () => {
-  assert.deepEqual(statesOf(render('pr:acme/rocket#103')), [['check-circle', 'Approved'], ['x', 'CI failing']]);
+  assert.deepEqual(statesOf(render('pr:acme/rocket#103')), [['check-circle', 'Approved by alex'], ['x', 'CI failing']]);
 });
 
 test('CI running shows a dot, and auto-merge on shows a merge icon with its tooltip', () => {
   assert.deepEqual(statesOf(render('pr:acme/rocket#102')), [
-    ['check-circle', 'Approved'], ['dot-fill', 'CI running'], ['git-merge', 'Auto-merge is on'],
+    ['check-circle', 'Approved by sam'], ['dot-fill', 'CI running'], ['git-merge', 'Auto-merge is on'],
   ]);
 });
 
 test('no CI draws no CI icon, and the spoken name still says No CI', () => {
   const card = render('pr:acme/engine#104');
-  assert.deepEqual(statesOf(card), [['check-circle', 'Approved']]);
+  assert.deepEqual(statesOf(card), [['check-circle', 'Approved by kim']]);
   assert.match(card.getAttribute('aria-label'), /\. No CI\.$/);
 });
 
@@ -189,12 +191,48 @@ test('auto-merge off, or no auto-merge field, shows no merge icon and says nothi
   }
 });
 
-test('the state icons are hidden from a screen reader; reviewer marks have no tooltip of their own', () => {
+test('the state icons are hidden from a screen reader, and so are their tooltips', () => {
   const card = render('pr:acme/rocket#108');
   assert.equal(withClass(card, 'state').length, 1, '#108 is not approved: CI passing is its one state');
-  assert.equal(withClass(card, 'mark').length, 3);
   for (const state of withClass(card, 'state')) assert.equal(state.getAttribute('aria-hidden'), 'true');
-  for (const mark of withClass(card, 'mark')) assert.equal(mark.getAttribute('title'), null, 'the reviewer list already says it');
+  assert.ok(withClass(card, 'tip').length > 0, 'the tooltips exist, so the check below is not empty');
+  for (const tip of withClass(card, 'tip')) assert.equal(tip.getAttribute('aria-hidden'), 'true');
+});
+
+test('no icon on a card has a native title, so a tooltip is never shown twice; only the repo name keeps one', () => {
+  for (const node of board.nodes) {
+    const titled = findAll(renderCard(node), (item) => item.getAttribute('title') !== null);
+    for (const item of titled) assert.ok(item.className.split(/\s+/).includes('repo'), `${node.id}: ${item.className} has a title`);
+  }
+});
+
+test('the tooltip on an approved state names everyone who approved, or just Approved when nobody is listed', () => {
+  const two = { ...byId('pr:acme/rocket#101'), reviews: [
+    { login: 'alex', avatarUrl: null, verdict: 'approved', isBot: false },
+    { login: 'sam', avatarUrl: null, verdict: 'approved', isBot: false },
+    { login: 'kim', avatarUrl: null, verdict: 'commented', isBot: false },
+  ] };
+  assert.deepEqual(statesOf(renderCard(two))[0], ['check-circle', 'Approved by alex, sam']);
+  assert.deepEqual(statesOf(renderCard({ ...two, reviews: [] }))[0], ['check-circle', 'Approved']);
+});
+
+test('each reviewer has a tooltip with only that person: name, colon and verdict', () => {
+  const tips = withClass(render('pr:acme/rocket#108'), 'reviewer').map((reviewer) => withClass(reviewer, 'tip-line').map((line) => line.textContent));
+  assert.deepEqual(tips, [['alex: Changes requested'], ['review-bot[bot]: Commented'], ['sam: Commented']]);
+});
+
+test('the comment count has a tooltip, with 1 comment or N comments', () => {
+  const tipOf = (id) => tipText(withClass(render(id), 'comments')[0]);
+  assert.equal(tipOf('pr:acme/rocket#101'), '2 comments');
+  assert.equal(tipOf('pr:acme/rocket#103'), '1 comment');
+  assert.equal(tipOf('pr:acme/engine#104'), '0 comments');
+});
+
+test('every tooltip is made of plain text lines: a login is never read as markup', () => {
+  const node = { ...byId('pr:acme/rocket#108'), reviews: [{ login: '<b>x</b>', avatarUrl: null, verdict: 'approved', isBot: false }] };
+  const card = renderCard(node);
+  assert.ok(!findAll(card, (item) => item.tagName === 'b').length);
+  assert.equal(withClass(card, 'tip-line').some((line) => line.textContent === '<b>x</b>: Approved'), true);
 });
 
 test('a reviewer mark shows its verdict icon: file-diff for changes, comment for a comment', () => {
@@ -309,19 +347,30 @@ function declarationsFor(selector) {
   return found;
 }
 
-test('the reviewer list is hidden until the card is hovered or focused, then shown as flex', () => {
+test('the reviewer list is hidden until the card is focused by keyboard, then shown as flex; hovering the card shows nothing', () => {
   assert.equal(declarationsFor('.reviewer-list').display, 'none');
-  assert.equal(declarationsFor('.card:hover .reviewer-list').display, 'flex');
   assert.equal(declarationsFor('.card:focus-visible .reviewer-list').display, 'flex');
+  assert.deepEqual(declarationsFor('.card:hover .reviewer-list'), {});
 });
 
-test('the list keeps the pointer: a bridge covers the gap between the card and the list', () => {
-  const gap = parseFloat(declarationsFor('.reviewer-list')['margin-top']);
-  const bridge = declarationsFor('.reviewer-list::before');
-  assert.ok(gap > 0);
-  assert.equal(parseFloat(bridge.height), gap);
-  assert.equal(parseFloat(bridge.top), -gap);
+test('a tooltip is hidden, never takes the pointer, and shows only over its own icon', () => {
+  assert.equal(declarationsFor('.tip').display, 'none');
+  assert.equal(declarationsFor('.tip')['pointer-events'], 'none');
+  for (const icon of ['.state', '.reviewer', '.comments']) assert.equal(declarationsFor(`${icon}:hover > .tip`).display, 'block', icon);
+  assert.deepEqual(declarationsFor('.card:hover .tip'), {});
+  assert.equal(declarationsFor('.tip')['font-family'], 'var(--font-text)');
 });
+
+test('no tooltip shows while the board is being dragged', () => {
+  assert.equal(declarationsFor('.canvas-root.dragging .tip').display, 'none');
+});
+
+test('a tooltip uses the look of the reviewers list', () => {
+  const list = declarationsFor('.reviewer-list');
+  const tip = declarationsFor('.tip');
+  for (const property of ['border', 'border-radius', 'background', 'box-shadow', 'color']) assert.equal(tip[property], list[property], property);
+});
+
 
 test('long reviewer names wrap inside the list instead of overflowing it', () => {
   const line = declarationsFor('.reviewer-line');
