@@ -203,3 +203,25 @@ test('saves under the old key are not read', () => {
   view.show(boardOf([card('T1', 'ticket')], [{ id: 'T1', tickets: ['T1'], prs: [] }]));
   assert.ok(Math.abs(centreOf(bundleOf(view.cards, 'T1')).x - 9000) > 1, 'the bundle was not put where the old save said');
 });
+
+test('a focused PR that a refresh moves into a bundle of its own keeps the focus', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  const focused = cardEl(bundleOf(view.cards, 'T1'), 'P1');
+  focused.focus();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: [] }, { id: 'P1', tickets: [], prs: ['P1'] }]));
+  assert.equal(view.cards.children.length, 2, 'two bundles now');
+  assert.equal(env.document.activeElement, cardEl(bundleOf(view.cards, 'P1'), 'P1'), 'the PR, in its new bundle, has the focus');
+});
+
+test('a focused link stop keeps the focus when its card moves to another bundle on refresh', () => {
+  const view = open();
+  const nodes = [card('P1', 'pr'), card('P2', 'pr'), card('P3', 'pr')];
+  view.show(boardOf(nodes, [{ id: 'P1', tickets: [], prs: ['P1', 'P2'] }, { id: 'P3', tickets: [], prs: ['P3'] }], [link('P1', 'P2')]));
+  const all = (n) => [n, ...n.children.flatMap(all)];
+  const stop = () => all(view.cards).find((n) => n.dataset?.link === 'stack:P1->P2');
+  stop().focus();
+  view.show(boardOf(nodes, [{ id: 'P2', tickets: [], prs: ['P2'] }, { id: 'P3', tickets: [], prs: ['P3', 'P1'] }], [link('P1', 'P2')]));
+  assert.ok(stop(), 'the link stop is still there');
+  assert.equal(env.document.activeElement, stop(), 'the same link stop has the focus after the refresh');
+});

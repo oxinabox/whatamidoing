@@ -689,9 +689,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const sig = mine.map((l) => `${l.id}|${linkName(l)}`).join('|');
     if (sig === card.stopSig) return;
     card.stopSig = sig;
-    const stops = card.cell.lastChild;
-    const focused = [...stops.children].find((b) => b === document.activeElement)?.dataset.link;
-    stops.replaceChildren(...mine.map((link) => {
+    card.cell.lastChild.replaceChildren(...mine.map((link) => {
       const b = document.createElement('button');
       b.className = 'link-stop';
       b.dataset.link = link.id;
@@ -699,16 +697,24 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       b.addEventListener('click', () => followLink(link, card.id));
       return b;
     }));
-    if (focused) refocus([...stops.children].find((b) => b.dataset.link === focused));
   }
 
-  // A refresh that rebuilds the focused card or link gives the new one the focus, without moving the view to it.
-  let refocusing = false;
-  function refocus(el) {
+  // The focus is held by card id and link id, not by element, since a refresh can rebuild either. It is taken once
+  // before the board changes and given back once after, so it survives a card moving to another bundle.
+  function heldFocus() {
+    const card = cardOf(document.activeElement);
+    return card ? { card: card.id, link: document.activeElement.dataset.link ?? null } : null;
+  }
+  function restoreFocus(held) {
+    const card = held && cards.get(held.card);
+    if (!card) return;
+    const target = held.link === null ? card.element
+      : [...card.cell.lastChild.children].find((b) => b.dataset.link === held.link); // a link that is gone takes no focus
     refocusing = true;
-    el?.focus({ preventScroll: true });
+    target?.focus({ preventScroll: true }); // without the view moving to the card
     refocusing = false;
   }
+  let refocusing = false;
 
   // A bundle's element: its columns, and each card in its cell. The bundle is one layout item.
   function mountBundle(bundle) {
@@ -737,17 +743,13 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   }
   // A card whose data changed gets a new element. The one focused keeps the focus.
   function replaceCard(card, data) {
-    const focused = card.element === document.activeElement;
     const next = renderCard(data);
     card.element.replaceWith(next);
     card.element = next;
     card.data = data;
-    if (focused) refocus(next);
   }
   // Puts a bundle's cards in its columns: the tickets on the left and the PRs on the right, with no column for none.
-  // A card that was focused in the bundle keeps the focus when it moves.
   function arrange(item, columns) {
-    const focused = document.activeElement?.closest?.('.canvas-bundle') === item.element ? document.activeElement : null;
     item.columns = columns;
     item.element.replaceChildren(...columns.map((list) => {
       const column = document.createElement('div');
@@ -756,7 +758,6 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       return column;
     }));
     for (const card of cardsOf(item)) card.item = item;
-    if (focused) refocus(focused);
   }
 
   // Places the queued bundles one at a time, each against the bundles that have a place: a bundle still waiting is not
@@ -784,6 +785,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // its new one like a new one, bundles that now lie on each other are moved apart, and nothing else moves.
   function show(board) {
     if (dragging) { pendingBoard = board; return; } // nothing changes under a drag: the drop applies it
+    const held = heldFocus();
     groups = board.groups;
     sources = board.sources ?? {};
     builtAt = board.builtAt;
@@ -848,6 +850,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         syncStops(card);
       }
     }
+    restoreFocus(held);
 
     const nodes = bundles.map((b) => items.get(b.id).node); // the board's order, so placing is always the same
     layout.settle(); // a drop still easing goes where it was going first, so it cannot undo what is taken over
