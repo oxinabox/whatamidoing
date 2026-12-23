@@ -193,6 +193,15 @@ test('a save from before groups ends with no cloud crossing and no bundle overla
   assert.deepEqual(Object.values(saved(view.storage).nodes).map((r) => r[3]), Object.values(APART_AT).map(() => 0), 'pushed, not tethered');
 });
 
+// A saved record that is damaged: a null, a home that is not text, and a record for a card that is not on the board.
+test('a damaged saved record is dropped, and the page opens as if it were never saved', () => {
+  const damaged = { ...without(APART_AT, 'a', 'b'), a: null, b: [0, 200, false, 0, null, 240, 180], ghost: [5, 5, false, 0, 7, 240, 120] };
+  const clean = open(boardOf(APART), without(APART_AT, 'a', 'b'));
+  const view = open(boardOf(APART), damaged);
+  assert.deepEqual(view.at(), clean.at());
+  assert.equal(saved(view.storage).nodes.ghost, undefined, 'the damaged record is not kept');
+});
+
 test('a press that the refresh moves the card under still drags it from where it now is', () => {
   const view = open(boardOf(APART), APART_AT);
   const down = new FakeEvent('pointerdown', { button: 0, pointerId: 1, clientX: 0, clientY: 200, target: cardIn(view.slot('b')), timeStamp: 0 });
