@@ -175,7 +175,7 @@ test("a dropped card whose outline would cross another group's is tethered, and 
   assert.notEqual(drag.tether, NO_TETHER, 'the card that would cross is tethered');
 });
 
-test('a subgroup outline that would cross a sibling is tethered at subgroup level', () => {
+test('a subgroup outline that would cross a sibling makes the sibling room: the card is not tethered, it is not clear of its group', () => {
   const X = [0, 1, 2].map((i) => card(`x${i}`, 'g', 100 + i * 220, 100, { subgroup: 'x' }));
   const Y = [0, 1, 2].map((i) => card(`y${i}`, 'g', 100 + i * 220, 400, { subgroup: 'y' }));
   const nodes = [...X, ...Y];
@@ -187,8 +187,9 @@ test('a subgroup outline that would cross a sibling is tethered at subgroup leve
   layout.hold(drag);
   layout.move(drag, drag.x, 400 - 30);
   layout.release(drag);
+  layout.settle(); // the drawing glides to the final places, which are the ones checked
   assert.deepEqual(crossingPairs(nodes, groups('g')), []);
-  assert.equal(drag.tether, GROUP_TETHER, 'the card leaves its subgroup and hangs on its group by one arm');
+  assert.equal(drag.tether, NO_TETHER, 'the card lies in its group, so it is not tethered; the sibling subgroup moves');
 });
 
 test('a saved tether comes back with the position', () => {

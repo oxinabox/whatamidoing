@@ -86,7 +86,10 @@ export function dropMoves(snap, nodes, groups, awayAfter, n) {
     if (c.kind === 'float') continue;
     const ms = others.filter((m) => c.ids.includes(m.id));
     const vs = ms.map((m) => shift(m, snap));
-    if (ms.length && vs.every(movedAt) && vs.every((v) => sameVector(v, vs[0]))) { for (const m of ms) wholeOf.add(m.id); wholeClouds.push(c); }
+    const whole = ms.length && vs.every(movedAt) && vs.every((v) => sameVector(v, vs[0]));
+    if (whole) { for (const m of ms) wholeOf.add(m.id); wholeClouds.push(c); }
+    // A subgroup or away subgroup moves as a whole: its bundles moving apart from one another is a split, a fault.
+    else if (c.kind !== 'body' && c.kind !== 'little' && vs.some(movedAt)) faults.push(`${c.name} split: its bundles moved apart`);
   }
   const alone = moved.filter((m) => !wholeOf.has(m.id)).length;
   const clouds = wholeClouds.filter((c) => !(c.kind === 'sub' && wholeClouds.some((o) => o.kind === 'body' && o.group === c.group))).length;
