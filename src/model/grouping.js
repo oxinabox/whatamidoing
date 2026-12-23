@@ -17,7 +17,11 @@ function hasOpenPr(ticket) {
 }
 
 function isInReview(ticket) {
-  return ticket.state.name === 'In Review';
+  return ticket.state.name === 'In Review' && !isFinished(ticket);
+}
+
+function isAttachedTo(ticket, pr) {
+  return ticket.prs.some((attached) => attached.url === pr.url);
 }
 
 function isToDoOrInProgress(ticket) {
@@ -96,20 +100,22 @@ function anyTicketInReview(bundle) {
   return bundle.tickets.some(isInReview);
 }
 
-function waitingPrs(bundle) {
-  return bundle.prs.filter(isWaitingForReviewer);
+// The waiting PRs attached to an In Review ticket. These are the PRs the Could review questions ask about.
+function waitingPrsOnInReviewTickets(bundle) {
+  return bundle.prs.filter((pr) => isWaitingForReviewer(pr)
+    && bundle.tickets.some((ticket) => isInReview(ticket) && isAttachedTo(ticket, pr)));
 }
 
-function anyPrWaitingForReviewer(bundle) {
-  return waitingPrs(bundle).length > 0;
+function anyWaitingPrOnInReviewTicket(bundle) {
+  return waitingPrsOnInReviewTickets(bundle).length > 0;
 }
 
 function anyWaitingPrHasNoComments(bundle) {
-  return waitingPrs(bundle).some((pr) => commentersOf(pr).length === 0);
+  return waitingPrsOnInReviewTickets(bundle).some((pr) => commentersOf(pr).length === 0);
 }
 
 function iCommentedOnAnyWaitingPr(bundle) {
-  return waitingPrs(bundle).some((pr) => commentersOf(pr).includes(bundle.viewer.login));
+  return waitingPrsOnInReviewTickets(bundle).some((pr) => commentersOf(pr).includes(bundle.viewer.login));
 }
 
 function anyUnassignedToDo(bundle) {
@@ -140,7 +146,7 @@ export function chooseGroup(bundle) {
     return { group: 'my-done', subgroup: null };
   }
 
-  if (anyPrWaitingForReviewer(bundle) && anyTicketInReview(bundle)) {
+  if (anyWaitingPrOnInReviewTicket(bundle)) {
     if (anyWaitingPrHasNoComments(bundle)) return { group: 'could-review', subgroup: 'Needs reviewer' };
     if (iCommentedOnAnyWaitingPr(bundle)) return { group: 'could-review', subgroup: 'I am reviewer' };
     return { group: 'could-review', subgroup: 'Someone else' };

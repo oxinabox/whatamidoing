@@ -182,3 +182,52 @@ test('mixed: an open PR keeps a finished ticket out of My Done', () => {
   const t = ticket({ assignee: me, state: done, prs: [pr({ author: { login: 'me-user' } })] });
   assert.equal(chooseGroup(bundle({ tickets: [t], prs: t.prs })).group, 'my-in-review');
 });
+
+test('a finished ticket is never In Review, even if its status is named that', () => {
+  const t = ticket({ assignee: me, state: { name: 'In Review', type: 'completed' } });
+  assert.deepEqual(chooseGroup(bundle({ tickets: [t] })), { group: 'my-done', subgroup: null });
+});
+
+test('non-mine, an In Review ticket attached only to a draft does not make a waiting PR could-review', () => {
+  const draft = pr({ url: 'https://github.com/acme/rocket/pull/2', turn: 'draft' });
+  const waiting = pr({ url: 'https://github.com/acme/rocket/pull/3' });
+  const t = ticket({ assignee: sam, state: inReview, prs: [draft] });
+  assert.equal(chooseGroup(bundle({ tickets: [t], prs: [draft, waiting] })), null);
+});
+
+test('non-mine, a waiting PR on an In Progress ticket does not make an In Review ticket could-review', () => {
+  const draft = pr({ url: 'https://github.com/acme/rocket/pull/2', turn: 'draft' });
+  const waiting = pr({ url: 'https://github.com/acme/rocket/pull/3' });
+  const reviewTicket = ticket({ identifier: 'ROCK-2', assignee: sam, state: inReview, prs: [draft] });
+  const progressTicket = ticket({ identifier: 'ROCK-3', assignee: sam, state: inProgress, prs: [draft, waiting] });
+  assert.equal(chooseGroup(bundle({ tickets: [reviewTicket, progressTicket], prs: [draft, waiting] })), null);
+});
+
+test('non-mine, a waiting PR not on an In Review ticket does not count for the comment questions', () => {
+  const onReview = pr({ url: 'https://github.com/acme/rocket/pull/2', commentAuthors: [comment('me-user')] });
+  const elsewhere = pr({ url: 'https://github.com/acme/rocket/pull/3' });
+  const reviewTicket = ticket({ identifier: 'ROCK-2', assignee: sam, state: inReview, prs: [onReview] });
+  const progressTicket = ticket({ identifier: 'ROCK-3', assignee: sam, state: inProgress, prs: [onReview, elsewhere] });
+  assert.deepEqual(chooseGroup(bundle({ tickets: [reviewTicket, progressTicket], prs: [onReview, elsewhere] })), { group: 'could-review', subgroup: 'I am reviewer' });
+});
+
+test('non-mine, an uncommented draft beside a waiting PR I commented on: I am reviewer', () => {
+  const draft = pr({ url: 'https://github.com/acme/rocket/pull/2', turn: 'draft' });
+  const commentedByMe = pr({ url: 'https://github.com/acme/rocket/pull/3', commentAuthors: [comment('me-user')] });
+  const t = ticket({ assignee: sam, state: inReview, prs: [draft, commentedByMe] });
+  assert.deepEqual(chooseGroup(bundle({ tickets: [t], prs: t.prs })), { group: 'could-review', subgroup: 'I am reviewer' });
+});
+
+test('non-mine, commenting on a draft does not make me the reviewer: a waiting PR someone else commented on is Someone else', () => {
+  const draft = pr({ url: 'https://github.com/acme/rocket/pull/2', turn: 'draft', commentAuthors: [comment('me-user')] });
+  const waiting = pr({ url: 'https://github.com/acme/rocket/pull/3', commentAuthors: [comment('sam')] });
+  const t = ticket({ assignee: sam, state: inReview, prs: [draft, waiting] });
+  assert.deepEqual(chooseGroup(bundle({ tickets: [t], prs: t.prs })), { group: 'could-review', subgroup: 'Someone else' });
+});
+
+test('mixed: a draft and a waiting PR on the same ticket of mine are in progress, since the draft is started', () => {
+  const draft = pr({ url: 'https://github.com/acme/rocket/pull/2', author: { login: 'me-user' }, turn: 'draft' });
+  const waiting = pr({ url: 'https://github.com/acme/rocket/pull/3', author: { login: 'me-user' } });
+  const t = ticket({ assignee: me, state: inProgress, prs: [draft, waiting] });
+  assert.deepEqual(chooseGroup(bundle({ tickets: [t], prs: t.prs })), { group: 'my-in-progress', subgroup: 'In progress' });
+});
