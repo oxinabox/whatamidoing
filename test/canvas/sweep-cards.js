@@ -80,7 +80,7 @@ function runSeed(env, seed) {
   const added = [
     { repo: 'acme/rocket', group: 'my-in-progress' }, { repo: 'acme/brand-new', group: 'could-review' }, { repo: 'acme/orbit', group: 'could-pick-up' },
   ].map((v, k) => ({
-    id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: subgroupOf(v.group, v.repo, k), width: 304, height: 130,
+    id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: subgroupOf(v.group, v.repo, k), width: 240, height: 130,
   }));
   const grownNodes = [...board.nodes, ...added];
   const grownBundles = [...board.bundles, ...singles(added)];

@@ -1,5 +1,5 @@
 // A made-up board for the sweep and the browser check: 58 cards in 13 repos and 6 groups, one repo with 16
-// cards, 18 links, cards 304 wide and 100 to 190 high. The same seed always gives the same board.
+// cards, 18 links, cards 240 wide and 100 to 190 high. The same seed always gives the same board.
 // The checks here measure what the person sees: outline polygons from blobs.js's own blobShape, and
 // strict card overlap, not the layout's internal spacing.
 import { blobsFor, separation, solidOf } from '../../web/layout.js';
@@ -75,7 +75,7 @@ export function makeBoard(seed) {
       const kind = group !== 'could-review' && rand() < 0.4 ? 'ticket' : 'pr';
       nodes.push({
         id, kind, title: `${repo.split('/')[1]} change ${k + 1}`, url: `https://example.test/${id}`,
-        group, subgroup: subgroupOf(group, repo, r), width: 304, height: 100 + Math.floor(rand() * 91),
+        group, subgroup: subgroupOf(group, repo, r), width: 240, height: 100 + Math.floor(rand() * 91),
         ...(kind === 'ticket' ? { ...TICKET_FIELDS, identifier: id.toUpperCase() } : {}),
       });
     }
@@ -85,7 +85,7 @@ export function makeBoard(seed) {
     const id = `f${k}`;
     nodes.push({
       id, kind: 'pr', title: `floating ${k + 1}`, url: `https://example.test/${id}`, group: null, subgroup: null,
-      extra: true, width: 304, height: 100 + Math.floor(rand() * 91),
+      extra: true, width: 240, height: 100 + Math.floor(rand() * 91),
     });
   }
   // The order the cards are dragged in: shuffled, so no repo is always first.

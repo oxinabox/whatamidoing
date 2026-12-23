@@ -131,7 +131,7 @@ test('a large board, 100 cards in 30 subgroups and 6 groups: a drop before the l
   const rand = mulberry32(1);
   const groups = Array.from({ length: 6 }, (_, g) => ({ id: `g${g}`, title: `g${g}` }));
   const nodes = Array.from({ length: 100 }, (_, i) => layoutNode({
-    id: `c${i}`, group: `g${(i % 30) % 6}`, subgroup: `acme/r${i % 30}`, width: 304, height: 100 + Math.floor(rand() * 91),
+    id: `c${i}`, group: `g${(i % 30) % 6}`, subgroup: `acme/r${i % 30}`, width: 240, height: 100 + Math.floor(rand() * 91),
   }));
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [], groups);
