@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { URL } from 'node:url';
+import { buildBoard } from '../src/model/board.js';
 
 const load = async (name) => JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 
@@ -15,7 +16,7 @@ const boards = { board, 'board-linear-error': boardNoLinear, 'board-stale-linear
 const TURNS = ['ready', 'ci-pending', 'ci-failing', 'reviewer', 'author', 'draft'];
 const CI_VALUES = ['SUCCESS', 'FAILURE', 'PENDING', null];
 const NODE_KINDS = ['pr', 'ticket', 'branch'];
-const LINK_KINDS = ['ticket-pr', 'blocked-by', 'stack'];
+const LINK_KINDS = ['blocked-by', 'stack'];
 const FINISHED = ['completed', 'canceled', 'duplicate'];
 // The backlog blocker case, as literals, checked on the normal and the stale board.
 const BACKLOG_BLOCKER_NODE = {
@@ -52,6 +53,7 @@ const branch = (repo, name) => find(
   `branch ${repo}:${name}`,
 );
 const node = (id) => find(board.nodes, (n) => n.id === id, `board node ${id}`);
+const bundle = (id) => find(board.bundles, (b) => b.id === id, `board bundle ${id}`);
 const hasNode = (b, id) => b.nodes.some((n) => n.id === id);
 const linkTargets = (source, kind) => board.links
   .filter((l) => l.source === source && l.kind === kind)
@@ -122,6 +124,21 @@ for (const [name, b] of Object.entries(boards)) {
       assert.equal(n.group === null, n.extra, `node ${n.id} has group ${n.group} and extra ${n.extra}`);
       if (n.extra) assert.equal(n.subgroup, null, `extra node ${n.id} has a subgroup`);
       else assert.ok(groups.has(n.group), `node ${n.id} has an unknown group`);
+    }
+  });
+
+  test(`${name}: every node is in exactly one bundle, bundles are sorted by id, and a bundle's nodes share group, subgroup and extra`, () => {
+    const ids = b.bundles.flatMap((x) => [...x.tickets, ...x.prs]);
+    assert.deepEqual(ids.slice().sort(), b.nodes.map((n) => n.id).sort());
+    const bundleIds = b.bundles.map((x) => x.id);
+    assert.deepEqual(bundleIds, [...bundleIds].sort());
+    for (const x of b.bundles) {
+      const members = [...x.tickets, ...x.prs].map((id) => b.nodes.find((n) => n.id === id));
+      for (const m of members) {
+        assert.equal(m.group, members[0].group, `${m.id} group differs in bundle ${x.id}`);
+        assert.equal(m.subgroup, members[0].subgroup, `${m.id} subgroup differs in bundle ${x.id}`);
+        assert.equal(m.extra, members[0].extra, `${m.id} extra differs in bundle ${x.id}`);
+      }
     }
   });
 
@@ -381,35 +398,46 @@ test('a fork PR from main into main is cross-repository, has no pushes, and is n
   assert.equal(board.links.filter((l) => l.source === 'pr:acme/rocket#160' || l.target === 'pr:acme/rocket#160').length, 0);
 });
 
-test('a ticket with two PRs: ROCK-102 links to #102 and #103', () => {
+test('a ticket with two PRs: ROCK-102, #102 and #103 are one bundle, named by the ticket', () => {
   const attached = issue('ROCK-102').attachments.nodes.map((a) => a.url);
   assert.deepEqual(attached, ['https://github.com/acme/rocket/pull/102', 'https://github.com/acme/rocket/pull/103']);
   assert.equal(pr(102).url, attached[0]);
   assert.equal(pr(103).url, attached[1]);
-  assert.deepEqual(linkTargets('ticket:ROCK-102', 'ticket-pr'), ['pr:acme/rocket#102', 'pr:acme/rocket#103']);
+  assert.deepEqual(bundle('ticket:ROCK-102'), {
+    id: 'ticket:ROCK-102',
+    tickets: ['ticket:ROCK-102'],
+    prs: ['pr:acme/rocket#102', 'pr:acme/rocket#103'],
+  });
 });
 
-test('a PR on two tickets: #106 is linked from ROCK-104 and ROCK-105', () => {
+test('a PR on two tickets: #106 is in one bundle with ROCK-104 and ROCK-105', () => {
   assert.ok(issue('ROCK-104').attachments.nodes.some((a) => a.url === pr(106).url));
   assert.ok(issue('ROCK-105').attachments.nodes.some((a) => a.url === pr(106).url));
-  const sources = board.links.filter((l) => l.kind === 'ticket-pr' && l.target === 'pr:acme/rocket#106').map((l) => l.source);
-  assert.deepEqual(sources, ['ticket:ROCK-104', 'ticket:ROCK-105']);
+  assert.deepEqual(bundle('ticket:ROCK-104'), {
+    id: 'ticket:ROCK-104',
+    tickets: ['ticket:ROCK-104', 'ticket:ROCK-105'],
+    prs: ['pr:acme/rocket#106'],
+  });
+  for (const id of ['ticket:ROCK-104', 'ticket:ROCK-105', 'pr:acme/rocket#106']) {
+    assert.equal(node(id).group, 'my-in-review', id);
+  }
 });
 
-test('a ticket whose attachment is a merged PR: ROCK-140 is shown with no link to it', () => {
+test('a ticket whose attachment is a merged PR: ROCK-140 is in progress, with no PR node for the merged one', () => {
   const attached = issue('ROCK-140').attachments.nodes.map((a) => a.url);
   assert.deepEqual(attached, ['https://github.com/acme/rocket/pull/119']);
   assert.equal(branch('acme/rocket', 'feat/done-thing').mergedPr.url, attached[0]);
-  assert.equal(node('ticket:ROCK-140').group, 'my-tasks');
-  assert.deepEqual(linkTargets('ticket:ROCK-140', 'ticket-pr'), []);
+  assert.equal(node('ticket:ROCK-140').group, 'my-in-progress');
+  assert.equal(node('ticket:ROCK-140').subgroup, 'In progress');
+  assert.equal(hasNode(board, 'pr:acme/rocket#119'), false);
 });
 
-test('an In Review ticket without a PR: ROCK-121 is shown in in-review with no link', () => {
+test("an In Review ticket of someone else's, with no PR, is not on the board: ROCK-121", () => {
   const i = issue('ROCK-121');
   assert.equal(i.state.name, 'In Review');
+  assert.equal(i.assignee.id === linear.data.viewer.id, false);
   assert.equal(i.attachments.nodes.length, 0);
-  assert.equal(node('ticket:ROCK-121').group, 'in-review');
-  assert.deepEqual(linkTargets('ticket:ROCK-121', 'ticket-pr'), []);
+  assert.equal(hasNode(board, 'ticket:ROCK-121'), false);
 });
 
 test('an unfinished blocker: ROCK-101 is blocked by unfinished ROCK-130, shown with no group and extra', () => {
@@ -444,12 +472,12 @@ test("a finished blocker of someone else's is not shown: ROCK-131 blocks ROCK-11
   assert.deepEqual(linkTargets('ticket:ROCK-110', 'blocked-by'), []);
 });
 
-test("the viewer's own finished blocker stays: ROCK-133 blocks ROCK-101, is in my-tasks, and its link is resolved", () => {
+test("the viewer's own finished blocker stays: ROCK-133 blocks ROCK-101, is in my-done, and its link is resolved", () => {
   const rel = issue('ROCK-101').inverseRelations.nodes.find((r) => r.issue.identifier === 'ROCK-133');
   assert.equal(rel.type, 'blocks');
   assert.equal(issue('ROCK-133').state.type, 'completed');
   assert.equal(issue('ROCK-133').assignee.id, linear.data.viewer.id);
-  assert.equal(node('ticket:ROCK-133').group, 'my-tasks');
+  assert.equal(node('ticket:ROCK-133').group, 'my-done');
   assert.deepEqual(board.links.find((l) => l.id === 'blocked-by:ticket:ROCK-101->ticket:ROCK-133'), {
     id: 'blocked-by:ticket:ROCK-101->ticket:ROCK-133', source: 'ticket:ROCK-101', target: 'ticket:ROCK-133', kind: 'blocked-by', resolved: true,
   });
@@ -460,23 +488,25 @@ test('a blocker of a finished ticket is not shown: ROCK-132 blocks finished ROCK
   assert.equal(rel.issue.identifier, 'ROCK-132');
   assert.equal(issue('ROCK-132').identifier, 'ROCK-132');
   assert.equal(issue('ROCK-133').state.type, 'completed');
-  assert.equal(node('ticket:ROCK-133').group, 'my-tasks');
+  assert.equal(node('ticket:ROCK-133').group, 'my-done');
   assert.equal(hasNode(board, 'ticket:ROCK-132'), false);
 });
 
-test('an unassigned todo: ROCK-110 is in open-todos', () => {
+test('an unassigned todo: ROCK-110 is in could-pick-up, with no subgroup', () => {
   const i = issue('ROCK-110');
   assert.equal(i.state.type, 'unstarted');
   assert.equal(i.assignee, null);
-  assert.equal(node('ticket:ROCK-110').group, 'open-todos');
+  assert.equal(node('ticket:ROCK-110').group, 'could-pick-up');
+  assert.equal(node('ticket:ROCK-110').subgroup, null);
 });
 
-test('my todo: ROCK-103 is assigned to the viewer and is in my-tasks only', () => {
+test('my todo: ROCK-103 is assigned to the viewer, not started, and is in my-in-progress', () => {
   const i = issue('ROCK-103');
   assert.equal(i.state.type, 'unstarted');
   assert.equal(i.assignee.id, linear.data.viewer.id);
   assert.equal(i.assignee.name, 'Me');
-  assert.equal(node('ticket:ROCK-103').group, 'my-tasks');
+  assert.equal(node('ticket:ROCK-103').group, 'my-in-progress');
+  assert.equal(node('ticket:ROCK-103').subgroup, 'Not started');
 });
 
 test("someone else's todo is not shown: ROCK-111 is unstarted and assigned to someone else", () => {
@@ -490,7 +520,7 @@ test("someone else's todo is not shown: ROCK-111 is unstarted and assigned to so
 test('a related link between ROCK-120 and ROCK-121 does not appear on the board', () => {
   assert.ok(issue('ROCK-120').relations.nodes.some((r) => r.type === 'related' && r.relatedIssue.identifier === 'ROCK-121'));
   assert.equal(issue('ROCK-121').identifier, 'ROCK-121');
-  assert.ok(hasNode(board, 'ticket:ROCK-120') && hasNode(board, 'ticket:ROCK-121'));
+  assert.ok(hasNode(board, 'ticket:ROCK-120'));
   assert.equal(board.links.filter((l) => l.source.endsWith('ROCK-120') && l.target.endsWith('ROCK-121')).length, 0);
   assert.equal(board.links.filter((l) => l.source.endsWith('ROCK-121') && l.target.endsWith('ROCK-120')).length, 0);
 });
@@ -512,10 +542,20 @@ test('no Linear snapshot: the board drops every ticket and #301, keeps the other
 
 test('a stale Linear snapshot: the board keeps the old nodes and records the error with the old fetch time', () => {
   assert.equal(issue('ROCK-130').identifier, 'ROCK-130');
-  assert.equal(boardStale.nodes.length, 35);
+  assert.equal(boardStale.nodes.length, 34);
   assert.equal(hasNode(boardStale, 'ticket:ROCK-130'), true);
   assert.deepEqual(boardStale.nodes.find((n) => n.id === BACKLOG_BLOCKER_NODE.id), BACKLOG_BLOCKER_NODE);
   assert.deepEqual(boardStale.links.find((l) => l.id === BACKLOG_BLOCKER_LINK.id), BACKLOG_BLOCKER_LINK);
   assert.equal(boardStale.sources.linear.fetchedAt, '2026-12-22T09:56:00.000Z');
   assert.equal(typeof boardStale.sources.linear.error, 'string');
+});
+
+test('the input order does not matter: reversed tickets and PRs give the same bundles, in the same column order', () => {
+  const reversedLinear = JSON.parse(JSON.stringify(linear));
+  reversedLinear.data.issues.nodes.reverse();
+  const reversedGithub = JSON.parse(JSON.stringify(github));
+  reversedGithub.prs.reverse();
+  const built = buildBoard({ github: reversedGithub, linear: reversedLinear, errors: { github: null, linear: null }, now: board.builtAt });
+  assert.deepEqual(built.bundles, board.bundles);
+  assert.deepEqual(built.bundles.find((x) => x.id === 'ticket:ROCK-104').tickets, ['ticket:ROCK-104', 'ticket:ROCK-105']);
 });
