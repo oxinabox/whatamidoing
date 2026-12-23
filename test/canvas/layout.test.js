@@ -6,6 +6,7 @@ import {
 } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 import { crossingPairs, floatingInClouds, overlappingPairs } from './sweep-board.js';
+import { newOverlaps } from './sweep-helpers.js';
 
 const W = 200, H = 110;
 const card = (id, group, x, y, extra = {}) => ({
@@ -491,4 +492,47 @@ test('a card with no group a card drag pushes into a cloud moves out during the 
   rest(layout);
   assert.deepEqual(floatingInClouds(nodes, groups('g')), [], 'during the drag it is outside the cloud');
   assert.deepEqual(overlappingPairs(nodes), [], 'and nothing overlaps');
+});
+
+// Codex's round 3 inputs, as they were given: no subgroups, and a card with no group that the person pinned.
+const bare = (id, group, x, y, width = 240, pinned = false) => ({ id, group, x, y, width, height: 120, pinned, tether: 0 });
+
+test('a pinned card with no group just outside a cloud: the cloud grows, moves clear of it, and nothing overlaps', () => {
+  const nodes = [bare('g', 'a', 0, 0), bare('f', null, 375, 0, 240, true)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('a'));
+  layout.separate();
+  const before = nodes.map((n) => ({ ...n }));
+  nodes[0].width = 496;
+  layout.setGraph(nodes, [], groups('a'));
+  layout.separate();
+  assert.deepEqual(newOverlaps(before, nodes, groups('a')), []);
+});
+
+test('a card with no group dropped inside one cloud: that cloud may grow round it, but another cloud grows clear of it', () => {
+  const nodes = [bare('a1', 'a', 0, -200), bare('a2', 'a', 0, 200), bare('f', null, 0, 0, 240, true), bare('b1', 'b', 405, 0, 240, true)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('a', 'b'));
+  layout.separate();
+  const before = nodes.map((n) => ({ ...n }));
+  nodes[3].width = 496;
+  layout.setGraph(nodes, [], groups('a', 'b'));
+  layout.separate();
+  assert.deepEqual(newOverlaps(before, nodes, groups('a', 'b')), []);
+});
+
+test('exact reproduction 1: the middle of three clouds widens between pinned outer ones, and no two clouds cross', () => {
+  const three = groups('a', 'b', 'c');
+  const nodes = [
+    bare('a0', 'a', 0, 0, 240, true), bare('a200', 'a', 0, 200, 240, true),
+    bare('b0', 'b', 480, 0), bare('b200', 'b', 480, 200),
+    bare('c0', 'c', 960, 0, 240, true), bare('c200', 'c', 960, 200, 240, true),
+  ];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], three);
+  assert.deepEqual(crossingPairs(nodes, three), []);
+  nodes[2].width = nodes[3].width = 496;
+  layout.setGraph(nodes, [], three);
+  layout.separate();
+  assert.deepEqual(crossingPairs(nodes, three), []);
 });

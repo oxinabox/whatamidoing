@@ -230,6 +230,36 @@ function outlineOf(rects, pad, prev) {
 // Shape of one blob from its cards, or null when it has none. d is the outline, left/right/top/bottom its
 // bounds, and crest the title's point: the middle of the cards, TITLE_LIFT above the plain outline's top there.
 // prev is the counts from the last draw (see scallopCount); counts is what this draw used.
+// The outline blobShape draws, as a polygon: its path sampled along each cubic piece.
+export function blobPolygon(rects, pad) {
+  const nums = blobShape(rects, pad).d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(Number);
+  let px = nums[0], py = nums[1];
+  const poly = [[px, py]];
+  for (let i = 2; i + 5 < nums.length; i += 6) {
+    const [c1x, c1y, c2x, c2y, ex, ey] = nums.slice(i, i + 6);
+    for (let s = 1; s <= 8; s++) {
+      const t = s / 8, u = 1 - t;
+      poly.push([
+        u * u * u * px + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * ex,
+        u * u * u * py + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ey,
+      ]);
+    }
+    px = ex;
+    py = ey;
+  }
+  return poly;
+}
+
+// Whether a point is inside a polygon (even-odd rule).
+export function insidePolygon(pt, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 export function blobShape(rects, pad = GROUP_PAD, prev = null) {
   if (rects.length === 0) return null;
   const { pts, radius, start, pieces, counts } = outlineOf(rects, pad, prev);

@@ -11,7 +11,7 @@
 // Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, tether}, one per bundle, with the bundle's
 // id; x and y are centres.
 // In the page d3 is the vendored global; under node --test it comes from the package.
-import { GROUP_PAD, SUB_PAD, hull } from './blobs.js';
+import { blobPolygon, GROUP_PAD, hull, insidePolygon, SUB_PAD } from './blobs.js';
 
 const d3 = globalThis.d3 ?? (await import('d3'));
 
@@ -604,7 +604,7 @@ function settleInside(cloud) {
 }
 
 // A bundle that changed: new, moved to another group or subgroup, or a different size from when it was saved.
-const changedOf = (p) => p.bundles.some((n) => n.changed);
+const changedOf = (p) => p.forced === true || p.bundles.some((n) => n.changed);
 
 // A bundle at the size it was saved at, so what lay inside a cloud before a refresh is still known.
 const wasOf = (n) => ({ ...n, width: n.was?.width ?? n.width, height: n.was?.height ?? n.height });
@@ -638,20 +638,21 @@ function freeOffset(solid, blocked, placed) {
 
 // Unchanged pieces never move for each other's outlines, so a refresh that changes nothing moves nothing. A piece that
 // has to move counts as changed for the pieces after it.
-function placeInOrder(pieces, outlines = true) {
-  const placed = [];
+function placeInOrder(pieces, outlines = true, obstacles = []) {
+  const placed = [...obstacles];
   for (const piece of orderPieces(pieces)) {
     const { bundles, pad } = piece;
     const solid = pad || piece.kind === 'float' ? solidOf(bundles.map(rectOf), pad) : rectShape(rectOf(bundles[0]));
     const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
-    const outlineHit = (dx, dy, q) => !q.dropped && (outlines || (pad && q.pad)) && clash({ ...solid, x: solid.x + dx, y: solid.y + dy }, q.solid);
+    const outlineHit = (dx, dy, q) => !(q.fixed && q.dropInto.has(piece.id)) && (outlines || (pad && q.pad)) && clash({ ...solid, x: solid.x + dx, y: solid.y + dy }, q.solid);
     const stays = piece.fixed || (changedOf(piece)
       ? !placed.some((q) => bundleHit(0, 0, q) || outlineHit(0, 0, q))
       : !placed.some((q) => bundleHit(0, 0, q) || (q.changed && outlineHit(0, 0, q))));
     const { dx, dy } = stays ? { dx: 0, dy: 0 } : freeOffset(solid, (x, y) => placed.some((q) => bundleHit(x, y, q) || outlineHit(x, y, q)), placed);
     for (const n of bundles) { n.x += dx; n.y += dy; }
-    placed.push({ solid: { ...solid, x: solid.x + dx, y: solid.y + dy }, bundles, pad, changed: changedOf(piece) || !stays, fixed: piece.fixed === true, dropped: piece.dropped === true });
+    placed.push({ solid: { ...solid, x: solid.x + dx, y: solid.y + dy }, bundles, pad, changed: changedOf(piece) || !stays, fixed: piece.fixed === true, dropInto: piece.dropInto });
   }
+  return placed;
 }
 
 // The group and subgroup a bundle is in, as one string.
@@ -1105,15 +1106,20 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     },
     separate() {
       settleBody(nodes, groups, away);
-      const was = piecesOf(nodes.map(wasOf), groups, away).filter((p) => p.kind === 'body' || p.kind === 'away')
-        .map((p) => solidOf(p.bundles.map(rectOf), p.kind === 'body' ? GROUP_PAD : SUB_PAD));
-      const pieces = piecesOf(nodes, groups, away).map((p) => {
-        if (p.kind !== 'float' || !p.bundles[0].pinned || changedOf(p)) return p;
-        const solid = solidOf([rectOf(p.bundles[0])], 0);
-        return { ...p, fixed: true, dropped: was.some((s) => separation(solid, s, 0) !== null) };
-      });
+      const pieces = piecesOf(nodes, groups, away).map((p) => (p.kind === 'float' && p.bundles[0].pinned && !changedOf(p) ? { ...p, fixed: true } : p));
+      const fixed = pieces.filter((p) => p.fixed);
+      if (fixed.length) {
+        const clouds = piecesOf(nodes.map(wasOf), groups, away).filter((p) => p.kind === 'body' || p.kind === 'away')
+          .map((p) => ({ id: p.id, poly: blobPolygon(p.bundles.map(rectOf), p.pad) }));
+        for (const p of fixed) p.dropInto = new Set(clouds.filter((c) => insidePolygon([p.bundles[0].x, p.bundles[0].y], c.poly)).map((c) => c.id));
+      }
       for (const p of pieces) if (p.kind === 'body' || p.kind === 'away') settleInside(p);
-      placeInOrder(pieces);
+      const bodies = pieces.filter((p) => p.kind === 'body');
+      const at = bodies.map((p) => p.bundles.map((n) => [n.x, n.y]));
+      const placed = placeInOrder(pieces);
+      bodies.forEach((p, i) => {
+        if (p.bundles.some((n, j) => n.x !== at[i][j][0] || n.y !== at[i][j][1])) placeInOrder(partsOf(p).map((q) => ({ ...q, forced: true })), false, placed.filter((r) => r.bundles !== p.bundles));
+      });
     },
     // A cancelled drag: every bundle goes back to where it was when the drag began, and nothing is dropped.
     cancel(n) {

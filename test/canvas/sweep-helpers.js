@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { blobsFor } from '../../web/layout.js';
 import { createCanvas } from '../../web/canvas.js';
+import { insidePolygon } from '../../web/blobs.js';
 import { crossingPairs, realOutlines } from './outlines.js';
 import { cloudlessGroups, floatingInClouds, overlappingPairs } from './sweep-board.js';
 
@@ -22,12 +23,12 @@ export function settle(layout) {
   }
 }
 
-// The checks every settled board must pass: no card overlaps another (but one of `exempt`, a card with no group that was
+// The checks every settled board must pass: no card overlaps another
 // dropped in place), no two clouds cross (`min` is the fewest cards a cloud needs to be checked), every group with cards
 // has its cloud, and a card with no group is not tethered.
-export function assertSettled(nodes, groups, awayIds, label, { min = 2, exempt = new Set() } = {}) {
+export function assertSettled(nodes, groups, awayIds, label, { min = 2 } = {}) {
   const away = new Set(awayIds);
-  assert.deepEqual(overlappingPairs(nodes).filter((p) => !p.split('+').some((id) => exempt.has(id))), [], `${label}: cards overlap`);
+  assert.deepEqual(overlappingPairs(nodes), [], `${label}: cards overlap`);
   assert.deepEqual(crossingPairs(nodes, groups, away, min), [], `${label}: outlines cross`);
   assert.deepEqual(cloudlessGroups(nodes, groups, away), [], `${label}: a group with cards has no cloud`);
   assert.deepEqual(nodes.filter((n) => n.group == null && n.tether !== 0).map((n) => n.id), [], `${label}: a card with no group is tethered`);
@@ -147,4 +148,56 @@ export function mount(env, storage, board) {
     at.set(s.dataset.bundle, { x: Number(m[1]) + s.offsetWidth / 2, y: Number(m[2]) + s.offsetHeight / 2 });
   }
   return { at, longest, blobs };
+}
+
+// What the page draws over itself, by drawn outlines: two cards that overlap, two clouds that cross (one-card ones too),
+// and a card with no group that a cloud's drawn outline covers. Pairs are 'a+b', 'A|B' and 'card>cloud'.
+export function drawnOverlaps(nodes, groups, away = new Set()) {
+  const out = new Set([...overlappingPairs(nodes), ...crossingPairs(nodes, groups, away, 1)]);
+  const clouds = realOutlines(nodes, groups, away);
+  for (const n of nodes.filter((m) => m.group == null)) {
+    for (const c of clouds) if (coversRect(c.poly, n)) out.add(`${n.id}>${c.id}`);
+  }
+  return out;
+}
+
+// Whether a drawn outline and a card's rectangle share any point: a corner of one inside the other, or an edge crossing.
+function coversRect(poly, n) {
+  const x0 = n.x - n.width / 2, y0 = n.y - n.height / 2;
+  if (poly.some(([x, y]) => x > x0 && x < x0 + n.width && y > y0 && y < y0 + n.height)) return true;
+  for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+    if (insidePolygon([x0 + (n.width * i) / 4, y0 + (n.height * j) / 4], poly)) return true;
+  }
+  return false;
+}
+
+// The overlaps a refresh leaves that it made: each one either did not overlap before, or a side of it moved, resized or
+// changed group. The one allowed change is a card with no group that lay inside a cloud's drawn outline before the refresh,
+// still at its place, in that cloud. Returns the pairs that break this.
+export function newOverlaps(before, after, groups, awayBefore = new Set(), awayAfter = new Set()) {
+  const was = new Map(before.map((n) => [n.id, n]));
+  const now = new Map(after.map((n) => [n.id, n]));
+  const moved = (id) => {
+    const b = was.get(id), a = now.get(id);
+    return !b || !a || Math.abs(a.x - b.x) > 0.01 || Math.abs(a.y - b.y) > 0.01 || a.width !== b.width || a.height !== b.height
+      || a.group !== b.group || (a.subgroup ?? null) !== (b.subgroup ?? null);
+  };
+  const drawn = new Map(blobsFor(after, groups, awayAfter).map((b) => [b.id, b.rects]));
+  const members = (cloud) => {
+    const rects = drawn.get(cloud) ?? [];
+    return after.filter((n) => rects.some((r) => Math.abs(r.x + r.width / 2 - n.x) < 0.5 && Math.abs(r.y + r.height / 2 - n.y) < 0.5)).map((n) => n.id);
+  };
+  const beforeClouds = new Map(realOutlines(before, groups, awayBefore).map((c) => [c.id, c.poly]));
+  const beforePairs = drawnOverlaps(before, groups, awayBefore);
+  return [...drawnOverlaps(after, groups, awayAfter)].filter((pair) => {
+    if (pair.includes('>')) {
+      const [card, cloud] = pair.split('>');
+      const b = was.get(card);
+      if (!moved(card) && b && beforeClouds.has(cloud) && insidePolygon([b.x, b.y], beforeClouds.get(cloud))) return false;
+      return !beforePairs.has(pair) || moved(card) || members(cloud).some(moved);
+    }
+    const sides = pair.includes('|') ? pair.split('|') : pair.split('+');
+    const ids = pair.includes('|') ? sides.flatMap(members) : sides;
+    return !beforePairs.has(pair) || ids.some(moved);
+  });
 }

@@ -1,33 +1,12 @@
 // What the page draws, as polygons, for the tests to check: each blob's real outline from blobs.js's own blobShape, and
 // the pairs of outlines that cross. The layout itself never needs these.
-import { blobShape, GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
+import { blobPolygon, GROUP_PAD, insidePolygon, SUB_PAD } from '../../web/blobs.js';
 import { blobsFor } from '../../web/layout.js';
-
-// Each blob's outline as a polygon, from the path blobShape draws, sampled along its cubic pieces.
-function outlinePolygon(d) {
-  const nums = d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(Number);
-  let px = nums[0], py = nums[1];
-  const poly = [[px, py]];
-  for (let i = 2; i + 5 < nums.length; i += 6) {
-    const [c1x, c1y, c2x, c2y, ex, ey] = nums.slice(i, i + 6);
-    for (let s = 1; s <= 8; s++) {
-      const t = s / 8, u = 1 - t;
-      poly.push([
-        u * u * u * px + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * ex,
-        u * u * u * py + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ey,
-      ]);
-    }
-    px = ex;
-    py = ey;
-  }
-  return poly;
-}
 
 // Every blob's real outline, as drawn: the cards it holds (tethered cards left out), padded as blobs.js pads.
 export function realOutlines(nodes, groups, away = new Set()) {
   return blobsFor(nodes, groups, away).filter((b) => b.rects.length).map((b) => {
-    const s = blobShape(b.rects, b.parent === null ? GROUP_PAD : SUB_PAD);
-    const poly = outlinePolygon(s.d);
+    const poly = blobPolygon(b.rects, b.parent === null ? GROUP_PAD : SUB_PAD);
     const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
     return {
       id: b.id, parent: b.parent, bundles: b.rects.length, poly,
@@ -41,14 +20,6 @@ function segmentsMeet(p, q, r, s) {
   if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-3 || Math.hypot(s[0] - r[0], s[1] - r[1]) < 1e-3) return false; // a zero-length edge meets nothing
   const d1 = orient(r, s, p), d2 = orient(r, s, q), d3 = orient(p, q, r), d4 = orient(p, q, s);
   return d1 * d2 <= 0 && d3 * d4 <= 0;
-}
-function insidePolygon(pt, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i], [xj, yj] = poly[j];
-    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
 }
 // Two outlines clash when their edges meet, or one holds the other. Nested blobs are allowed to hold each other.
 function outlinesClash(a, b, nested) {

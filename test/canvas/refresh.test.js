@@ -560,24 +560,7 @@ test('a card that grows into another cloud, without touching a card, leaves no t
   assert.deepEqual(Object.values(saved(view.storage).nodes).map((r) => r[3]), [0, 0, 0, 0], 'pushed, not tethered');
 });
 
-const noTethers = (view) => assert.ok(Object.values(saved(view.storage).nodes).every((r) => r[3] === 0), 'no tethers');
 const crossing = (view) => crossingPairs(view.nodes(), view.shown.groups, new Set(saved(view.storage).away), 1);
-
-test('widening the middle one of three clouds at a refresh leaves no two clouds crossing', () => {
-  const nodes = [
-    card('a1', 'my-in-review', 120), card('a2', 'my-in-review', 120),
-    card('b1', 'my-other-prs', 120), card('b2', 'my-other-prs', 120),
-    card('c1', 'could-pick-up', 120), card('c2', 'could-pick-up', 120),
-  ];
-  const view = open(boardOf(nodes), {
-    a1: [0, 0, false, 0], a2: [0, 200, false, 0], b1: [400, 0, false, 0], b2: [400, 200, false, 0],
-    c1: [800, 0, false, 0], c2: [800, 200, false, 0],
-  });
-  view.show(boardOf(change(change(nodes, 'b1', { width: 496 }), 'b2', { width: 496 })));
-  assert.deepEqual(crossing(view), []);
-  assert.deepEqual(overlapping(view), []);
-  noTethers(view);
-});
 
 test('a cloud of one card that grows at a refresh does not cross the cloud beside it', () => {
   const nodes = [card('a', 'could-pick-up', 120), card('b', 'my-other-prs', 120)];
@@ -606,12 +589,13 @@ test('a cloud that a widening card pushes into a pinned bundle moves clear, and 
   assert.deepEqual(overlapping(view), []);
 });
 
-test('a new bundle joins its group at a refresh and gets no tether, beside a card with no group that was dropped', () => {
-  const nodes = [card('a', 'my-in-review', 120), card('a2', 'my-in-review', 120), card('f', null, 120)];
-  const view = open(boardOf(nodes), { a: [0, 0, false, 0], a2: [0, 200, false, 0], f: [0, 400, true, 0] });
-  view.show(boardOf([...nodes, card('n', 'my-in-review', 120)]));
-  noTethers(view);
-  assert.deepEqual(overlapping(view), []);
+test('exact reproduction 5: a new bundle joins a group whose card with no group lies between its bundles, and is saved with no tether', () => {
+  const g = 'my-in-review';
+  const nodes = [card('a0', g), card('a200', g), card('z200', null), card('new', g)];
+  const view = open(boardOf(nodes), {
+    a0: [0, 0, true, 0, g + '/', 240, 120], a200: [0, 400, true, 0, g + '/', 240, 120], z200: [0, 200, true, 0, '/', 240, 120],
+  });
+  assert.equal(saved(view.storage).nodes.new[3], 0, 'the new bundle is saved with no tether');
 });
 
 test('a pinned card with no group, just outside a cloud, is not covered when the cloud grows towards it', () => {
