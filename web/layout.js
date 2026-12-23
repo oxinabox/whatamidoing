@@ -1057,7 +1057,10 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       if (rest.length && !farFrom(rectOf(n), rest.map(rectOf))) away.delete(`${n.group}/${n.subgroup}`);
     }
     const fixed = [n, ...pulled];
-    const bodies = new Set(fixed.filter((m) => m.group != null && m.tether === NO_TETHER && !awayOf(m, away)).map((m) => m.group));
+    // Every body in which anything moved since the drag began (the drag's own pushes, resolve's, the pull's), so a tethered drop
+    // still settles the body it pushed.
+    const shifted = nodes.filter((m) => m.x !== starts.get(m).x || m.y !== starts.get(m).y);
+    const bodies = new Set([...fixed, ...moving, ...shifted].filter((m) => m.group != null && m.tether === NO_TETHER && !awayOf(m, away)).map((m) => m.group));
     // Only the dropped bundle is held inside its body: a pulled bundle stays where the pull put it unless it overlaps.
     for (const g of bodies) settleBodyInside(g, [n]);
     // An away subgroup the drop or the pull reached: its bundles settle apart too.
@@ -1074,7 +1077,56 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     for (const m of tethered) if (m !== n) placeOutside(m, [n], pulled);
     settleBody(nodes, groups, away);
     floatsOut(n);
+    takeBackNeedless(n);
     moving = new Set();
+  }
+
+  // Last step of a drop: each unit of bundles the drop moved (those that moved by one vector) goes back to where it was before
+  // the drag, if that touches nothing now. Only movement is taken away, so no overlap comes back. The soft pull's move stays.
+  function takeBackNeedless(n) {
+    const drop = { x: n.x - starts.get(n).x, y: n.y - starts.get(n).y };
+    for (let again = true; again;) {
+      again = false;
+      const units = [];
+      for (const m of nodes) {
+        const dx = m.x - starts.get(m).x, dy = m.y - starts.get(m).y;
+        if (m === n || Math.hypot(dx, dy) < 0.5) continue;
+        const u = units.find((x) => Math.hypot(x.dx - dx, x.dy - dy) < 0.5);
+        if (u) u.members.push(m); else units.push({ dx, dy, members: [m] });
+      }
+      for (const u of units) {
+        if (Math.hypot(u.dx - drop.x * FOLLOW, u.dy - drop.y * FOLLOW) < 1) continue;
+        const now = u.members.map((m) => [m, m.x, m.y]);
+        for (const m of u.members) { m.x = starts.get(m).x; m.y = starts.get(m).y; }
+        if (touchesOf(u.members)) for (const [m, x, y] of now) { m.x = x; m.y = y; } else again = true;
+      }
+    }
+  }
+
+  // Whether the bundles `ids` touch now: a card overlapping one of them, or a cloud holding one of them within the air of another
+  // cloud (a body's outline and its own subgroups' excepted).
+  function touchesOf(ids) {
+    if (nodes.some((a) => ids.includes(a) && nodes.some((b) => b !== a && overlaps(a, b)))) return true;
+    const clouds = cloudsNow();
+    const nested = (c, o) => c.group === o.group && ((c.kind === 'body' && o.kind === 'sub') || (c.kind === 'sub' && o.kind === 'body'));
+    return clouds.some((c) => c.bundles.some((b) => ids.includes(b))
+      && clouds.some((o) => o !== c && !nested(c, o) && separation(c.solid, o.solid, c.kind === 'float' && o.kind === 'float' ? PUSH_AIR : BLOB_GAP) !== null));
+  }
+
+  // The clouds of the board as drawn, each with its bundles and its solid: bodies, subgroups, away subgroups, little clouds, cards.
+  function cloudsNow() {
+    const out = piecesOf(nodes, groups, away).map((p) => ({
+      kind: p.kind, group: p.group, bundles: p.bundles,
+      solid: solidOf(p.bundles.map(rectOf), p.kind === 'body' ? GROUP_PAD : p.kind === 'float' ? 0 : SUB_PAD),
+    }));
+    for (const g of groups) {
+      const body = nodes.filter((m) => m.group === g.id && m.tether === NO_TETHER && !awayOf(m, away));
+      for (const s of subgroupsOf(body)) {
+        const inSub = body.filter((m) => m.subgroup === s);
+        out.push({ kind: 'sub', group: g.id, bundles: inSub, solid: solidOf(inSub.map(rectOf), SUB_PAD) });
+      }
+    }
+    return out;
   }
 
   // A body settled inside: its parts (each subgroup, each loose bundle) are placed so none crosses or covers a sibling. The
@@ -1258,9 +1310,6 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       n.pinned = true;
       n.tether = n.group != null && farFromCloud(n) ? GROUP_TETHER : NO_TETHER;
       const pulled = followers;
-      // What the drag pushed aside goes back to where the drag began, so the drop settles from the board it started on,
-      // whatever path the pointer took. The dropped bundle and the pulled ones keep the places the drag gave them.
-      for (const [m, s0] of starts) if (m !== n && !pulled.includes(m)) { m.x = s0.x; m.y = s0.y; }
       held = null;
       followers = [];
       moving = new Set();
