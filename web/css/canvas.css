@@ -105,8 +105,11 @@
 .framed .canvas-column.short:last-child::after { left: calc(var(--frame-side) - var(--frame-join)); --side: 100%; }
 .canvas-bundle, .canvas-column { pointer-events: none; }
 .canvas-cell { position: relative; pointer-events: auto; }
-/* A focused card's link buttons hang over the card below it, so the card comes above its neighbour. */
-.canvas-cell:focus-within { z-index: 1; }
+/* A focused card's link buttons hang over the card below and under the front link copies, so the focused bundle comes above
+   the front layer, and its cell above a hovered neighbour's card. A framed card keeps still on hover: its border is shared. */
+.canvas-bundle:focus-within { z-index: 4; }
+.canvas-cell:focus-within { z-index: 3; }
+.framed .card:hover { transform: none; }
 .canvas-bundles {
   position: absolute;
   left: 0;

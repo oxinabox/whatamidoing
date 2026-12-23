@@ -29,6 +29,13 @@ test('the cards of a framed column touch: the card after the first overlaps the 
   assert.match(framedCard, /animation: none/);
 });
 
+test('a focused card\'s bundle comes above the front link copies and its cell above a hovered neighbour; a framed card does not lift on hover', () => {
+  const rules = css('canvas.css');
+  assert.match(rules, /\.canvas-bundle:focus-within \{ z-index: 4; \}/, 'above the front layer, which is z-index 3');
+  assert.match(rules, /\.canvas-cell:focus-within \{ z-index: 3; \}/, 'above a hovered card, which is z-index 2');
+  assert.match(rules, /\.framed \.card:hover \{ transform: none; \}/, 'the shared border stays where it is');
+});
+
 test('the frame\'s numbers are the variables the canvas sets, not literals in the CSS', () => {
   const rules = css('canvas.css');
   for (const literal of [/margin: 7px/, /-7px/, /-15px/, /margin-top: -3px/]) assert.doesNotMatch(rules, literal);
