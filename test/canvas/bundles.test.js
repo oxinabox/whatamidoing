@@ -139,7 +139,7 @@ test('a bundle of one card is just its card: one column, one cell', () => {
 
 test('dragging a card drags its whole bundle, whichever card it is', () => {
   const view = open(memoryStorage());
-  view.storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [0, 0, false, 0, 'my-in-progress/', 240, 100] }, away: [] }));
+  view.storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [0, 0, false, 0, 'my-in-progress/', 240, 100, false] } }));
   view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
   const start = centreOf(bundleOf(view.cards, 'T1'));
   const before = { t: { ...view.seen.rects.get('T1') }, p: { ...view.seen.rects.get('P1') } };

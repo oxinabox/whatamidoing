@@ -31,6 +31,8 @@ export function settle(layout) {
 // The checks every settled board must pass: no card overlaps another
 // dropped in place), no two clouds cross (`min` is the fewest cards a cloud needs to be checked), every group with cards
 // has its cloud, and a card with no group is not tethered.
+// The away subgroups a save holds: the homes of the records that say their bundle's subgroup is away.
+export const awayOfSaved = (records) => [...new Set(Object.values(records).filter((r) => r[7]).map((r) => r[4]))];
 export function assertSettled(nodes, groups, awayIds, label, { min = 2 } = {}) {
   const away = new Set(awayIds);
   assert.deepEqual(overlappingPairs(nodes), [], `${label}: cards overlap`);

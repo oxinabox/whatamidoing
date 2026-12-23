@@ -9,7 +9,7 @@ import {
   bundleLayoutNodes, bundleLinks, bundled, layoutNode, makeBoard, singles, subgroupOf, worstRows, ROWS_MAX,
 } from './sweep-board.js';
 import {
-  assertFloatingPlaced, assertSettled, CALL_MS, cpuMs, drawnFaults, memoryStorage, mount, newOverlaps, settle,
+  assertFloatingPlaced, assertSettled, awayOfSaved, CALL_MS, cpuMs, drawnFaults, memoryStorage, mount, newOverlaps, settle,
 } from './sweep-helpers.js';
 
 const DRAG = 250; // px each card is dragged, then dropped
@@ -70,7 +70,7 @@ function runSeed(env, seed) {
   // Save to the real store, then show the board through the canvas: the same cards at the same places, nothing moves.
   const storage = memoryStorage();
   const store = createPositionStore(storage);
-  store.save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes), away: layout.away() });
+  store.save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes, new Set(layout.away())) });
   const reload = mount(env, storage, board);
   const same = (at) => nodes.every((n) => Math.abs(at.get(n.id).x - n.x) < 0.01 && Math.abs(at.get(n.id).y - n.y) < 0.01);
   assert.ok(same(reload.at), `seed ${seed}: a card moved on reload`);
@@ -169,7 +169,7 @@ function runSeed(env, seed) {
   const left = {
     ...shown, bundles, nodes: shown.nodes.filter((n) => kept.has(n.id)), links: shown.links.filter((l) => kept.has(l.source) && kept.has(l.target)),
   };
-  const awayBefore = new Set(store.load().away);
+  const awayBefore = new Set(awayOfSaved(store.load().nodes));
   const mountedL = mount(env, storage, left);
   const storedL = store.load();
   const afterL = bundleLayoutNodes(left).map((n) => {
@@ -181,8 +181,8 @@ function runSeed(env, seed) {
   const groupById = new Map(shown.bundles.map((b) => [b.id, groupOfBundle(b)]));
   assert.deepEqual([...mountedL.at.keys()].filter((id) => groupById.get(id) === group), [], `seed ${seed}: ${group} still has bundles on the board`);
   assert.deepEqual(mountedL.blobs.filter((b) => b.group === group && b.rects.length).map((b) => b.id), [], `seed ${seed}: ${group} still has a cloud`);
-  assertSettled(afterL, groups, new Set(storedL.away), `seed ${seed} after bundles went`);
-  assert.deepEqual(newOverlaps(before, afterL, groups, awayBefore, new Set(storedL.away)), [], `seed ${seed} after bundles went: an overlap the refresh made`);
+  assertSettled(afterL, groups, awayOfSaved(storedL.nodes), `seed ${seed} after bundles went`);
+  assert.deepEqual(newOverlaps(before, afterL, groups, awayBefore, new Set(awayOfSaved(storedL.nodes))), [], `seed ${seed} after bundles went: an overlap the refresh made`);
   // Reopened from the saved state, the same board moves nothing.
   const reopened = mount(env, storage, left);
   for (const n of afterL) {

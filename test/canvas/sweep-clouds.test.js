@@ -103,7 +103,7 @@ test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
     // Saved, then shown again through the canvas: the same places, tethers, away subgroups and drawn picture.
     const before = pictureOf(blobsFor(nodes, groups, new Set(layout.away())));
     const storage = memoryStorage();
-    createPositionStore(storage).save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes), away: layout.away() });
+    createPositionStore(storage).save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes, new Set(layout.away())) });
     const shown = mount(env, storage, board);
     for (const n of nodes) {
       const at = shown.at.get(n.id);

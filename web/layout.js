@@ -662,9 +662,10 @@ function placeInOrder(pieces, outlines = true, obstacles = []) {
 // The group and subgroup a bundle is in, as one string.
 export const homeOf = (n) => `${n.group ?? ''}/${n.subgroup ?? ''}`;
 
-// The record the page keeps for each bundle: [x, y, pinned, tether, home, width, height].
-export function savedOf(nodes) {
-  return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER, homeOf(n), n.width, n.height]]));
+// The record the page keeps for each bundle: [x, y, pinned, tether, home, width, height, away]. `away` says the bundle's
+// subgroup is away, which is the one place an away subgroup is saved.
+export function savedOf(nodes, away = new Set()) {
+  return Object.fromEntries(nodes.map((n) => [n.id, [n.x, n.y, n.pinned, n.tether ?? NO_TETHER, homeOf(n), n.width, n.height, away.has(homeOf(n))]]));
 }
 
 // Job C: a piece as placeAround compares it. `solid` is its outline's shape, used when either side is a cloud; two
@@ -1076,10 +1077,6 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     away() {
       return [...away];
     },
-    // Forgets away subgroups that no bundle is left in, so a later bundle in one of them is not away.
-    forgetAway(keys) {
-      for (const key of keys) away.delete(key);
-    },
     // Job A: place the bundles from nothing. Runs in slices from step(), and the bundles are not seen until it is done.
     placeAll(list = nodes) {
       job = placeBoard(list, links, groups);
@@ -1304,13 +1301,13 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
 
 // The place a stored view and bundle positions live. Version 3 is keyed by bundle, so the saves of version 2 are not read:
 // nearly every bundle changed its group.
-// {view, nodes: {bundleId: [x, y, pinned, tether, "group/subgroup"]}, away: ["group/sub"], builtAt: newest board saved}.
+// {view, nodes: {bundleId: [x, y, pinned, tether, "group/subgroup", width, height, away]}, builtAt: newest board saved}.
 export function createPositionStore(storage, key = 'whatamievendoing.canvas.3') {
-  const empty = () => ({ view: null, nodes: {}, away: [] });
-  // A record is [x, y, pinned, tether, home, width, height], whole or dropped: every field of its kind, and a size above zero.
-  const isRecord = (r) => Array.isArray(r) && r.length === 7 && Number.isFinite(r[0]) && Number.isFinite(r[1])
+  const empty = () => ({ view: null, nodes: {} });
+  // A record is [x, y, pinned, tether, home, width, height, away], whole or dropped: every field of its kind, and a size above zero.
+  const isRecord = (r) => Array.isArray(r) && r.length === 8 && Number.isFinite(r[0]) && Number.isFinite(r[1])
     && typeof r[2] === 'boolean' && [NO_TETHER, GROUP_TETHER].includes(r[3]) && typeof r[4] === 'string'
-    && Number.isFinite(r[5]) && r[5] > 0 && Number.isFinite(r[6]) && r[6] > 0;
+    && Number.isFinite(r[5]) && r[5] > 0 && Number.isFinite(r[6]) && r[6] > 0 && typeof r[7] === 'boolean';
   return {
     load() {
       try {

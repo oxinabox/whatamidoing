@@ -27,7 +27,7 @@ const link = (source, target) => ({ id: `blocked-by:${source}->${target}`, sourc
 
 // A saved place written as [x, y, pinned, tether] is completed as a save has it: the home and size of its card.
 const HOME = { a: 'g/', b: 'g/', far: 'h/' };
-const whole = (nodes) => Object.fromEntries(Object.entries(nodes).map(([id, [x, y, pinned = false, tether = 0]]) => [id, [x, y, pinned, tether, HOME[id], CARD.width, CARD.height]]));
+const whole = (nodes) => Object.fromEntries(Object.entries(nodes).map(([id, [x, y, pinned = false, tether = 0]]) => [id, [x, y, pinned, tether, HOME[id], CARD.width, CARD.height, false]]));
 function storageOf(state = null) {
   const map = new Map();
   if (state) map.set(KEY, JSON.stringify(state.nodes ? { ...state, nodes: whole(state.nodes) } : state));

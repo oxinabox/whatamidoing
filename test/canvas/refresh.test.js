@@ -5,7 +5,7 @@ import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas } from '../../web/canvas.js';
 import { GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
 import { floatingInClouds, makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
-import { drawnFaults, drawnOverlaps, memoryStorage, newOverlaps } from './sweep-helpers.js';
+import { awayOfSaved, drawnFaults, drawnOverlaps, memoryStorage, newOverlaps } from './sweep-helpers.js';
 import { crossingPairs } from './outlines.js';
 
 const env = installDom();
@@ -25,8 +25,10 @@ const whole = (places, board) => Object.fromEntries(Object.entries(places).map((
   const d = board.nodes.find((n) => n.id === id);
   return [id, Array.isArray(r) && r.length === 4 && d ? [...r, `${d.group ?? ''}/${d.subgroup ?? ''}`, d.width, d.height] : r];
 }));
+// Records with their away flag: true for the homes in `away`, as a save has them.
+const flagged = (records, away = []) => Object.fromEntries(Object.entries(records).map(([id, r]) => [id, Array.isArray(r) && r.length === 7 ? [...r, away.includes(r[4])] : r]));
 function open(board, places = null, storage = memoryStorage(), { run = true, away = [] } = {}) {
-  if (places) storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: whole(places, board), away }));
+  if (places) storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: flagged(whole(places, board), away) }));
   const root = env.newRoot();
   const canvas = createCanvas({
     root,
@@ -64,7 +66,8 @@ function open(board, places = null, storage = memoryStorage(), { run = true, awa
 }
 const saved = (storage) => JSON.parse(storage.getItem(KEY));
 const overlapping = (view) => overlappingPairs(view.nodes());
-const faults = (view) => [...drawnFaults(view.nodes(), view.shown.groups, saved(view.storage).away).keys()];
+const awayOf = (storage) => awayOfSaved(saved(storage).nodes);
+const faults = (view) => [...drawnFaults(view.nodes(), view.shown.groups, awayOf(view.storage)).keys()];
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const without = (at, ...ids) => Object.fromEntries(Object.entries(at).filter(([id]) => !ids.includes(id)));
 
@@ -257,7 +260,7 @@ const failing = (nodes, fetchedAt = null) => ({ ...boardOf(nodes), sources: { li
 test('a source that fails keeps the saved places of its cards, and a change is seen once it answers', () => {
   for (const fetchedAt of [null, '2026-12-21T10:00:00Z']) {
     const storage = memoryStorage();
-    storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: whole(TICKETS_AT, good(TICKETS)), away: [] }));
+    storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: flagged(whole(TICKETS_AT, good(TICKETS))) }));
     open(failing(TICKETS.filter((n) => n.id === 'pr:x'), fetchedAt), null, storage);
     const back = open(good(TICKETS), null, storage);
     assert.deepEqual(back.at(), Object.fromEntries(Object.entries(TICKETS_AT).map(([id, [x, y]]) => [id, [x, y]])));
@@ -365,7 +368,7 @@ for (const failed of ['github', 'linear']) {
         const name = `${failed} fails and answers ${during ? 'during' : 'after'} the first placing, ${tabs} tab(s), storage ${broken ? 'throws' : 'works'}`;
         test(`what the person placed stays: ${name}`, () => {
           const storage = memoryStorage();
-          storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: MINE_AT, away: [] }));
+          storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: flagged(MINE_AT) }));
           if (broken) full(storage);
           // Cards of both kinds can be missing: a pull request may be on the board only because a ticket names it.
           const bad = sourced(OTHERS, failed);
@@ -408,7 +411,7 @@ test('when a saved card arrives during the first placing, the others are placed 
   assert.equal(saved(view.storage).nodes['pr:n1'], undefined, 'not placed all at once, in the call that gave the board');
   assert.ok(view.slot('pr:mine').classList.contains('placing'), 'a card that comes meanwhile is hidden like the others');
   env.runFrames();
-  assert.equal(saved(view.storage).nodes['pr:n1'].length, 7);
+  assert.equal(saved(view.storage).nodes['pr:n1'].length, 8);
   assert.ok(CARDS.every((c) => !view.slot(c.id).classList.contains('placing')));
 });
 
@@ -450,7 +453,7 @@ test('a tab with an older board saves what its person drags, and nothing else', 
   b.show(builtAt(1, sourced(change(CARDS.filter((n) => n.id !== 'ticket:n4'), 'pr:n1', { group: 'could-pick-up' }))));
   assert.deepEqual(saved(a.storage).nodes, before.nodes, 'a re-homed and a missing card are left as saved');
   drag(b, 'pr:mine', 40, 30);
-  assert.deepEqual(saved(a.storage).nodes, { ...before.nodes, 'pr:mine': [2440, 1530, true, GROUP_TETHER, 'my-other-prs/', 240, 120] });
+  assert.deepEqual(saved(a.storage).nodes, { ...before.nodes, 'pr:mine': [2440, 1530, true, GROUP_TETHER, 'my-other-prs/', 240, 120, false] });
   assert.equal(saved(a.storage).builtAt, '2026-12-22T10:02:00Z');
 });
 
@@ -562,12 +565,11 @@ test("another tab's view and away cloud are not overwritten by a drag", () => {
   const view = open(sourced(CARDS), MINE_AT);
   const other = saved(view.storage);
   other.view = { x: -300, y: 50, k: 0.5 };
-  other.away = ['my-in-review/Done'];
-  other.nodes['ticket:done'] = [0, 0, false, 0, 'my-in-review/Done', 240, 120]; // a bundle is saved in that subgroup
+  other.nodes['ticket:done'] = [0, 0, false, 0, 'my-in-review/Done', 240, 120, true]; // a bundle is saved away in that subgroup
   view.storage.setItem(KEY, JSON.stringify(other));
   drag(view, 'pr:mine', 40, 30);
   assert.deepEqual(saved(view.storage).view, other.view);
-  assert.deepEqual(saved(view.storage).away, ['my-in-review/Done']);
+  assert.deepEqual(awayOf(view.storage), ['my-in-review/Done']);
 });
 
 test('a pinned card that grew stays where it was placed, and the taller card it now overlaps moves aside', () => {
@@ -585,11 +587,11 @@ test('a card that grows into another cloud, without touching a card, leaves no t
   assert.deepEqual(crossingPairs(view.nodes(), view.shown.groups, new Set()), [], 'the clouds start apart');
   view.show(boardOf(change(pairs, 'a', { width: 496 })));
   assert.deepEqual(overlapping(view), []);
-  assert.deepEqual(crossingPairs(view.nodes(), view.shown.groups, new Set(saved(view.storage).away)), [], 'the clouds do not cross');
+  assert.deepEqual(crossingPairs(view.nodes(), view.shown.groups, new Set(awayOf(view.storage))), [], 'the clouds do not cross');
   assert.deepEqual(Object.values(saved(view.storage).nodes).map((r) => r[3]), [0, 0, 0, 0], 'pushed, not tethered');
 });
 
-const crossing = (view) => crossingPairs(view.nodes(), view.shown.groups, new Set(saved(view.storage).away), 1);
+const crossing = (view) => crossingPairs(view.nodes(), view.shown.groups, new Set(awayOf(view.storage)), 1);
 
 test('a cloud of one card that grows at a refresh does not cross the cloud beside it', () => {
   const nodes = [card('a', 'could-pick-up', 120), card('b', 'my-other-prs', 120)];
@@ -633,7 +635,7 @@ test('a pinned card with no group, just outside a cloud, is not covered when the
   view.show(boardOf(change(nodes, 'a', { width: 496 })));
   assert.deepEqual(view.at().f, [400, 100], 'the card did not move');
   assert.deepEqual(overlapping(view), []);
-  assert.deepEqual(floatingInClouds(view.nodes(), view.shown.groups, new Set(saved(view.storage).away)), []);
+  assert.deepEqual(floatingInClouds(view.nodes(), view.shown.groups, new Set(awayOf(view.storage))), []);
 });
 
 test('a card with no group dropped inside a cloud stays there when the cloud grows around it', () => {
@@ -652,7 +654,7 @@ test('codex 1: removing the last bundle of a main body promotes its detached sub
   const view = open(boardOf(nodes), { A: [0, 0, true, 0, `${g}/x`, 240, 120], B: [900, 0, true, 0, `${g}/y`, 240, 120], C: [360, 0, true, 0, 'my-other-prs/', 240, 120] }, memoryStorage(), { away: [`${g}/x`] });
   const before = view.nodes();
   view.show(boardOf(nodes.filter((n) => n.id !== 'B')));
-  assert.deepEqual(newOverlaps(before, view.nodes(), GROUPS, new Set([`${g}/x`]), new Set(saved(view.storage).away)), []);
+  assert.deepEqual(newOverlaps(before, view.nodes(), GROUPS, new Set([`${g}/x`]), new Set(awayOf(view.storage))), []);
 });
 
 test('codex 2: a loose card dropped inside a group\'s cloud may be covered by one of its subgroups, and it does not move', () => {
@@ -662,7 +664,7 @@ test('codex 2: a loose card dropped inside a group\'s cloud may be covered by on
   const before = view.nodes();
   view.show(boardOf(change(nodes, 'X', { width: 496 })));
   assert.deepEqual(view.at().L, [375, 0], 'the card stays where it was dropped');
-  assert.deepEqual(newOverlaps(before, view.nodes(), GROUPS, new Set(), new Set(saved(view.storage).away)), []);
+  assert.deepEqual(newOverlaps(before, view.nodes(), GROUPS, new Set(), new Set(awayOf(view.storage))), []);
 });
 
 // Codex's round 5 input: a detached subgroup is the only thing left in its group's main body once the bundle beside it
@@ -673,7 +675,7 @@ test('codex 1 on reopen: the bundle that went while the page was closed is still
   const storage = memoryStorage();
   open(boardOf(nodes), { PR1: [0, 0, true, 0, 'my-other-prs/org/one', 240, 120], PR2: [900, 0, true, 0, 'my-other-prs/org/two', 240, 120], T: [360, 0, true, 0, 'could-pick-up/', 240, 120] }, storage, { away: ['my-other-prs/org/one'] });
   const reopened = open(boardOf(nodes.filter((n) => n.id !== 'PR2')), null, storage);
-  assert.deepEqual([...drawnOverlaps(reopened.nodes(), GROUPS, new Set(saved(storage).away))], []);
+  assert.deepEqual([...drawnOverlaps(reopened.nodes(), GROUPS, new Set(awayOf(storage)))], []);
 });
 
 // Two repos in my-other-prs: org/one is detached (away), org/two is in the body. org/one's only PR goes, then a new PR
@@ -686,10 +688,18 @@ test('an away subgroup is forgotten with its last bundle, and a new bundle in th
   const storage = memoryStorage();
   const view = open(boardOf(repos()), DETACHED_AT, storage, { away: [DETACHED] });
   view.show(boardOf(repos().filter((n) => n.id !== 'PR1')));
-  assert.deepEqual(saved(storage).away, [], 'the subgroup is no longer saved as away');
+  assert.deepEqual(awayOf(storage), [], 'the subgroup is no longer saved as away');
   view.show(boardOf(repos(card('PR3', 'my-other-prs', 120, { subgroup: 'org/one' }))));
-  assert.deepEqual(saved(storage).away, [], 'a new bundle in that repo is not away');
+  assert.deepEqual(awayOf(storage), [], 'a new bundle in that repo is not away');
   assert.equal(saved(storage).nodes.PR3[3], 0, 'it is in the main cloud, not on an arm');
+});
+
+test('a new bundle that joins a subgroup saved as away is saved away too', () => {
+  const storage = memoryStorage();
+  const view = open(boardOf(repos()), DETACHED_AT, storage, { away: [DETACHED] });
+  view.show(boardOf(repos(card('PR3', 'my-other-prs', 120, { subgroup: 'org/one' }))));
+  assert.equal(saved(storage).nodes.PR3[7], true, 'the new bundle carries the away flag');
+  assert.deepEqual(awayOf(storage), [DETACHED]);
 });
 
 test('another tab that still shows the subgroup away does not bring it back', () => {
@@ -698,22 +708,22 @@ test('another tab that still shows the subgroup away does not bring it back', ()
   const other = open(boardOf(repos()), null, storage);
   view.show(boardOf(repos().filter((n) => n.id !== 'PR1')));
   other.show(boardOf(repos(card('PR4', 'could-pick-up', 120))));
-  assert.deepEqual(saved(storage).away, []);
+  assert.deepEqual(awayOf(storage), []);
 });
 
 test('a failed refresh does not forget an away subgroup', () => {
   const storage = memoryStorage();
   const view = open(boardOf(repos()), DETACHED_AT, storage, { away: [DETACHED] });
   view.show({ ...boardOf(repos().filter((n) => n.id !== 'PR1')), sources: { linear: { fetchedAt: null, error: 'Linear did not answer' } } });
-  assert.deepEqual(saved(storage).away, [DETACHED]);
+  assert.deepEqual(awayOf(storage), [DETACHED]);
 });
 
 test('an older board does not forget an away subgroup', () => {
   const storage = memoryStorage();
-  storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: DETACHED_AT, away: [DETACHED], builtAt: '2026-12-22T10:02:00Z' }));
+  storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: flagged(DETACHED_AT, [DETACHED]), builtAt: '2026-12-22T10:02:00Z' }));
   const older = open(builtAt(1, boardOf(repos())), null, storage);
   older.show(builtAt(1, boardOf(repos().filter((n) => n.id !== 'PR1'))));
-  assert.deepEqual(saved(storage).away, [DETACHED]);
+  assert.deepEqual(awayOf(storage), [DETACHED]);
 });
 
 test('reopening an unchanged board moves nothing', () => {
@@ -731,7 +741,7 @@ const PAIR_AT = { IN1: [0, 0, true, 0, IN, 240, 120], NOT1: [900, 0, false, 0, '
 // Storage with `places` saved, away keys `away`, and the board saved at minute 2.
 function savedAt(places, away) {
   const storage = memoryStorage();
-  storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: places, away, builtAt: '2026-12-22T10:02:00Z' }));
+  storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: flagged(places, away), builtAt: '2026-12-22T10:02:00Z' }));
   return storage;
 }
 
@@ -739,18 +749,18 @@ test('an older tab that drags a card keeps the newer tab\'s away subgroup, which
   const storage = savedAt(PAIR_AT, [IN]);
   const older = open(builtAt(1, boardOf(pair().filter((n) => n.id !== 'NOT1'))), null, storage);
   drag(older, 'D1', 40, 30);
-  assert.deepEqual(saved(storage).away, [IN]);
+  assert.deepEqual(awayOf(storage), [IN]);
   older.show(builtAt(3, good(pair())));
-  assert.deepEqual(saved(storage).away, [IN], 'back away once the older tab has a newer board');
+  assert.deepEqual(awayOf(storage), [IN], 'back away once the older tab has a newer board');
 });
 
 test('a failed refresh that empties a body keeps the away subgroup, and recovery brings it back away', () => {
   const storage = savedAt(PAIR_AT, [IN]);
   const view = open(boardOf(pair()), null, storage);
   view.show(builtAt(3, failing(pair().filter((n) => n.id !== 'NOT1'))));
-  assert.deepEqual(saved(storage).away, [IN], 'kept while the source has failed');
+  assert.deepEqual(awayOf(storage), [IN], 'kept while the source has failed');
   view.show(builtAt(4, good(pair())));
-  assert.deepEqual(saved(storage).away, [IN], 'back away after recovery');
+  assert.deepEqual(awayOf(storage), [IN], 'back away after recovery');
   assert.deepEqual(overlapping(view), []);
 });
 
@@ -758,17 +768,18 @@ test('a subgroup whose last bundle changes group is forgotten, and a new bundle 
   const storage = savedAt(PAIR_AT, [IN]);
   const view = open(boardOf(pair()), null, storage);
   view.show(builtAt(3, good(change(pair(), 'IN1', { group: 'could-pick-up', subgroup: null }))));
-  assert.deepEqual(saved(storage).away, [], 'the subgroup is no longer away');
+  assert.deepEqual(awayOf(storage), [], 'the subgroup is no longer away');
   view.show(builtAt(4, good([...change(pair(), 'IN1', { group: 'could-pick-up', subgroup: null }), card('IN2', 'my-in-review', 120, { subgroup: 'In progress' })])));
-  assert.deepEqual(saved(storage).away, [], 'a new bundle in it is not away');
+  assert.deepEqual(awayOf(storage), [], 'a new bundle in it is not away');
   assert.equal(saved(storage).nodes.IN2[3], 0, 'it is in the main cloud');
 });
 
-// A saved record is kept only when it is whole: seven fields, of the right kinds, with a size above zero.
-const WHOLE = [0, 0, false, 0, 'my-in-review/', 240, 120];
+// A saved record is kept only when it is whole: eight fields, of the right kinds, with a size above zero.
+const WHOLE = [0, 0, false, 0, 'my-in-review/', 240, 120, false];
 const BAD_RECORDS = {
   'a null': null, 'a string': 'x', 'an object': {}, 'two numbers': [123, 456], 'six fields': [0, 0, false, 0, 'my-in-review/', 240],
-  'eight fields': [...WHOLE, 1], 'an x that is null': [null, 0, false, 0, 'my-in-review/', 240, 120], 'an x that is a string': ['0', 0, false, 0, 'my-in-review/', 240, 120],
+  'nine fields': [...WHOLE, 1], 'an x that is null': [null, 0, false, 0, 'my-in-review/', 240, 120], 'an x that is a string': ['0', 0, false, 0, 'my-in-review/', 240, 120],
+  'an away flag that is a number': [0, 0, false, 0, 'my-in-review/', 240, 120, 1],
   'a pinned string': [0, 0, 'false', 0, 'my-in-review/', 240, 120], 'a tether string': [0, 0, false, '0', 'my-in-review/', 240, 120],
   'a tether of 1': [0, 0, false, 1, 'my-in-review/', 240, 120], 'a tether of 3': [0, 0, false, 3, 'my-in-review/', 240, 120],
   'a home that is null': [0, 0, false, 0, null, 240, 120], 'a home that is a number': [0, 0, false, 0, 7, 240, 120],
@@ -807,7 +818,7 @@ function moving(move, pinned, how) {
   const storage = memoryStorage();
   const saveAs = how === 'older' ? after : before; // the home the save has
   storage.setItem(KEY, JSON.stringify({
-    ...(how === 'older' ? { builtAt: '2026-12-22T10:03:00Z' } : {}), view: { x: 0, y: 0, k: 1 }, nodes: whole(at, saveAs), away: [],
+    ...(how === 'older' ? { builtAt: '2026-12-22T10:03:00Z' } : {}), view: { x: 0, y: 0, k: 1 }, nodes: flagged(whole(at, saveAs)),
   }));
   if (how === 'reopen') return { view: open(after, null, storage), id, cloud, oldAt, groups: after.groups };
   if (how === 'live') {
@@ -840,12 +851,12 @@ test('codex 8: a bundle shown in an older board\'s subgroup comes back to its ow
   const A = ticket('ticket:A-1', 'In progress'), B = ticket('ticket:B-2', 'Not started'), X = ticket('ticket:X-4', 'In progress');
   const storage = memoryStorage();
   storage.setItem(KEY, JSON.stringify({
-    builtAt: '2026-12-22T10:03:00Z', view: { x: 0, y: 0, k: 1 }, away: [],
-    nodes: {
+    builtAt: '2026-12-22T10:03:00Z', view: { x: 0, y: 0, k: 1 },
+    nodes: flagged({
       'ticket:A-1': [0, 400, false, 0, 'my-in-progress/In progress', 240, 120],
       'ticket:B-2': [1500, 0, false, 0, 'my-in-progress/Not started', 240, 120],
       'ticket:X-4': [0, 0, false, 0, 'my-in-progress/In progress', 240, 120],
-    },
+    }),
   }));
   const view = open(builtAt(2, boardOf([{ ...A, subgroup: 'Not started' }, B, X], groups)), null, storage);
   view.show(builtAt(4, boardOf([A, B, X], groups)));
