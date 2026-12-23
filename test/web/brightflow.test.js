@@ -48,6 +48,8 @@ const textPairs = [
   ['--ink', '--focus-halo'],
   ...cardTurns.map((c) => [`--${c}-ink`, `--${c}-bg`]),
   ...badges.map((b) => [`--${b}-ink`, `--${b}-bg`]),
+  // The merged branch's icon sits on its own purple state, like the CI icons.
+  ['--merged-ink', '--merged-bg'],
   // Group titles sit on the blob fill, so they are tested on every group colour.
   ...groups.map((g) => ['--page-ink', `--group-${g}-bg`]),
   // Title pills: a group's is button ink on a yellow button, a subgroup's is ink on a white card.

@@ -118,35 +118,69 @@ test('the short name has kind, number, title, turn, CI and approval', () => {
     'PR rocket #101, Retry failed uploads. Ready to merge. Approved. CI passing.');
 });
 
-test('auto-merge on shows an Auto-merge label right after the CI badge, with a merge icon', () => {
-  const badges = withClass(render('pr:acme/rocket#102'), 'badges')[0];
-  const [ci, auto] = badges.children.slice(-2);
-  assert.ok(ci.className.includes('badge--ci-run'));
-  assert.ok(auto.className.includes('badge--auto-merge'));
-  assert.equal(auto.textContent, 'Auto-merge');
-  assert.ok(findAll(auto, (node) => node.tagName === 'path').length > 0);
+// The state icons: one round icon per state, with its tooltip, hidden from a screen reader.
+const statesOf = (card) => withClass(card, 'state').map((state) => [state.children[0].getAttribute('data-icon'), state.getAttribute('title')]);
+
+test('an approved PR with CI passing shows a check-circle and a check, each with its tooltip', () => {
+  const card = render('pr:acme/rocket#101');
+  assert.deepEqual(statesOf(card), [['check-circle', 'Approved'], ['check', 'CI passing']]);
+  const svg = withClass(card, 'state')[0].children[0];
+  assert.equal(svg.getAttribute('viewBox'), '0 0 16 16', 'Octicons are 16 px');
+  assert.ok(svg.className.includes('icon--filled'), 'Octicons are filled, not stroked');
 });
 
-test('auto-merge on is said after CI in the short name', () => {
-  assert.equal(render('pr:acme/rocket#102').getAttribute('aria-label'),
-    'PR rocket #102, Show import progress. Approved, waiting for CI. Approved. CI running. Auto-merge on.');
+test('CI failing shows an x with its tooltip', () => {
+  assert.deepEqual(statesOf(render('pr:acme/rocket#103')), [['check-circle', 'Approved'], ['x', 'CI failing']]);
 });
 
-test('auto-merge off, or a PR with no auto-merge field, draws no label and says nothing', () => {
+test('CI running shows a dot, and auto-merge on shows a merge icon with its tooltip', () => {
+  assert.deepEqual(statesOf(render('pr:acme/rocket#102')), [
+    ['check-circle', 'Approved'], ['dot-fill', 'CI running'], ['git-merge', 'Auto-merge is on'],
+  ]);
+});
+
+test('no CI draws no CI icon, and the spoken name still says No CI', () => {
+  const card = render('pr:acme/engine#104');
+  assert.deepEqual(statesOf(card), [['check-circle', 'Approved']]);
+  assert.match(card.getAttribute('aria-label'), /\. No CI\.$/);
+});
+
+test('auto-merge off, or no auto-merge field, shows no merge icon and says nothing', () => {
   const off = { ...byId('pr:acme/rocket#102'), autoMerge: false };
   const missing = { ...byId('pr:acme/rocket#102') };
   delete missing.autoMerge;
   for (const node of [off, missing]) {
     const card = renderCard(node);
-    assert.equal(withClass(card, 'badge--auto-merge').length, 0);
+    assert.ok(!statesOf(card).some(([icon]) => icon === 'git-merge'));
     assert.doesNotMatch(card.getAttribute('aria-label'), /Auto-merge/);
-    assert.equal(withClass(card, 'badges')[0].children.length, 2, 'approval and CI only, no empty slot');
   }
 });
 
-test('the auto-merge label is neutral: its colours are not the green or red of CI or approval', () => {
-  const rule = cardsCss.match(/\.badge--auto-merge \{[^}]*\}/)?.[0] ?? '';
-  assert.ok(rule.includes('var(--'), 'no rule for the label');
+test('the state icons are hidden from a screen reader; reviewer marks have no tooltip of their own', () => {
+  const card = render('pr:acme/rocket#108');
+  assert.equal(withClass(card, 'state').length, 1, '#108 is not approved: CI passing is its one state');
+  assert.equal(withClass(card, 'mark').length, 3);
+  for (const state of withClass(card, 'state')) assert.equal(state.getAttribute('aria-hidden'), 'true');
+  for (const mark of withClass(card, 'mark')) assert.equal(mark.getAttribute('title'), null, 'the reviewer list already says it');
+});
+
+test('a reviewer mark shows its verdict icon: file-diff for changes, comment for a comment', () => {
+  const marks = withClass(render('pr:acme/rocket#108'), 'mark').map((mark) => mark.children[0].getAttribute('data-icon'));
+  assert.deepEqual(marks, ['file-diff', 'comment', 'comment']);
+  assert.deepEqual(withClass(render('pr:acme/rocket#101'), 'mark').map((mark) => mark.children[0].getAttribute('data-icon')), ['check']);
+});
+
+test('a merged branch shows a git-merge icon with Already merged; a branch with no PR shows its No PR text', () => {
+  assert.deepEqual(statesOf(render('branch:acme/rocket:feat/done-thing')), [['git-merge', 'Already merged'], ['check', 'CI passing']]);
+  const open = render('branch:acme/engine:feat/old-api');
+  assert.deepEqual(statesOf(open), []);
+  assert.equal(withClass(open, 'pill')[0].textContent, 'No PR');
+});
+
+test('the old label styles are gone, and the auto-merge icon is neutral: not the green or red of CI or approval', () => {
+  assert.doesNotMatch(cardsCss, /\.badge(--|\s*\{)/, 'the label styles are removed');
+  const rule = cardsCss.match(/\.state--auto-merge \{[^}]*\}/)?.[0] ?? '';
+  assert.ok(rule.includes('var(--ci-none-'), 'no neutral rule for the auto-merge icon');
   assert.doesNotMatch(rule, /--ci-pass|--ci-fail|--mark-approved/);
 });
 

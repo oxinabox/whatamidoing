@@ -152,7 +152,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `additions`, `deletions` | int | no | |
 | `updatedAt` | string | no | |
 | `ci` | string or null | yes | As in the snapshot. |
-| `autoMerge` | bool | no | As in the snapshot. A card shows an Auto-merge label only when it is `true`. |
+| `autoMerge` | bool | no | As in the snapshot. A card shows its auto-merge icon only when it is `true`. |
 | `approved` | bool | no | See [Turn](#turn). |
 | `turn` | string | no | `ready`, `ci-pending`, `ci-failing`, `reviewer`, `author` or `draft`. |
 | `reviews` | array | no | See [Reviews](#reviews). |

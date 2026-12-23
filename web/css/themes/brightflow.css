@@ -68,6 +68,8 @@
   --ci-run-ink: light-dark(#14213d, #fff6c7);
   --ci-none-bg: light-dark(#e7e5e4, #3a3632);
   --ci-none-ink: light-dark(#44403c, #e7e5e4);
+  --merged-bg: light-dark(#6a2bb8, #c7a8ff);
+  --merged-ink: light-dark(#ffffff, #1e0b3d);
   --mark-approved-bg: light-dark(#14703a, #5fe0a0);
   --mark-approved-ink: light-dark(#ffffff, #0a2a18);
   --mark-changes: light-dark(#d62828, #ff8080);
