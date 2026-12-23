@@ -1076,6 +1076,10 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     away() {
       return [...away];
     },
+    // Forgets away subgroups that no bundle is left in, so a later bundle in one of them is not away.
+    forgetAway(keys) {
+      for (const key of keys) away.delete(key);
+    },
     // Job A: place the bundles from nothing. Runs in slices from step(), and the bundles are not seen until it is done.
     placeAll(list = nodes) {
       job = placeBoard(list, links, groups);

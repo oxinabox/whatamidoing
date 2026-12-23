@@ -273,21 +273,29 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       if (!held.size) away = knownAway;
     }
     const nodes = { ...stored.nodes, ...Object.fromEntries(changed) };
+    // An away subgroup goes with its last bundle: the homes of the bundles that went, once no saved or shown bundle has one.
+    // `gone` is empty unless every source loaded well and the board is not older, so only such a board forgets.
+    const lost = new Set(gone.map((id) => known[id]?.[4]));
     for (const id of gone) {
       delete nodes[id];
       delete known[id];
     }
+    const homes = new Set([...Object.values(nodes).map((r) => r[4]), ...[...items.values()].map(({ node }) => homeOf(node))]);
+    const forgotten = [...lost].filter((home) => !homes.has(home));
+    const kept = (keys) => keys.filter((key) => !forgotten.includes(key));
+    layout.forgetAway(forgotten);
+    away = kept(away);
     const wrote = store.save({
       view: viewChanged || !stored.view ? view : stored.view,
       nodes,
-      away: mergeKeys(knownAway, stored.away ?? [], away),
+      away: kept(mergeKeys(knownAway, stored.away ?? [], away)),
       builtAt: older ? stored.builtAt : builtAt,
     });
     Object.assign(known, Object.fromEntries(changed));
     if (wrote) { // only what this tab wrote: the rest of what is stored it has not taken over yet
       Object.assign(seen, Object.fromEntries(changed));
       for (const id of gone) delete seen[id];
-      seenAway = mergeKeys(knownAway, seenAway, away);
+      seenAway = kept(mergeKeys(knownAway, seenAway, away));
     }
     knownView = { ...view };
     knownAway = away;
