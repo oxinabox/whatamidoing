@@ -209,9 +209,7 @@ export function piecesOf(nodes, groups, away) {
     }
     for (const m of members) if (m.tether !== NO_TETHER) out.push({ id: m.id, kind: 'tethered', group: g.id, sub: m.subgroup ?? null, bundles: [m], pad: 0 });
   }
-  // A bundle whose group is not on the board draws no cloud, so it is loose: a piece of its own, like one with no group.
-  const known = new Set(groups.map((g) => g.id));
-  for (const n of nodes) if (!known.has(n.group)) out.push({ id: n.id, kind: 'float', group: null, sub: null, bundles: [n], pad: 0 });
+  for (const n of nodes) if (n.group == null) out.push({ id: n.id, kind: 'float', group: null, sub: null, bundles: [n], pad: 0 });
   return out;
 }
 

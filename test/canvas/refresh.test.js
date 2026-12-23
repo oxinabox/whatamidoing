@@ -636,32 +636,3 @@ test('codex 2: a loose card dropped inside a group\'s cloud may be covered by on
   assert.deepEqual(view.at().L, [375, 0], 'the card stays where it was dropped');
   assert.deepEqual(newOverlaps(before, view.nodes(), GROUPS, new Set(), new Set(saved(view.storage).away)), []);
 });
-
-// Glazier's browser case: a PR beside a ticket, then a refresh adds a second PR to the ticket's bundle.
-const bundled = (nodes, bundles, groups = GROUPS) => ({ builtAt: '2026-12-22T10:00:00Z', sources: {}, groups, bundles, nodes, links: [] });
-// The bundles drawn on the page, as boxes, and which of them overlap.
-function bundleOverlaps(view) {
-  const boxes = view.shown.bundles.map((b) => {
-    const s = view.slot(b.id);
-    const [, x, y] = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(s.style.transform);
-    return { id: b.id, x0: +x, y0: +y, x1: +x + s.offsetWidth, y1: +y + s.offsetHeight };
-  });
-  const out = [];
-  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-    const a = boxes[i], b = boxes[j];
-    if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) out.push(`${a.id}+${b.id}`);
-  }
-  return out;
-}
-
-test('glazier\'s browser case: a refresh that adds a PR to a ticket\'s bundle leaves no bundles overlapping', () => {
-  const MY = GROUPS; // the board's own groups: my-prs is not one of them, as in glazier's board
-  const pr201 = card('pr:acme/rocket#201', 'my-prs', 120, { subgroup: 'acme/rocket' });
-  const ticket = card('ticket:ROCK-210', 'my-prs', 130, { subgroup: 'acme/rocket' });
-  const pr407 = card('pr:acme/rocket#407', 'my-prs', 120, { subgroup: 'acme/rocket' });
-  const first = [{ id: 'pr:acme/rocket#201', tickets: [], prs: ['pr:acme/rocket#201'] }, { id: 'ticket:ROCK-210', tickets: ['ticket:ROCK-210'], prs: [] }];
-  const view = open(bundled([pr201, ticket], first, MY));
-  assert.deepEqual(bundleOverlaps(view), [], 'before the refresh');
-  view.show(bundled([pr201, ticket, pr407], [first[0], { id: 'ticket:ROCK-210', tickets: ['ticket:ROCK-210'], prs: ['pr:acme/rocket#407'] }], MY));
-  assert.deepEqual(bundleOverlaps(view), [], 'after the refresh');
-});

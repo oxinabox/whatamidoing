@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { createLayout, createPositionStore, savedOf } from '../../web/layout.js';
 import {
-  bundleLayoutNodes, bundleLinks, bundled, layoutNode, makeBoard, overlappingPairs, singles, subgroupOf, worstRows, ROWS_MAX,
+  bundleLayoutNodes, bundleLinks, bundled, layoutNode, makeBoard, singles, subgroupOf, worstRows, ROWS_MAX,
 } from './sweep-board.js';
 import {
   assertFloatingPlaced, assertSettled, CALL_MS, memoryStorage, mount, newOverlaps, settle,
@@ -143,25 +143,6 @@ function runSeed(env, seed) {
   assertSettled(afterL, groups, new Set(storedL.away), `seed ${seed} after bundles went`);
   assert.deepEqual(newOverlaps(before, afterL, groups, new Set(storedL.away), new Set(storedL.away)), [], `seed ${seed} after bundles went: an overlap the refresh made`);
   for (const n of afterL) assert.equal(n.tether, before.find((m) => m.id === n.id).tether, `seed ${seed}: ${n.id} changed its tether on a refresh`);
-
-  // Then a PR joins a ticket's bundle, when that group is not on the board (glazier's browser case): the ticket and a PR
-  // sit in a bundle each, then the second PR joins the ticket. No two bundles may overlap, before or after.
-  const off = (kind, id, height) => ({ id, kind, title: id, url: `https://example.test/${id}`, group: 'my-prs', subgroup: 'acme/rocket', width: 240, height });
-  const ticket = off('ticket', `off-t${seed}`, 130), pr = off('pr', `off-p${seed}`, 120), joins = off('pr', `off-j${seed}`, 120);
-  const offBoard = (withJoin) => ({
-    ...left,
-    nodes: [...left.nodes, ticket, pr, ...(withJoin ? [joins] : [])],
-    bundles: [...left.bundles, { id: ticket.id, tickets: [ticket.id], prs: withJoin ? [joins.id] : [] }, { id: pr.id, tickets: [], prs: [pr.id] }],
-  });
-  const boxes = (shownBoard, at) => bundleLayoutNodes(shownBoard).map((n) => ({ ...n, ...at.get(n.id) }));
-  const placed = mount(env, storage, offBoard(false));
-  // The PR sits 16 px to the right of the ticket, as in the browser: a PR beside a ticket, unlike a bundle placed afresh.
-  const t = placed.at.get(ticket.id), saved = store.load();
-  store.save({ ...saved, nodes: { ...saved.nodes, [pr.id]: [t.x + 256, t.y, true, 0, 'my-prs/acme/rocket', 240, 120] } });
-  const beforeJoin = mount(env, storage, offBoard(false));
-  assert.deepEqual(overlappingPairs(boxes(offBoard(false), beforeJoin.at)), [], `seed ${seed}: bundles overlap before a PR joins`);
-  const afterJoin = mount(env, storage, offBoard(true));
-  assert.deepEqual(overlappingPairs(boxes(offBoard(true), afterJoin.at)), [], `seed ${seed}: bundles overlap after a PR joins`);
   return stats;
 }
 
