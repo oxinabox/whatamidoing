@@ -25,9 +25,12 @@ const node = (id, group, extra = {}) => ({
 const boardOf = (nodes, links = []) => ({ builtAt: '2026-12-22T10:00:00Z', sources: {}, groups: GROUPS, bundles: singles(nodes), nodes, links });
 const link = (source, target) => ({ id: `blocked-by:${source}->${target}`, source, target, kind: 'blocked-by', resolved: false });
 
+// A saved place written as [x, y, pinned, tether] is completed as a save has it: the home and size of its card.
+const HOME = { a: 'g/', b: 'g/', far: 'h/' };
+const whole = (nodes) => Object.fromEntries(Object.entries(nodes).map(([id, [x, y, pinned = false, tether = 0]]) => [id, [x, y, pinned, tether, HOME[id], CARD.width, CARD.height]]));
 function storageOf(state = null) {
   const map = new Map();
-  if (state) map.set(KEY, JSON.stringify(state));
+  if (state) map.set(KEY, JSON.stringify(state.nodes ? { ...state, nodes: whole(state.nodes) } : state));
   return { map, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)) };
 }
 const saved = (storage) => JSON.parse(storage.map.get(KEY));

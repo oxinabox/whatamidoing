@@ -1307,9 +1307,10 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
 // {view, nodes: {bundleId: [x, y, pinned, tether, "group/subgroup"]}, away: ["group/sub"], builtAt: newest board saved}.
 export function createPositionStore(storage, key = 'whatamievendoing.canvas.3') {
   const empty = () => ({ view: null, nodes: {}, away: [] });
-  // A record is [x, y, pinned, tether, home, width, height], and older saves have no home or size. A damaged one is dropped here.
-  const isRecord = (r) => Array.isArray(r) && Number.isFinite(r[0]) && Number.isFinite(r[1])
-    && (r[4] === undefined || typeof r[4] === 'string') && (r[5] === undefined || Number.isFinite(r[5])) && (r[6] === undefined || Number.isFinite(r[6]));
+  // A record is [x, y, pinned, tether, home, width, height], whole or dropped: every field of its kind, and a size above zero.
+  const isRecord = (r) => Array.isArray(r) && r.length === 7 && Number.isFinite(r[0]) && Number.isFinite(r[1])
+    && typeof r[2] === 'boolean' && [NO_TETHER, GROUP_TETHER].includes(r[3]) && typeof r[4] === 'string'
+    && Number.isFinite(r[5]) && r[5] > 0 && Number.isFinite(r[6]) && r[6] > 0;
   return {
     load() {
       try {

@@ -20,8 +20,13 @@ const boardOf = (nodes, groups = GROUPS) => ({ builtAt: '2026-12-22T10:00:00Z', 
 const cardIn = (bundle) => bundle.children[0].children[0].firstChild;
 
 // The canvas on a store that already holds `places` ({id: [x, y, pinned, tether]}), showing `board`.
+// A place written as [x, y, pinned, tether] is completed with the home and size of its card on `board`, as a save has them.
+const whole = (places, board) => Object.fromEntries(Object.entries(places).map(([id, r]) => {
+  const d = board.nodes.find((n) => n.id === id);
+  return [id, Array.isArray(r) && r.length === 4 && d ? [...r, `${d.group ?? ''}/${d.subgroup ?? ''}`, d.width, d.height] : r];
+}));
 function open(board, places = null, storage = memoryStorage(), { run = true, away = [] } = {}) {
-  if (places) storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: places, away }));
+  if (places) storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: whole(places, board), away }));
   const root = env.newRoot();
   const canvas = createCanvas({
     root,
@@ -186,8 +191,9 @@ test('what changed while the page was closed is handled when it opens', () => {
   assert.deepEqual(overlapping(view), []);
 });
 
-test('a save from before groups ends with no cloud crossing and no bundle overlapping, and nothing on a tether', () => {
-  const view = open(boardOf(change(APART, 'b', { group: 'my-in-review' })), APART_AT);
+// A save from before groups has no home, so it is dropped: the board is placed from nothing.
+test('a board whose card changed group, with nothing saved, ends with no cloud crossing and no bundle overlapping, and nothing on a tether', () => {
+  const view = open(boardOf(change(APART, 'b', { group: 'my-in-review' })), null);
   assert.deepEqual(crossingPairs(view.nodes(), view.shown.groups, new Set()), [], 'no two clouds cross');
   assert.deepEqual(overlapping(view), []);
   assert.deepEqual(Object.values(saved(view.storage).nodes).map((r) => r[3]), Object.values(APART_AT).map(() => 0), 'pushed, not tethered');
@@ -248,7 +254,8 @@ const failing = (nodes, fetchedAt = null) => ({ ...boardOf(nodes), sources: { li
 test('a source that fails keeps the saved places of its cards, and a change is seen once it answers', () => {
   for (const fetchedAt of [null, '2026-12-21T10:00:00Z']) {
     const storage = memoryStorage();
-    open(failing(TICKETS.filter((n) => n.id === 'pr:x'), fetchedAt), TICKETS_AT, storage);
+    storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: whole(TICKETS_AT, good(TICKETS)), away: [] }));
+    open(failing(TICKETS.filter((n) => n.id === 'pr:x'), fetchedAt), null, storage);
     const back = open(good(TICKETS), null, storage);
     assert.deepEqual(back.at(), Object.fromEntries(Object.entries(TICKETS_AT).map(([id, [x, y]]) => [id, [x, y]])));
     const moved = open(good(change(TICKETS, 'ticket:B', { group: 'my-in-review', subgroup: 'Todo' })), null, storage);
@@ -282,7 +289,7 @@ function churn(seed) {
   const stored = saved(view.storage);
   const right = Math.max(...Object.values(stored.nodes).map(([x]) => x));
   nodes.filter((n) => n.group != null).slice(0, 4).forEach((n, k) => {
-    stored.nodes[n.id] = [right + 900 + 600 * k, 0, true, GROUP_TETHER, stored.nodes[n.id][4]];
+    stored.nodes[n.id] = [right + 900 + 600 * k, 0, true, GROUP_TETHER, ...stored.nodes[n.id].slice(4)];
   });
   view.storage.setItem(KEY, JSON.stringify(stored));
   view = open(boardOf(nodes, groups), null, view.storage);
@@ -316,7 +323,7 @@ test('boards that change in every way at once keep every card clear and at home,
 });
 
 // Saving. Two cards the person pulled out, one of each source, and four cards nobody has touched.
-const MINE_AT = { 'pr:mine': [2400, 1500, true, GROUP_TETHER], 'ticket:MINE': [3000, 1500, true, GROUP_TETHER] };
+const MINE_AT = { 'pr:mine': [2400, 1500, true, GROUP_TETHER, 'my-other-prs/', 240, 120], 'ticket:MINE': [3000, 1500, true, GROUP_TETHER, 'could-pick-up/', 240, 120] };
 const OTHERS = [card('pr:n1', 'my-other-prs'), card('pr:n2', 'my-other-prs'), card('ticket:n3', 'could-pick-up'), card('ticket:n4', 'could-pick-up')];
 const CARDS = [card('pr:mine', 'my-other-prs'), card('ticket:MINE', 'could-pick-up'), ...OTHERS];
 const sourced = (nodes, failed = null) => {
@@ -338,7 +345,7 @@ function press(view, target, dx, dy) {
 const drag = (view, id, dx, dy) => press(view, cardIn(view.slot(id)), dx, dy)();
 
 // A card as the person left it: drawn there, and saved there with its pin and tether.
-function assertPlaced(view, id, record, { stored = record } = {}) {
+function assertPlaced(view, id, record, { stored = record.slice(0, 4) } = {}) {
   assert.deepEqual(view.at()[id], record.slice(0, 2), `${id} is drawn where the person put it`);
   assert.deepEqual(saved(view.storage).nodes[id]?.slice(0, 4), stored, `${id} is saved as the person left it`);
 }
@@ -368,7 +375,7 @@ for (const failed of ['github', 'linear']) {
           const [x, y] = MINE_AT['pr:mine'];
           drag(a, 'pr:mine', 40, 30);
           const dragged = [x + 40, y + 30, true, GROUP_TETHER];
-          const kept = broken ? MINE_AT['pr:mine'] : dragged;
+          const kept = broken ? MINE_AT['pr:mine'].slice(0, 4) : dragged;
           b?.show(sourced(CARDS)); // the other tab's ordinary poll
           if (b) assert.deepEqual(b.at()['pr:mine'], kept.slice(0, 2), 'the other tab takes over what was saved');
           b?.show(sourced(OTHERS, failed));
@@ -545,6 +552,7 @@ test("another tab's view and away cloud are not overwritten by a drag", () => {
   const other = saved(view.storage);
   other.view = { x: -300, y: 50, k: 0.5 };
   other.away = ['my-in-review/Done'];
+  other.nodes['ticket:done'] = [0, 0, false, 0, 'my-in-review/Done', 240, 120]; // a bundle is saved in that subgroup
   view.storage.setItem(KEY, JSON.stringify(other));
   drag(view, 'pr:mine', 40, 30);
   assert.deepEqual(saved(view.storage).view, other.view);
@@ -704,3 +712,65 @@ test('reopening an unchanged board moves nothing', () => {
   const at = first.at();
   assert.deepEqual(open(boardOf(nodes), null, storage).at(), at);
 });
+
+// Away keys, as a newer and an older tab see them. `IN` is a detached subgroup, `NOT` the main body beside it.
+const IN = 'my-in-review/In progress';
+const pair = (...extra) => [card('IN1', 'my-in-review', 120, { subgroup: 'In progress' }), card('NOT1', 'my-in-review', 120, { subgroup: 'Not started' }), card('D1', 'could-pick-up', 120), ...extra];
+const PAIR_AT = { IN1: [0, 0, true, 0, IN, 240, 120], NOT1: [900, 0, false, 0, 'my-in-review/Not started', 240, 120], D1: [1800, 0, false, 0, 'could-pick-up/', 240, 120] };
+// Storage with `places` saved, away keys `away`, and the board saved at minute 2.
+function savedAt(places, away) {
+  const storage = memoryStorage();
+  storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: places, away, builtAt: '2026-12-22T10:02:00Z' }));
+  return storage;
+}
+
+test('an older tab that drags a card keeps the newer tab\'s away subgroup, which it has promoted to its body', () => {
+  const storage = savedAt(PAIR_AT, [IN]);
+  const older = open(builtAt(1, boardOf(pair().filter((n) => n.id !== 'NOT1'))), null, storage);
+  drag(older, 'D1', 40, 30);
+  assert.deepEqual(saved(storage).away, [IN]);
+  older.show(builtAt(3, good(pair())));
+  assert.deepEqual(saved(storage).away, [IN], 'back away once the older tab has a newer board');
+});
+
+test('a failed refresh that empties a body keeps the away subgroup, and recovery brings it back away', () => {
+  const storage = savedAt(PAIR_AT, [IN]);
+  const view = open(boardOf(pair()), null, storage);
+  view.show(builtAt(3, failing(pair().filter((n) => n.id !== 'NOT1'))));
+  assert.deepEqual(saved(storage).away, [IN], 'kept while the source has failed');
+  view.show(builtAt(4, good(pair())));
+  assert.deepEqual(saved(storage).away, [IN], 'back away after recovery');
+  assert.deepEqual(overlapping(view), []);
+});
+
+test('a subgroup whose last bundle changes group is forgotten, and a new bundle in that subgroup is not away', () => {
+  const storage = savedAt(PAIR_AT, [IN]);
+  const view = open(boardOf(pair()), null, storage);
+  view.show(builtAt(3, good(change(pair(), 'IN1', { group: 'could-pick-up', subgroup: null }))));
+  assert.deepEqual(saved(storage).away, [], 'the subgroup is no longer away');
+  view.show(builtAt(4, good([...change(pair(), 'IN1', { group: 'could-pick-up', subgroup: null }), card('IN2', 'my-in-review', 120, { subgroup: 'In progress' })])));
+  assert.deepEqual(saved(storage).away, [], 'a new bundle in it is not away');
+  assert.equal(saved(storage).nodes.IN2[3], 0, 'it is in the main cloud');
+});
+
+// A saved record is kept only when it is whole: seven fields, of the right kinds, with a size above zero.
+const WHOLE = [0, 0, false, 0, 'my-in-review/', 240, 120];
+const BAD_RECORDS = {
+  'a null': null, 'a string': 'x', 'an object': {}, 'two numbers': [123, 456], 'six fields': [0, 0, false, 0, 'my-in-review/', 240],
+  'eight fields': [...WHOLE, 1], 'an x that is null': [null, 0, false, 0, 'my-in-review/', 240, 120], 'an x that is a string': ['0', 0, false, 0, 'my-in-review/', 240, 120],
+  'a pinned string': [0, 0, 'false', 0, 'my-in-review/', 240, 120], 'a tether string': [0, 0, false, '0', 'my-in-review/', 240, 120],
+  'a tether of 1': [0, 0, false, 1, 'my-in-review/', 240, 120], 'a tether of 3': [0, 0, false, 3, 'my-in-review/', 240, 120],
+  'a home that is null': [0, 0, false, 0, null, 240, 120], 'a home that is a number': [0, 0, false, 0, 7, 240, 120],
+  'a width of 0': [0, 0, false, 0, 'my-in-review/', 0, 120], 'a negative height': [0, 0, false, 0, 'my-in-review/', 240, -120],
+  'a height that is null': [0, 0, false, 0, 'my-in-review/', 240, null],
+};
+for (const [label, bad] of Object.entries(BAD_RECORDS)) {
+  test(`a saved record with ${label} is dropped, and the page opens as if it were never saved`, () => {
+    const nodes = [card('a', 'my-in-review', 120), card('b', 'my-in-review', 120, { subgroup: 'x' })];
+    const places = { a: bad, b: [0, 200, false, 0, 'my-in-review/x', 240, 120] };
+    const clean = open(boardOf(nodes), without(places, 'a'));
+    const view = open(boardOf(nodes), places);
+    assert.deepEqual(view.at(), clean.at());
+    assert.notDeepEqual(saved(view.storage).nodes.a, bad, 'the damaged record is not kept');
+  });
+}

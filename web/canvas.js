@@ -26,6 +26,14 @@ const mergeKeys = (base, theirs, mine) => [...new Set([
   ...theirs.filter((key) => mine.includes(key) || !base.includes(key)),
   ...mine.filter((key) => !base.includes(key)),
 ])];
+const sameKeys = (a, b) => a.length === b.length && a.every((key) => b.includes(key));
+// The away subgroups to save, from plain values: `stored` is what storage holds, `known` what this tab last held, `now`
+// what this tab's layout has, and `homes` the homes of the saved records. A failed source or an older board may only
+// add: every stored key stays, and a subgroup this tab moved away just now is added. Otherwise this tab's keys merge
+// with the others', and a key that no saved record has as its home is dropped.
+const awayToStore = ({ stored, known, now, homes, trusted }) => (trusted
+  ? mergeKeys(known, stored, now).filter((key) => homes.has(key))
+  : [...new Set([...stored, ...now.filter((key) => !known.includes(key))])]);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 // The cards of a bundle, the tickets' column first.
@@ -40,6 +48,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   let knownView = saved.view ? { ...saved.view } : null;
   let booted = false; // the first board of this page has been shown
   let knownAway = saved.away ?? [], seenAway = knownAway;
+  let parked = []; // away subgroups a failed or older board kept in storage, which the layout has since lost
   let view = saved.view ?? { x: 0, y: 0, k: 1 }; // until a start view is chosen, it is the default
   let viewSet = saved.view !== null && saved.view !== undefined;
   const back = [];
@@ -261,44 +270,38 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     let changed = Object.entries(now).filter(([id, record]) => held.has(id) || !sameJson(known[id], record));
     const failed = Object.values(sources).some((s) => s.error || !s.fetchedAt);
     let gone = failed ? [] : Object.keys(known).filter((id) => !items.has(id));
-    let away = layout.away();
+    const away = layout.away();
     const viewChanged = !sameJson(view, knownView);
-    if (!changed.length && !gone.length && !viewChanged && sameJson(away, knownAway)) return;
+    if (!changed.length && !gone.length && !viewChanged && sameKeys(away, knownAway)) return;
     const stored = store.load();
     const older = Date.parse(builtAt) < Date.parse(stored.builtAt);
     changed = changed.filter(([id]) => held.has(id)
       || (!older && (!stored.nodes?.[id] || sameJson(stored.nodes[id], seen[id]))));
-    if (older) {
-      gone = [];
-      if (!held.size) away = knownAway;
-    }
+    if (older) gone = [];
     const nodes = { ...stored.nodes, ...Object.fromEntries(changed) };
-    // An away subgroup goes with its last bundle: the homes of the bundles that went, once no saved or shown bundle has one.
-    // `gone` is empty unless every source loaded well and the board is not older, so only such a board forgets.
-    const lost = new Set(gone.map((id) => known[id]?.[4]));
     for (const id of gone) {
       delete nodes[id];
       delete known[id];
     }
-    const homes = new Set([...Object.values(nodes).map((r) => r[4]), ...[...items.values()].map(({ node }) => homeOf(node))]);
-    const forgotten = [...lost].filter((home) => !homes.has(home));
-    const kept = (keys) => keys.filter((key) => !forgotten.includes(key));
-    layout.forgetAway(forgotten);
-    away = kept(away);
+    const trusted = !failed && !older;
+    const homes = new Set(Object.values(nodes).map((r) => r[4]));
+    const next = awayToStore({ stored: stored.away ?? [], known: knownAway, now: away, homes, trusted });
+    if (trusted) layout.forgetAway(away.filter((key) => !homes.has(key)));
+    parked = trusted ? [] : next.filter((key) => !away.includes(key));
     const wrote = store.save({
       view: viewChanged || !stored.view ? view : stored.view,
       nodes,
-      away: kept(mergeKeys(knownAway, stored.away ?? [], away)),
+      away: next,
       builtAt: older ? stored.builtAt : builtAt,
     });
     Object.assign(known, Object.fromEntries(changed));
     if (wrote) { // only what this tab wrote: the rest of what is stored it has not taken over yet
       Object.assign(seen, Object.fromEntries(changed));
       for (const id of gone) delete seen[id];
-      seenAway = kept(mergeKeys(knownAway, seenAway, away));
+      seenAway = next;
     }
     knownView = { ...view };
-    knownAway = away;
+    knownAway = next;
   }
   // Takes over what another tab has changed since this one last saw the saved layout. The view stays this tab's own.
   // A write of this tab's own that failed is not such a change: storage then still shows what was seen.
@@ -311,7 +314,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       ids.add(id);
     }
     const theirs = stored.away ?? [];
-    const away = mergeKeys(seenAway, theirs, layout.away());
+    const away = mergeKeys(seenAway, theirs, [...layout.away(), ...parked]); // parked: kept while the layout had them away
+    parked = [];
     knownAway = mergeKeys(seenAway, theirs, knownAway);
     seenAway = theirs;
     return { ids, away };
