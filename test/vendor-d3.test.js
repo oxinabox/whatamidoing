@@ -8,7 +8,7 @@ import { Buffer } from 'node:buffer';
 import { startServer } from '../src/server.js';
 
 test('serves the vendored d3 build at /vendor/d3.min.js, GET only', async (t) => {
-  const base = await mkdtemp(join(tmpdir(), 'whatamidoing-vendor-'));
+  const base = await mkdtemp(join(tmpdir(), 'whatamievendoing-vendor-'));
   const webDir = join(base, 'web');
   await mkdir(webDir);
   const server = await startServer({ port: 0, store: { getBoard: () => null, refresh: async () => {} }, webDir });

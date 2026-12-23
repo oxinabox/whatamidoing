@@ -1,5 +1,5 @@
 {
-  "name": "whatamidoing",
+  "name": "whatamievendoing",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,10 +7,10 @@
     "node": ">=22"
   },
   "bin": {
-    "whatamidoing": "bin/whatamidoing.js"
+    "whatamievendoing": "bin/whatamievendoing.js"
   },
   "scripts": {
-    "start": "node bin/whatamidoing.js",
+    "start": "node bin/whatamievendoing.js",
     "test": "node --test",
     "lint": "eslint ."
   },

@@ -37,7 +37,7 @@ function request(port, { method = 'GET', path = '/', headers = {} } = {}) {
 }
 
 async function setup(t, { current = board, store: givenStore } = {}) {
-  const base = await mkdtemp(join(tmpdir(), 'whatamidoing-server-'));
+  const base = await mkdtemp(join(tmpdir(), 'whatamievendoing-server-'));
   const webDir = join(base, 'web');
   await mkdir(webDir);
   await writeFile(join(webDir, 'index.html'), '<!doctype html><title>board</title>');

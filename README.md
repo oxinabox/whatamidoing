@@ -1,4 +1,4 @@
-# whatamidoing
+# whatamievendoing
 
 A local web page, started from the command line, that shows one person's GitHub PRs and Linear tickets as a floating board of linked cards.
 It only reads from GitHub and Linear, and the page is served only to this machine.
@@ -11,7 +11,7 @@ Requires Node 22 or newer.
 
 Connect GitHub first. The server will not start without it.
 
-- Set `WHATAMIDOING_ORG` to the GitHub organisation to watch, either in the environment or in `.env` at the top of the repo.
+- Set `WHATAMIEVENDOING_ORG` to the GitHub organisation to watch, either in the environment or in `.env` at the top of the repo.
 - Either run `gh auth login` once (the page uses `gh auth token`), or set `GITHUB_TOKEN` to a token that can read the organisation's pull requests.
 
 Linear is optional. Without a key, the page shows the Linear data saved on this machine instead of asking Linear. To connect it, see below.
@@ -27,10 +27,10 @@ The board opens at `http://127.0.0.1:8787`. Pass `-- --port 9000` to use another
 
 ## Connect Linear
 
-Make a read-only personal API key in Linear's account settings, and add it to `.env` at the top of the repo, next to `WHATAMIDOING_ORG`:
+Make a read-only personal API key in Linear's account settings, and add it to `.env` at the top of the repo, next to `WHATAMIEVENDOING_ORG`:
 
 ```sh
-WHATAMIDOING_ORG=your-org
+WHATAMIEVENDOING_ORG=your-org
 LINEAR_API_KEY=your-read-only-key
 ```
 
