@@ -12,24 +12,184 @@
   },
   "groups": [
     {
-      "id": "my-prs",
-      "title": "My CBH PRs"
+      "id": "my-in-progress",
+      "title": "My Inprogress/TODO"
+    },
+    {
+      "id": "my-in-review",
+      "title": "My stuff in review"
     },
     {
       "id": "could-review",
-      "title": "Things I could Review"
+      "title": "Could review"
     },
     {
-      "id": "my-tasks",
-      "title": "My tasks"
+      "id": "could-pick-up",
+      "title": "Could pick up"
     },
     {
-      "id": "open-todos",
-      "title": "Open todos"
+      "id": "my-other-prs",
+      "title": "My Other CBH PRs"
     },
     {
-      "id": "in-review",
-      "title": "In review"
+      "id": "my-done",
+      "title": "My Done"
+    }
+  ],
+  "bundles": [
+    {
+      "id": "branch:acme/engine:feat/old-api",
+      "tickets": [],
+      "prs": [
+        "branch:acme/engine:feat/old-api"
+      ]
+    },
+    {
+      "id": "branch:acme/rocket:feat/done-thing",
+      "tickets": [],
+      "prs": [
+        "branch:acme/rocket:feat/done-thing"
+      ]
+    },
+    {
+      "id": "branch:acme/rocket:feat/old-api",
+      "tickets": [],
+      "prs": [
+        "branch:acme/rocket:feat/old-api"
+      ]
+    },
+    {
+      "id": "pr:acme/engine#104",
+      "tickets": [],
+      "prs": [
+        "pr:acme/engine#104"
+      ]
+    },
+    {
+      "id": "pr:acme/engine#122",
+      "tickets": [],
+      "prs": [
+        "pr:acme/engine#122"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#101",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#101"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#102",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#102"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#103",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#103"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#105",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#105"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#106",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#106"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#107",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#107"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#108",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#108"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#109",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#109"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#110",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#110"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#120",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#120"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#121",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#121"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#122",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#122"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#124",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#124"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#140",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#140"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#141",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#141"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#150",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#150"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#151",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#151"
+      ]
     }
   ],
   "nodes": [
@@ -38,7 +198,7 @@
       "kind": "pr",
       "title": "Bump the CLI parser",
       "url": "https://github.com/acme/engine/pull/104",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/engine",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -69,7 +229,7 @@
       "kind": "pr",
       "title": "Port the engine client",
       "url": "https://github.com/acme/engine/pull/122",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/engine",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -93,7 +253,7 @@
       "kind": "pr",
       "title": "Retry failed uploads",
       "url": "https://github.com/acme/rocket/pull/101",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -129,7 +289,7 @@
       "kind": "pr",
       "title": "Show import progress",
       "url": "https://github.com/acme/rocket/pull/102",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -165,7 +325,7 @@
       "kind": "pr",
       "title": "Import progress tests",
       "url": "https://github.com/acme/rocket/pull/103",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -196,7 +356,7 @@
       "kind": "pr",
       "title": "Card layout rework",
       "url": "https://github.com/acme/rocket/pull/105",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -220,7 +380,7 @@
       "kind": "pr",
       "title": "Load the config file",
       "url": "https://github.com/acme/rocket/pull/106",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -249,7 +409,7 @@
       "kind": "pr",
       "title": "Fix the flaky sync test",
       "url": "https://github.com/acme/rocket/pull/107",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -280,7 +440,7 @@
       "kind": "pr",
       "title": "Tidy the board layout",
       "url": "https://github.com/acme/rocket/pull/108",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -323,7 +483,7 @@
       "kind": "pr",
       "title": "Batch the retries",
       "url": "https://github.com/acme/rocket/pull/109",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -354,7 +514,7 @@
       "kind": "pr",
       "title": "Pin the docs theme",
       "url": "https://github.com/acme/rocket/pull/110",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -390,7 +550,7 @@
       "kind": "pr",
       "title": "Split the config loader",
       "url": "https://github.com/acme/rocket/pull/120",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -414,7 +574,7 @@
       "kind": "pr",
       "title": "Port the old API client",
       "url": "https://github.com/acme/rocket/pull/122",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -438,7 +598,7 @@
       "kind": "pr",
       "title": "Use the new theme tokens",
       "url": "https://github.com/acme/rocket/pull/124",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -462,7 +622,7 @@
       "kind": "pr",
       "title": "Add CSV export",
       "url": "https://github.com/acme/rocket/pull/140",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -486,7 +646,7 @@
       "kind": "pr",
       "title": "Export data model",
       "url": "https://github.com/acme/rocket/pull/141",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -510,7 +670,7 @@
       "kind": "pr",
       "title": "Retire the flag, part 1",
       "url": "https://github.com/acme/rocket/pull/150",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -534,7 +694,7 @@
       "kind": "pr",
       "title": "Retire the flag, part 2",
       "url": "https://github.com/acme/rocket/pull/151",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",

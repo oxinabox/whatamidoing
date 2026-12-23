@@ -12,89 +12,246 @@
   },
   "groups": [
     {
-      "id": "my-prs",
-      "title": "My CBH PRs"
+      "id": "my-in-progress",
+      "title": "My Inprogress/TODO"
+    },
+    {
+      "id": "my-in-review",
+      "title": "My stuff in review"
     },
     {
       "id": "could-review",
-      "title": "Things I could Review"
+      "title": "Could review"
     },
     {
-      "id": "my-tasks",
-      "title": "My tasks"
+      "id": "could-pick-up",
+      "title": "Could pick up"
     },
     {
-      "id": "open-todos",
-      "title": "Open todos"
+      "id": "my-other-prs",
+      "title": "My Other CBH PRs"
     },
     {
-      "id": "in-review",
-      "title": "In review"
+      "id": "my-done",
+      "title": "My Done"
     }
   ],
-  "nodes": [
+  "bundles": [
+    {
+      "id": "branch:acme/engine:feat/old-api",
+      "tickets": [],
+      "prs": [
+        "branch:acme/engine:feat/old-api"
+      ]
+    },
+    {
+      "id": "branch:acme/rocket:feat/done-thing",
+      "tickets": [],
+      "prs": [
+        "branch:acme/rocket:feat/done-thing"
+      ]
+    },
+    {
+      "id": "branch:acme/rocket:feat/old-api",
+      "tickets": [],
+      "prs": [
+        "branch:acme/rocket:feat/old-api"
+      ]
+    },
     {
       "id": "pr:acme/engine#104",
-      "kind": "pr",
-      "title": "Bump the CLI parser",
-      "url": "https://github.com/acme/engine/pull/104",
-      "group": "my-prs",
-      "subgroup": "acme/engine",
-      "extra": false,
-      "avatarUrl": "https://avatars.example.com/u/me-user",
-      "number": 104,
-      "repo": "acme/engine",
-      "author": "me-user",
-      "mine": true,
-      "description": "Bumps the parser to 2.1.",
-      "labels": [],
-      "comments": 0,
-      "additions": 4,
-      "deletions": 4,
-      "updatedAt": "2026-12-17T12:00:00Z",
-      "ci": null,
-      "approved": true,
-      "turn": "ready",
-      "reviews": [
-        {
-          "login": "kim",
-          "avatarUrl": "https://avatars.example.com/u/kim",
-          "verdict": "approved",
-          "isBot": false
-        }
+      "tickets": [],
+      "prs": [
+        "pr:acme/engine#104"
       ]
     },
     {
       "id": "pr:acme/engine#122",
-      "kind": "pr",
-      "title": "Port the engine client",
-      "url": "https://github.com/acme/engine/pull/122",
-      "group": "my-prs",
-      "subgroup": "acme/engine",
-      "extra": false,
-      "avatarUrl": "https://avatars.example.com/u/me-user",
-      "number": 122,
-      "repo": "acme/engine",
-      "author": "me-user",
-      "mine": true,
-      "description": "Moves the engine client to the new endpoint.",
-      "labels": [],
-      "comments": 0,
-      "additions": 9,
-      "deletions": 4,
-      "updatedAt": "2026-12-18T11:00:00Z",
-      "ci": "SUCCESS",
-      "approved": false,
-      "turn": "reviewer",
-      "reviews": []
+      "tickets": [],
+      "prs": [
+        "pr:acme/engine#122"
+      ]
     },
+    {
+      "id": "pr:acme/rocket#105",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#105"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#107",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#107"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#108",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#108"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#109",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#109"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#110",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#110"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#120",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#120"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#121",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#121"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#122",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#122"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#124",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#124"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#140",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#140"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#141",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#141"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#150",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#150"
+      ]
+    },
+    {
+      "id": "pr:acme/rocket#151",
+      "tickets": [],
+      "prs": [
+        "pr:acme/rocket#151"
+      ]
+    },
+    {
+      "id": "ticket:ROCK-101",
+      "tickets": [
+        "ticket:ROCK-101"
+      ],
+      "prs": [
+        "pr:acme/rocket#101"
+      ]
+    },
+    {
+      "id": "ticket:ROCK-102",
+      "tickets": [
+        "ticket:ROCK-102"
+      ],
+      "prs": [
+        "pr:acme/rocket#102",
+        "pr:acme/rocket#103"
+      ]
+    },
+    {
+      "id": "ticket:ROCK-103",
+      "tickets": [
+        "ticket:ROCK-103"
+      ],
+      "prs": []
+    },
+    {
+      "id": "ticket:ROCK-104",
+      "tickets": [
+        "ticket:ROCK-104",
+        "ticket:ROCK-105"
+      ],
+      "prs": [
+        "pr:acme/rocket#106"
+      ]
+    },
+    {
+      "id": "ticket:ROCK-110",
+      "tickets": [
+        "ticket:ROCK-110"
+      ],
+      "prs": []
+    },
+    {
+      "id": "ticket:ROCK-120",
+      "tickets": [
+        "ticket:ROCK-120"
+      ],
+      "prs": [
+        "pr:acme/rocket#301"
+      ]
+    },
+    {
+      "id": "ticket:ROCK-130",
+      "tickets": [
+        "ticket:ROCK-130"
+      ],
+      "prs": []
+    },
+    {
+      "id": "ticket:ROCK-133",
+      "tickets": [
+        "ticket:ROCK-133"
+      ],
+      "prs": []
+    },
+    {
+      "id": "ticket:ROCK-140",
+      "tickets": [
+        "ticket:ROCK-140"
+      ],
+      "prs": []
+    },
+    {
+      "id": "ticket:ROCK-150",
+      "tickets": [
+        "ticket:ROCK-150"
+      ],
+      "prs": []
+    }
+  ],
+  "nodes": [
     {
       "id": "pr:acme/rocket#101",
       "kind": "pr",
       "title": "Retry failed uploads",
       "url": "https://github.com/acme/rocket/pull/101",
-      "group": "my-prs",
-      "subgroup": "acme/rocket",
+      "group": "my-in-progress",
+      "subgroup": "PR ready to merge",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
       "number": 101,
@@ -129,8 +286,8 @@
       "kind": "pr",
       "title": "Show import progress",
       "url": "https://github.com/acme/rocket/pull/102",
-      "group": "my-prs",
-      "subgroup": "acme/rocket",
+      "group": "my-in-progress",
+      "subgroup": "PR back on me",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
       "number": 102,
@@ -165,8 +322,8 @@
       "kind": "pr",
       "title": "Import progress tests",
       "url": "https://github.com/acme/rocket/pull/103",
-      "group": "my-prs",
-      "subgroup": "acme/rocket",
+      "group": "my-in-progress",
+      "subgroup": "PR back on me",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
       "number": 103,
@@ -192,36 +349,94 @@
       ]
     },
     {
-      "id": "pr:acme/rocket#105",
-      "kind": "pr",
-      "title": "Card layout rework",
-      "url": "https://github.com/acme/rocket/pull/105",
-      "group": "my-prs",
-      "subgroup": "acme/rocket",
+      "id": "ticket:ROCK-101",
+      "kind": "ticket",
+      "title": "Retry failed uploads",
+      "url": "https://linear.app/acme/issue/ROCK-101",
+      "group": "my-in-progress",
+      "subgroup": "PR ready to merge",
       "extra": false,
-      "avatarUrl": "https://avatars.example.com/u/me-user",
-      "number": 105,
-      "repo": "acme/rocket",
-      "author": "me-user",
+      "avatarUrl": null,
+      "identifier": "ROCK-101",
+      "status": "In Progress",
+      "statusType": "started",
+      "assignee": "Me",
       "mine": true,
-      "description": "Work in progress.",
+      "priority": "High",
+      "labels": [
+        {
+          "name": "backend",
+          "color": "#4ea7fc"
+        }
+      ],
+      "description": "Failed uploads are retried with backoff."
+    },
+    {
+      "id": "ticket:ROCK-102",
+      "kind": "ticket",
+      "title": "Show import progress",
+      "url": "https://linear.app/acme/issue/ROCK-102",
+      "group": "my-in-progress",
+      "subgroup": "PR back on me",
+      "extra": false,
+      "avatarUrl": null,
+      "identifier": "ROCK-102",
+      "status": "In Review",
+      "statusType": "started",
+      "assignee": "Me",
+      "mine": true,
+      "priority": "Medium",
+      "labels": [
+        {
+          "name": "ui",
+          "color": "#bb87ff"
+        }
+      ],
+      "description": "Show progress while a big import runs."
+    },
+    {
+      "id": "ticket:ROCK-103",
+      "kind": "ticket",
+      "title": "Write config docs",
+      "url": "https://linear.app/acme/issue/ROCK-103",
+      "group": "my-in-progress",
+      "subgroup": "Not started",
+      "extra": false,
+      "avatarUrl": null,
+      "identifier": "ROCK-103",
+      "status": "Todo",
+      "statusType": "unstarted",
+      "assignee": "Me",
+      "mine": true,
+      "priority": "Low",
       "labels": [],
-      "comments": 0,
-      "additions": 200,
-      "deletions": 40,
-      "updatedAt": "2026-12-21T09:00:00Z",
-      "ci": "SUCCESS",
-      "approved": false,
-      "turn": "draft",
-      "reviews": []
+      "description": "Document every key in the config file."
+    },
+    {
+      "id": "ticket:ROCK-140",
+      "kind": "ticket",
+      "title": "Port the importer",
+      "url": "https://linear.app/acme/issue/ROCK-140",
+      "group": "my-in-progress",
+      "subgroup": "In progress",
+      "extra": false,
+      "avatarUrl": null,
+      "identifier": "ROCK-140",
+      "status": "In Progress",
+      "statusType": "started",
+      "assignee": "Me",
+      "mine": true,
+      "priority": "Medium",
+      "labels": [],
+      "description": "Port the importer to the new API."
     },
     {
       "id": "pr:acme/rocket#106",
       "kind": "pr",
       "title": "Load the config file",
       "url": "https://github.com/acme/rocket/pull/106",
-      "group": "my-prs",
-      "subgroup": "acme/rocket",
+      "group": "my-in-review",
+      "subgroup": "Needs first review",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
       "number": 106,
@@ -245,11 +460,213 @@
       "reviews": []
     },
     {
+      "id": "ticket:ROCK-104",
+      "kind": "ticket",
+      "title": "Read config from the home folder",
+      "url": "https://linear.app/acme/issue/ROCK-104",
+      "group": "my-in-review",
+      "subgroup": "Needs first review",
+      "extra": false,
+      "avatarUrl": null,
+      "identifier": "ROCK-104",
+      "status": "In Progress",
+      "statusType": "started",
+      "assignee": "Me",
+      "mine": true,
+      "priority": "Medium",
+      "labels": [
+        {
+          "name": "backend",
+          "color": "#4ea7fc"
+        }
+      ],
+      "description": "Read the config file from the home folder."
+    },
+    {
+      "id": "ticket:ROCK-105",
+      "kind": "ticket",
+      "title": "New layout for board cards",
+      "url": "https://linear.app/acme/issue/ROCK-105",
+      "group": "my-in-review",
+      "subgroup": "Needs first review",
+      "extra": false,
+      "avatarUrl": null,
+      "identifier": "ROCK-105",
+      "status": "In Review",
+      "statusType": "started",
+      "assignee": "Kim",
+      "mine": false,
+      "priority": "Medium",
+      "labels": [
+        {
+          "name": "ui",
+          "color": "#bb87ff"
+        }
+      ],
+      "description": "New layout for the board cards."
+    },
+    {
+      "id": "pr:acme/rocket#301",
+      "kind": "pr",
+      "title": "Batch API calls",
+      "url": "https://github.com/acme/rocket/pull/301",
+      "group": "could-review",
+      "subgroup": "Someone else",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/alex",
+      "number": 301,
+      "repo": "acme/rocket",
+      "author": "alex",
+      "mine": false,
+      "description": "Groups API calls into batches of 50.",
+      "labels": [
+        {
+          "name": "backend",
+          "color": "1d76db"
+        }
+      ],
+      "comments": 2,
+      "additions": 88,
+      "deletions": 20,
+      "updatedAt": "2026-12-19T09:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": [
+        {
+          "login": "ghost",
+          "avatarUrl": null,
+          "verdict": "commented",
+          "isBot": true
+        }
+      ]
+    },
+    {
+      "id": "ticket:ROCK-120",
+      "kind": "ticket",
+      "title": "Batch API calls",
+      "url": "https://linear.app/acme/issue/ROCK-120",
+      "group": "could-review",
+      "subgroup": "Someone else",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/alex",
+      "identifier": "ROCK-120",
+      "status": "In Review",
+      "statusType": "started",
+      "assignee": "Alex",
+      "mine": false,
+      "priority": "High",
+      "labels": [
+        {
+          "name": "backend",
+          "color": "#4ea7fc"
+        }
+      ],
+      "description": "Batch API calls into groups of 50."
+    },
+    {
+      "id": "ticket:ROCK-110",
+      "kind": "ticket",
+      "title": "Clean up logging",
+      "url": "https://linear.app/acme/issue/ROCK-110",
+      "group": "could-pick-up",
+      "subgroup": null,
+      "extra": false,
+      "avatarUrl": null,
+      "identifier": "ROCK-110",
+      "status": "Todo",
+      "statusType": "unstarted",
+      "assignee": null,
+      "mine": false,
+      "priority": "Low",
+      "labels": [],
+      "description": "Remove the debug logging."
+    },
+    {
+      "id": "pr:acme/engine#104",
+      "kind": "pr",
+      "title": "Bump the CLI parser",
+      "url": "https://github.com/acme/engine/pull/104",
+      "group": "my-other-prs",
+      "subgroup": "acme/engine",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 104,
+      "repo": "acme/engine",
+      "author": "me-user",
+      "mine": true,
+      "description": "Bumps the parser to 2.1.",
+      "labels": [],
+      "comments": 0,
+      "additions": 4,
+      "deletions": 4,
+      "updatedAt": "2026-12-17T12:00:00Z",
+      "ci": null,
+      "approved": true,
+      "turn": "ready",
+      "reviews": [
+        {
+          "login": "kim",
+          "avatarUrl": "https://avatars.example.com/u/kim",
+          "verdict": "approved",
+          "isBot": false
+        }
+      ]
+    },
+    {
+      "id": "pr:acme/engine#122",
+      "kind": "pr",
+      "title": "Port the engine client",
+      "url": "https://github.com/acme/engine/pull/122",
+      "group": "my-other-prs",
+      "subgroup": "acme/engine",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 122,
+      "repo": "acme/engine",
+      "author": "me-user",
+      "mine": true,
+      "description": "Moves the engine client to the new endpoint.",
+      "labels": [],
+      "comments": 0,
+      "additions": 9,
+      "deletions": 4,
+      "updatedAt": "2026-12-18T11:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "reviewer",
+      "reviews": []
+    },
+    {
+      "id": "pr:acme/rocket#105",
+      "kind": "pr",
+      "title": "Card layout rework",
+      "url": "https://github.com/acme/rocket/pull/105",
+      "group": "my-other-prs",
+      "subgroup": "acme/rocket",
+      "extra": false,
+      "avatarUrl": "https://avatars.example.com/u/me-user",
+      "number": 105,
+      "repo": "acme/rocket",
+      "author": "me-user",
+      "mine": true,
+      "description": "Work in progress.",
+      "labels": [],
+      "comments": 0,
+      "additions": 200,
+      "deletions": 40,
+      "updatedAt": "2026-12-21T09:00:00Z",
+      "ci": "SUCCESS",
+      "approved": false,
+      "turn": "draft",
+      "reviews": []
+    },
+    {
       "id": "pr:acme/rocket#107",
       "kind": "pr",
       "title": "Fix the flaky sync test",
       "url": "https://github.com/acme/rocket/pull/107",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -280,7 +697,7 @@
       "kind": "pr",
       "title": "Tidy the board layout",
       "url": "https://github.com/acme/rocket/pull/108",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -323,7 +740,7 @@
       "kind": "pr",
       "title": "Batch the retries",
       "url": "https://github.com/acme/rocket/pull/109",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -354,7 +771,7 @@
       "kind": "pr",
       "title": "Pin the docs theme",
       "url": "https://github.com/acme/rocket/pull/110",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -390,7 +807,7 @@
       "kind": "pr",
       "title": "Split the config loader",
       "url": "https://github.com/acme/rocket/pull/120",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -414,7 +831,7 @@
       "kind": "pr",
       "title": "Port the old API client",
       "url": "https://github.com/acme/rocket/pull/122",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -438,7 +855,7 @@
       "kind": "pr",
       "title": "Use the new theme tokens",
       "url": "https://github.com/acme/rocket/pull/124",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -462,7 +879,7 @@
       "kind": "pr",
       "title": "Add CSV export",
       "url": "https://github.com/acme/rocket/pull/140",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -486,7 +903,7 @@
       "kind": "pr",
       "title": "Export data model",
       "url": "https://github.com/acme/rocket/pull/141",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -510,7 +927,7 @@
       "kind": "pr",
       "title": "Retire the flag, part 1",
       "url": "https://github.com/acme/rocket/pull/150",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -534,7 +951,7 @@
       "kind": "pr",
       "title": "Retire the flag, part 2",
       "url": "https://github.com/acme/rocket/pull/151",
-      "group": "my-prs",
+      "group": "my-other-prs",
       "subgroup": "acme/rocket",
       "extra": false,
       "avatarUrl": "https://avatars.example.com/u/me-user",
@@ -554,135 +971,12 @@
       "reviews": []
     },
     {
-      "id": "pr:acme/rocket#301",
-      "kind": "pr",
-      "title": "Batch API calls",
-      "url": "https://github.com/acme/rocket/pull/301",
-      "group": "could-review",
-      "subgroup": null,
-      "extra": false,
-      "avatarUrl": "https://avatars.example.com/u/alex",
-      "number": 301,
-      "repo": "acme/rocket",
-      "author": "alex",
-      "mine": false,
-      "description": "Groups API calls into batches of 50.",
-      "labels": [
-        {
-          "name": "backend",
-          "color": "1d76db"
-        }
-      ],
-      "comments": 2,
-      "additions": 88,
-      "deletions": 20,
-      "updatedAt": "2026-12-19T09:00:00Z",
-      "ci": "SUCCESS",
-      "approved": false,
-      "turn": "reviewer",
-      "reviews": [
-        {
-          "login": "ghost",
-          "avatarUrl": null,
-          "verdict": "commented",
-          "isBot": true
-        }
-      ]
-    },
-    {
-      "id": "ticket:ROCK-101",
-      "kind": "ticket",
-      "title": "Retry failed uploads",
-      "url": "https://linear.app/acme/issue/ROCK-101",
-      "group": "my-tasks",
-      "subgroup": "In Progress",
-      "extra": false,
-      "avatarUrl": null,
-      "identifier": "ROCK-101",
-      "status": "In Progress",
-      "statusType": "started",
-      "assignee": "Me",
-      "mine": true,
-      "priority": "High",
-      "labels": [
-        {
-          "name": "backend",
-          "color": "#4ea7fc"
-        }
-      ],
-      "description": "Failed uploads are retried with backoff."
-    },
-    {
-      "id": "ticket:ROCK-102",
-      "kind": "ticket",
-      "title": "Show import progress",
-      "url": "https://linear.app/acme/issue/ROCK-102",
-      "group": "my-tasks",
-      "subgroup": "In Review",
-      "extra": false,
-      "avatarUrl": null,
-      "identifier": "ROCK-102",
-      "status": "In Review",
-      "statusType": "started",
-      "assignee": "Me",
-      "mine": true,
-      "priority": "Medium",
-      "labels": [
-        {
-          "name": "ui",
-          "color": "#bb87ff"
-        }
-      ],
-      "description": "Show progress while a big import runs."
-    },
-    {
-      "id": "ticket:ROCK-103",
-      "kind": "ticket",
-      "title": "Write config docs",
-      "url": "https://linear.app/acme/issue/ROCK-103",
-      "group": "my-tasks",
-      "subgroup": "Todo",
-      "extra": false,
-      "avatarUrl": null,
-      "identifier": "ROCK-103",
-      "status": "Todo",
-      "statusType": "unstarted",
-      "assignee": "Me",
-      "mine": true,
-      "priority": "Low",
-      "labels": [],
-      "description": "Document every key in the config file."
-    },
-    {
-      "id": "ticket:ROCK-104",
-      "kind": "ticket",
-      "title": "Read config from the home folder",
-      "url": "https://linear.app/acme/issue/ROCK-104",
-      "group": "my-tasks",
-      "subgroup": "In Progress",
-      "extra": false,
-      "avatarUrl": null,
-      "identifier": "ROCK-104",
-      "status": "In Progress",
-      "statusType": "started",
-      "assignee": "Me",
-      "mine": true,
-      "priority": "Medium",
-      "labels": [
-        {
-          "name": "backend",
-          "color": "#4ea7fc"
-        }
-      ],
-      "description": "Read the config file from the home folder."
-    },
-    {
       "id": "ticket:ROCK-133",
       "kind": "ticket",
       "title": "Remove the old flag",
       "url": "https://linear.app/acme/issue/ROCK-133",
-      "group": "my-tasks",
-      "subgroup": "Done",
+      "group": "my-done",
+      "subgroup": null,
       "extra": false,
       "avatarUrl": null,
       "identifier": "ROCK-133",
@@ -693,106 +987,6 @@
       "priority": "Medium",
       "labels": [],
       "description": "Delete the old feature flag."
-    },
-    {
-      "id": "ticket:ROCK-140",
-      "kind": "ticket",
-      "title": "Port the importer",
-      "url": "https://linear.app/acme/issue/ROCK-140",
-      "group": "my-tasks",
-      "subgroup": "In Progress",
-      "extra": false,
-      "avatarUrl": null,
-      "identifier": "ROCK-140",
-      "status": "In Progress",
-      "statusType": "started",
-      "assignee": "Me",
-      "mine": true,
-      "priority": "Medium",
-      "labels": [],
-      "description": "Port the importer to the new API."
-    },
-    {
-      "id": "ticket:ROCK-110",
-      "kind": "ticket",
-      "title": "Clean up logging",
-      "url": "https://linear.app/acme/issue/ROCK-110",
-      "group": "open-todos",
-      "subgroup": null,
-      "extra": false,
-      "avatarUrl": null,
-      "identifier": "ROCK-110",
-      "status": "Todo",
-      "statusType": "unstarted",
-      "assignee": null,
-      "mine": false,
-      "priority": "Low",
-      "labels": [],
-      "description": "Remove the debug logging."
-    },
-    {
-      "id": "ticket:ROCK-105",
-      "kind": "ticket",
-      "title": "New layout for board cards",
-      "url": "https://linear.app/acme/issue/ROCK-105",
-      "group": "in-review",
-      "subgroup": null,
-      "extra": false,
-      "avatarUrl": null,
-      "identifier": "ROCK-105",
-      "status": "In Review",
-      "statusType": "started",
-      "assignee": "Kim",
-      "mine": false,
-      "priority": "Medium",
-      "labels": [
-        {
-          "name": "ui",
-          "color": "#bb87ff"
-        }
-      ],
-      "description": "New layout for the board cards."
-    },
-    {
-      "id": "ticket:ROCK-120",
-      "kind": "ticket",
-      "title": "Batch API calls",
-      "url": "https://linear.app/acme/issue/ROCK-120",
-      "group": "in-review",
-      "subgroup": null,
-      "extra": false,
-      "avatarUrl": "https://avatars.example.com/u/alex",
-      "identifier": "ROCK-120",
-      "status": "In Review",
-      "statusType": "started",
-      "assignee": "Alex",
-      "mine": false,
-      "priority": "High",
-      "labels": [
-        {
-          "name": "backend",
-          "color": "#4ea7fc"
-        }
-      ],
-      "description": "Batch API calls into groups of 50."
-    },
-    {
-      "id": "ticket:ROCK-121",
-      "kind": "ticket",
-      "title": "Fix the timezone bug",
-      "url": "https://linear.app/acme/issue/ROCK-121",
-      "group": "in-review",
-      "subgroup": null,
-      "extra": false,
-      "avatarUrl": null,
-      "identifier": "ROCK-121",
-      "status": "In Review",
-      "statusType": "started",
-      "assignee": "Sam",
-      "mine": false,
-      "priority": "Medium",
-      "labels": [],
-      "description": "Dates are off by a day in some zones."
     },
     {
       "id": "branch:acme/engine:feat/old-api",
@@ -958,42 +1152,6 @@
       "source": "pr:acme/rocket#151",
       "target": "pr:acme/rocket#150",
       "kind": "stack"
-    },
-    {
-      "id": "ticket-pr:ticket:ROCK-101->pr:acme/rocket#101",
-      "source": "ticket:ROCK-101",
-      "target": "pr:acme/rocket#101",
-      "kind": "ticket-pr"
-    },
-    {
-      "id": "ticket-pr:ticket:ROCK-102->pr:acme/rocket#102",
-      "source": "ticket:ROCK-102",
-      "target": "pr:acme/rocket#102",
-      "kind": "ticket-pr"
-    },
-    {
-      "id": "ticket-pr:ticket:ROCK-102->pr:acme/rocket#103",
-      "source": "ticket:ROCK-102",
-      "target": "pr:acme/rocket#103",
-      "kind": "ticket-pr"
-    },
-    {
-      "id": "ticket-pr:ticket:ROCK-104->pr:acme/rocket#106",
-      "source": "ticket:ROCK-104",
-      "target": "pr:acme/rocket#106",
-      "kind": "ticket-pr"
-    },
-    {
-      "id": "ticket-pr:ticket:ROCK-105->pr:acme/rocket#106",
-      "source": "ticket:ROCK-105",
-      "target": "pr:acme/rocket#106",
-      "kind": "ticket-pr"
-    },
-    {
-      "id": "ticket-pr:ticket:ROCK-120->pr:acme/rocket#301",
-      "source": "ticket:ROCK-120",
-      "target": "pr:acme/rocket#301",
-      "kind": "ticket-pr"
     }
   ]
 }
