@@ -49,17 +49,16 @@ function frameStep(item) {
   }
   return grow;
 }
-// The places a link may end on a framed card, relative to its bundle, each with its outward normal. Its outer side, at its
-// row, always; its frame's top when it is the first card or its column is the shorter one, and its bottom when it is the
-// last card or its column is the shorter one. A link never ends at the joint, under the other column.
+// The places a link may end on a framed card, relative to its bundle, each with its outward normal: its outer side at its
+// row, always; the frame's top only above its column's first card, and its bottom only below the last. A link never ends
+// at the joint, and no card's row is shared with another's. `grow` moves a shorter column's top and bottom edges.
 function outlineSpots(card, column, grow) {
   const outer = column.parentNode.children[0] === column; // tickets stand in the first column, PRs in the second
   const cx = card.dx + card.width / 2, row = card.dy + card.height / 2;
   const top = column.offsetTop - FRAME.top - grow, bottom = column.offsetTop + column.offsetHeight + FRAME.bottom + grow;
-  const short = column.classList.contains('short');
   const spots = [{ p: [outer ? column.offsetLeft - FRAME.side : column.offsetLeft + column.offsetWidth + FRAME.side, row], n: [outer ? -1 : 1, 0] }];
-  if (column.children[0] === card.cell || short) spots.push({ p: [cx, top], n: [0, -1] });
-  if (column.children[column.children.length - 1] === card.cell || short) spots.push({ p: [cx, bottom], n: [0, 1] });
+  if (column.children[0] === card.cell) spots.push({ p: [cx, top], n: [0, -1] });
+  if (column.children[column.children.length - 1] === card.cell) spots.push({ p: [cx, bottom], n: [0, 1] });
   return spots;
 }
 

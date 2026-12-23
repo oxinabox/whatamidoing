@@ -128,7 +128,7 @@ test('a framed card offers its outer side at its row, and the top or bottom of t
   const sides = (id) => r.get(id).spots.map((s) => s.n.join(','));
   assert.deepEqual(sides('T1'), ['-1,0', '0,-1'], 'the first ticket: its left side, and the top above it, not the joint');
   assert.deepEqual(sides('T2'), ['-1,0', '0,1'], 'the last ticket: its left side, and the bottom below it');
-  assert.deepEqual(sides('P1'), ['1,0', '0,-1', '0,1'], 'the PR column is the shorter one, so its top and bottom are free too');
+  assert.deepEqual(sides('P1'), ['1,0', '0,-1', '0,1'], 'the only PR is the first and the last, so its top and bottom are both free');
   assert.deepEqual(r.get('T1').spots[0].p, [r.get('T1').x, r.get('T1').row], 'the left side is the frame\'s outer edge, at the ticket\'s row');
 });
 
@@ -151,6 +151,14 @@ test('two PRs in one column that link to the same card on their right get two li
   const [, y1] = startOf(linkCurve(p1, other));
   const [, y2] = startOf(linkCurve(p2, other));
   assert.notEqual(y1, y2, 'their lines do not start at one place');
+});
+
+test('three tickets on two PRs, both PRs stacked on one card above: their two lines do not start at one place', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('T2', 'ticket'), card('T3', 'ticket'), card('P1', 'pr'), card('P2', 'pr')], [{ id: 'T1', tickets: ['T1', 'T2', 'T3'], prs: ['P1', 'P2'] }]));
+  const [p1, p2] = [view.seen.rects.get('P1'), view.seen.rects.get('P2')];
+  const above = { x: p1.x, y: p1.y - 500, width: 240, height: 100, row: p1.y - 450 };
+  assert.notDeepEqual(startOf(linkCurve(p1, above)), startOf(linkCurve(p2, above)), 'the lower PR does not leave from the upper PR\'s place');
 });
 
 const startOf = (curve) => curve.d.match(/^M(-?[\d.]+) (-?[\d.]+)/).slice(1).map(Number);
