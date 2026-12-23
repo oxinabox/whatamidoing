@@ -13,14 +13,18 @@ const ORIGIN = 'https://api.github.com';
 const NO_CHECKS = { passed: 0, skipped: 0, failed: [], failedCount: 0, running: [], runningCount: 0 };
 // Database ids grow with each run, as GitHub's do, so a later call of checkRun has a larger id.
 let runIds = 0;
-const checkRun = (name, status, conclusion = null, databaseId = (runIds += 1), checkSuite = undefined) => ({
-  __typename: 'CheckRun', databaseId, name, status, conclusion, checkSuite,
-});
 // The suite of a check run that a workflow made, as GitHub's checkSuite gives it: the app and the workflow run.
 const APP = { slug: 'github-actions', name: 'GitHub Actions', databaseId: 15 };
 const inWorkflow = (name, event, workflowId = 1) => ({ app: APP, workflowRun: { event, workflow: { databaseId: workflowId, name } } });
 // The suite of a check run that an app made without a workflow run: the app is the only name it has.
 const fromApp = (slug, name) => ({ app: { slug, name, databaseId: 9 }, workflowRun: null });
+// A check run whose app GitHub did not give, with or without a workflow run.
+const NO_APP = { app: null, workflowRun: null };
+const NO_APP_IN_WORKFLOW = { app: null, workflowRun: { event: 'push', workflow: { databaseId: 1, name: 'CI' } } };
+const DEFAULT_SUITE = inWorkflow('CI', 'push', 1);
+const checkRun = (name, status, conclusion = null, databaseId = (runIds += 1), checkSuite = DEFAULT_SUITE) => ({
+  __typename: 'CheckRun', databaseId, name, status, conclusion, checkSuite,
+});
 const statusContext = (context, state, createdAt = '2026-12-16T10:00:00Z') => ({ __typename: 'StatusContext', context, state, createdAt });
 
 // The rollup a fixture's `ci` and `checks` stand for. Each passed, skipped, failed or running check is one node.
@@ -117,13 +121,92 @@ const project = (node, selection) => Object.fromEntries(Object.entries(node)
 const commentFields = (args) => new RegExp(`comments\\(${args}\\)\\s*\\{\\s*totalCount\\s+pageInfo\\s*\\{\\s*hasNextPage\\s+endCursor\\s*\\}\\s*nodes\\s*\\{\\s*author\\s*\\{\\s*__typename\\s+login\\s*\\}\\s*\\}\\s*\\}`);
 const FIRST_COMMENTS = commentFields('first:\\s*100');
 const LATER_COMMENTS = commentFields('first:\\s*100,\\s*after:\\s*\\$cursor');
-// The checks must be asked for by run, with the fields that tell the latest run of a name, on the list and on the branch.
-const CHECK_RUNS = /contexts\(first: 100\)[\s\S]*checkSuite[\s\S]*workflowRun[\s\S]*databaseId[\s\S]*createdAt/;
+// The selection a field asks for in a query's text, as a tree. Arguments are skipped. Null when the field is not
+// in the query, or is a scalar with no selection.
+function selectionOf(query, field) {
+  const m = new RegExp(`\\b${field}\\b`).exec(query);
+  if (!m) return null;
+  let i = skipArgs(query, m.index + field.length);
+  while (/\s/.test(query[i])) i += 1;
+  return query[i] === '{' ? parseSet(query, i + 1).items : null;
+}
+function skipArgs(s, pos) {
+  let i = pos;
+  while (/\s/.test(s[i])) i += 1;
+  if (s[i] !== '(') return pos;
+  let depth = 0;
+  for (; i < s.length; i += 1) {
+    if (s[i] === '(') depth += 1;
+    else if (s[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+  }
+  throw new Error('unbalanced arguments in the query');
+}
+function parseSet(s, start) {
+  const items = [];
+  let pos = start;
+  for (;;) {
+    while (pos < s.length && /[\s,]/.test(s[pos])) pos += 1;
+    if (s[pos] === '}') return { items, pos: pos + 1 };
+    if (s.startsWith('...', pos)) {
+      const frag = /^\.\.\.\s*on\s+(\w+)\s*\{/.exec(s.slice(pos, pos + 80));
+      if (!frag) throw new Error(`cannot read the fragment at ${pos}`);
+      const inner = parseSet(s, pos + frag[0].length);
+      items.push({ frag: frag[1], sel: inner.items });
+      pos = inner.pos;
+      continue;
+    }
+    const field = /^\w+/.exec(s.slice(pos, pos + 80));
+    if (!field) throw new Error(`cannot read the query at ${pos}`);
+    pos = skipArgs(s, pos + field[0].length);
+    while (/\s/.test(s[pos])) pos += 1;
+    let sel = null;
+    if (s[pos] === '{') {
+      const inner = parseSet(s, pos + 1);
+      sel = inner.items;
+      pos = inner.pos;
+    }
+    items.push({ name: field[0], sel });
+  }
+}
+// Gives back a value with only the fields a selection asks for. A selected field the fake does not have is an error,
+// so a test cannot pass by leaving out a field the code reads. A fragment applies to nodes of its type only.
+function onlySelected(value, sel) {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map((v) => onlySelected(v, sel));
+  const out = {};
+  for (const item of sel) {
+    if (item.frag) {
+      if (value.__typename === item.frag) Object.assign(out, onlySelected(value, item.sel));
+      continue;
+    }
+    if (item.name === '__typename') {
+      out.__typename = value.__typename;
+      continue;
+    }
+    if (!(item.name in value)) throw new Error(`fake GitHub has no ${item.name} for ${value.__typename ?? 'this value'}`);
+    out[item.name] = item.sel ? onlySelected(value[item.name], item.sel) : value[item.name];
+  }
+  return out;
+}
+// Every statusCheckRollup in an answer is cut to what the query asks for, on any page.
+function projectRollups(query, data) {
+  const sel = selectionOf(query, 'statusCheckRollup');
+  if (!sel) return data;
+  const walk = (x) => {
+    if (Array.isArray(x)) return x.map(walk);
+    if (!x || typeof x !== 'object') return x;
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'statusCheckRollup' && v !== null ? onlySelected(v, sel) : walk(v)]));
+  };
+  return walk(data);
+}
 
-function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
+function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, failChecks = [], mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
   const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], checkPages: 0, inFlight: 0, maxInFlight: 0 };
   let searchExpect = null;
-  const graphql = async (query, vars = {}) => {
+  const answer = async (query, vars = {}) => {
     if (query.includes('search(')) {
       if (!query.includes('after: $cursor')) throw new Error('search query does not use its cursor');
       const first = Number(query.match(/search\([^)]*first: (\d+)/)[1]);
@@ -145,13 +228,11 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     }
     if (query.includes('nodes(ids')) {
       if (!FIRST_COMMENTS.test(query)) throw new Error('details query does not ask for the comment fields');
-      if (!CHECK_RUNS.test(query)) throw new Error('details query does not ask for the check runs');
       // A PR id the fake does not have answers null, as GitHub does for one that is gone.
       const selection = query.slice(query.indexOf('nodes(ids'), query.indexOf('commits('));
       return { nodes: vars.ids.map((id) => { const n = nodes.find((x) => x.id === id); return n ? project(n, selection) : null; }) };
     }
     if (query.includes('ref(qualifiedName')) {
-      if (!CHECK_RUNS.test(query)) throw new Error('branch query does not ask for the check runs');
       const repo = `${vars.owner}/${vars.name}`;
       log.branchAsks.push(`${repo} ${vars.branch}`);
       const found = branches.find((b) => b.repository.nameWithOwner === repo && b.name === vars.branch);
@@ -197,6 +278,7 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     if (query.includes('node(id: $id) { ... on Commit')) {
       if (!query.includes('contexts(first: 100, after: $cursor)')) throw new Error('checks query does not use its cursor');
       log.checkPages += 1;
+      if (failChecks.includes(vars.id)) throw new Error('GitHub answered 502');
       return { node: { statusCheckRollup: { contexts: takePage(more.checks ?? {}, vars.id, vars.cursor) } } };
     }
     throw new Error(`fake GitHub has no answer for: ${query.slice(0, 60)}`);
@@ -224,6 +306,8 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     }
     return { data, next };
   };
+  // What the code asks for is all the fake gives back, on the list, the branch and every later page.
+  const graphql = async (query, vars = {}) => projectRollups(query, await answer(query, vars));
   return { graphql, rest, log };
 }
 
@@ -886,6 +970,92 @@ test('checks from two apps with no workflow run are told apart by app name when 
 
   assert.deepEqual(prs[0].checks.failed, ['CI Tool / deploy', 'Other Tool / deploy']);
   assert.deepEqual([prs[1].checks.passed, prs[1].checks.failed], [1, ['deploy']]);
+});
+
+test('a check whose app GitHub did not give is never replaced, so its failure stays beside a pass of the same name', async () => {
+  const pages = [];
+  for (const [i, suite] of [NO_APP, NO_APP_IN_WORKFLOW].entries()) {
+    const fail = checkRun('build', 'COMPLETED', 'FAILURE', 10 + i, suite);
+    const pass = checkRun('build', 'COMPLETED', 'SUCCESS', 20 + i, suite);
+    pages.push(prWithChecks('FAILURE', [[fail, pass]], 340 + i), prWithChecks('FAILURE', [[pass, fail]], 350 + i));
+  }
+  const api = fakeGithub({ nodes: pages.map((p) => p.pr), more: { checks: Object.assign({}, ...pages.map((p) => p.more.checks)) } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  for (const p of prs) assert.deepEqual([p.checks.passed, p.checks.failedCount], [1, 1], `PR ${p.number}`);
+});
+
+test('a run with no database id is never replaced, so its failure stays beside a pass of the same job, in either order', async () => {
+  const noId = checkRun('build', 'COMPLETED', 'FAILURE', null, inWorkflow('CI', 'push', 1));
+  const pass = checkRun('build', 'COMPLETED', 'SUCCESS', 20, inWorkflow('CI', 'push', 1));
+  const noIdPass = checkRun('build', 'COMPLETED', 'SUCCESS', null, inWorkflow('CI', 'push', 1));
+  const failing = checkRun('build', 'COMPLETED', 'FAILURE', 10, inWorkflow('CI', 'push', 1));
+  const cases = [[noId, pass], [pass, noId], [noId, noIdPass], [noIdPass, noId], [failing, noIdPass], [noIdPass, failing]];
+  const built = cases.map((nodes, i) => prWithChecks('FAILURE', [nodes], 360 + i));
+  const api = fakeGithub({ nodes: built.map((p) => p.pr), more: { checks: Object.assign({}, ...built.map((p) => p.more.checks)) } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  for (const p of prs) assert.equal(p.checks.failedCount, 1, `PR ${p.number} lost its failure`);
+});
+
+test('two statuses reported at the same time: the worse one is kept, in either order', async () => {
+  const at = '2026-12-16T10:00:00Z';
+  const cases = [
+    [statusContext('ci/x', 'FAILURE', at), statusContext('ci/x', 'SUCCESS', at)],
+    [statusContext('ci/x', 'SUCCESS', at), statusContext('ci/x', 'FAILURE', at)],
+    [statusContext('ci/x', 'PENDING', at), statusContext('ci/x', 'SUCCESS', at)],
+    [statusContext('ci/x', 'SUCCESS', at), statusContext('ci/x', 'PENDING', at)],
+  ];
+  const built = cases.map((nodes, i) => prWithChecks('FAILURE', [nodes], 370 + i));
+  const api = fakeGithub({ nodes: built.map((p) => p.pr), more: { checks: Object.assign({}, ...built.map((p) => p.more.checks)) } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  const shape = prs.map((p) => [p.checks.failedCount, p.checks.runningCount, p.checks.passed]);
+  assert.deepEqual(shape, [[1, 0, 0], [1, 0, 0], [0, 1, 0], [0, 1, 0]]);
+});
+
+test('a status with no time is never replaced, so its failure stays beside a pass of the same context', async () => {
+  const at = '2026-12-16T10:00:00Z';
+  const cases = [
+    [statusContext('ci/y', 'FAILURE', null), statusContext('ci/y', 'SUCCESS', at)],
+    [statusContext('ci/y', 'SUCCESS', at), statusContext('ci/y', 'FAILURE', null)],
+  ];
+  const built = cases.map((nodes, i) => prWithChecks('FAILURE', [nodes], 380 + i));
+  const api = fakeGithub({ nodes: built.map((p) => p.pr), more: { checks: Object.assign({}, ...built.map((p) => p.more.checks)) } });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  for (const p of prs) assert.deepEqual([p.checks.passed, p.checks.failedCount], [1, 1], `PR ${p.number}`);
+});
+
+test('an extra checks page that fails leaves its PR with checks null, and the refresh goes on', async () => {
+  const broken = prWithChecks('FAILURE', [[checkRun('lint', 'COMPLETED', 'FAILURE')], [checkRun('more', 'COMPLETED', 'SUCCESS')]], 390);
+  const fine = prWithChecks('SUCCESS', [[checkRun('build', 'COMPLETED', 'SUCCESS')]], 391);
+  const api = fakeGithub({
+    nodes: [broken.pr, fine.pr],
+    more: { checks: { ...broken.more.checks, ...fine.more.checks } },
+    failChecks: ['COMMIT_pages_390'],
+  });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  // ci is still GitHub's own verdict; a null checks means no details, not no CI.
+  assert.deepEqual([prs[0].ci, prs[0].checks], ['FAILURE', null]);
+  assert.equal(prs[1].checks.passed, 1, 'the next PR still gets its checks');
+});
+
+test('a failed main request still fails the whole refresh', async () => {
+  const pr = prWithChecks('SUCCESS', [[checkRun('build', 'COMPLETED', 'SUCCESS')]], 392);
+  const api = fakeGithub({ nodes: [pr.pr], more: pr.more });
+  const failing = async (query, vars) => {
+    if (query.includes('nodes(ids')) throw new Error('GitHub answered 502');
+    return api.graphql(query, vars);
+  };
+
+  await assert.rejects(fetchGithub({ org: 'acme', graphql: failing, rest: api.rest }), /502/);
 });
 
 test('a base branch gets its checks from its head commit, a page at a time', async () => {
