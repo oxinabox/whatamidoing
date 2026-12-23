@@ -5,7 +5,9 @@
 /* global console, performance */
 import assert from 'node:assert/strict';
 import { createLayout, createPositionStore, savedOf } from '../../web/layout.js';
-import { makeBoard, layoutNode, singles, subgroupOf, worstRows, ROWS_MAX } from './sweep-board.js';
+import {
+  bundleLayoutNodes, bundleLinks, bundled, floatingInClouds, layoutNode, makeBoard, singles, subgroupOf, worstRows, ROWS_MAX,
+} from './sweep-board.js';
 import {
   assertFloatingPlaced, assertSettled, CALL_MS, memoryStorage, mount, settle,
 } from './sweep-helpers.js';
@@ -21,11 +23,11 @@ const SHARE_LIMIT = 0.985;
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
 function runSeed(env, seed) {
-  const board = makeBoard(seed);
+  const board = bundled(makeBoard(seed));
   const groups = board.groups;
-  const nodes = board.nodes.map(layoutNode);
+  const nodes = bundleLayoutNodes(board);
   const layout = createLayout({ reduced: true });
-  layout.setGraph(nodes, board.links, groups);
+  layout.setGraph(nodes, bundleLinks(board), groups);
   const stats = { seed, placeMs: 0, dragMoved: [], dragMs: 0, dragErr: 0, callMs: 0, rows: 0 };
 
   // Job A: place the board from nothing.
@@ -37,7 +39,8 @@ function runSeed(env, seed) {
   stats.rows = worstRows(nodes);
   assert.ok(stats.rows <= ROWS_MAX, `seed ${seed}: ${stats.rows} cards share an edge in one cluster after placing`);
 
-  // Job B: each card in turn, dragged 250 px and dropped. The board carries on from each drop to the next.
+  // Job B: each bundle in turn, dragged 250 px and dropped. The board carries on from each drop to the next.
+  const droppedFloats = new Set();
   nodes.forEach((n, i) => {
     const [dx, dy] = DIRS[i % DIRS.length];
     const before = new Map(nodes.map((m) => [m.id, { x: m.x, y: m.y }]));
@@ -49,6 +52,7 @@ function runSeed(env, seed) {
       stats.callMs = Math.max(stats.callMs, settle(layout));
     }
     layout.release(n);
+    if (n.group == null) droppedFloats.add(n.id);
     stats.callMs = Math.max(stats.callMs, settle(layout));
     stats.dragMs = Math.max(stats.dragMs, performance.now() - t0);
     const want = { x: sx + dx * DRAG, y: sy + dy * DRAG };
@@ -78,15 +82,19 @@ function runSeed(env, seed) {
     id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: subgroupOf(v.group, v.repo, k), width: 240, height: 130,
   }));
   const grownNodes = [...board.nodes, ...added];
-  const grown = mount(env, storage, { ...board, nodes: grownNodes, bundles: singles(grownNodes) });
-  assert.ok(same(grown.at), `seed ${seed}: an old card moved when new cards arrived`);
+  const grownBundles = [...board.bundles, ...singles(added)];
+  const grown = mount(env, storage, { ...board, nodes: grownNodes, bundles: grownBundles });
+  assert.ok(same(grown.at), `seed ${seed}: an old bundle moved when new cards arrived`);
   const stored = store.load().nodes;
-  const after = [...board.nodes.map(layoutNode), ...added.map(layoutNode)].map((n) => {
+  const after = [...bundleLayoutNodes(board), ...added.map(layoutNode)].map((n) => {
     const at = grown.at.get(n.id);
     return { ...n, x: at.x, y: at.y, tether: stored[n.id][3] };
   });
   assertSettled(after, groups, layout.away(), `seed ${seed} with three new cards`);
-  assertFloatingPlaced(after, groups, layout.away(), `seed ${seed} with three new cards`);
+  // A card with no group that the person dropped stays where it was dropped, even inside a cloud (layout.release keeps
+  // the dropped card in place). Every other one is outside the clouds.
+  const strays = floatingInClouds(after, groups, new Set(layout.away())).filter((id) => !droppedFloats.has(id));
+  assert.deepEqual(strays, [], `seed ${seed} with three new cards: a card with no group is inside a cloud`);
   return stats;
 }
 

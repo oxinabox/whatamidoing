@@ -95,6 +95,51 @@ export function layoutNode(data) {
   };
 }
 
+// The cards of each group and subgroup in runs of up to three, as bundles: the first card of a run of two or more is
+// its ticket, on the left, and the rest are PRs on the right. Cards with no group are runs too. The board keeps its
+// cards and links.
+export function bundled(board) {
+  const runs = new Map();
+  for (const n of board.nodes) {
+    const key = `${n.group}/${n.subgroup ?? ''}`;
+    runs.set(key, [...(runs.get(key) ?? []), n]);
+  }
+  const bundles = [];
+  for (const list of runs.values()) {
+    for (let i = 0; i < list.length; i += 3) {
+      const run = list.slice(i, i + 3);
+      const ticket = run.length > 1 ? [run[0].id] : [];
+      bundles.push({ id: run[0].id, tickets: ticket, prs: run.slice(ticket.length).map((n) => n.id) });
+    }
+  }
+  return { ...board, bundles };
+}
+
+// The layout's view of each bundle: its size as the page draws it (the columns side by side with their gaps), its
+// group and subgroup, and the placement fields, all at rest. The gaps are the ones canvas.css sets.
+const COLUMN_GAP = 16, CELL_GAP = 12;
+export function bundleLayoutNodes(board) {
+  const byId = new Map(board.nodes.map((n) => [n.id, n]));
+  return board.bundles.map((b) => {
+    const columns = [b.tickets, b.prs].filter((ids) => ids.length).map((ids) => ids.map((id) => byId.get(id)));
+    const width = columns.reduce((sum, col) => sum + Math.max(...col.map((n) => n.width)), 0) + COLUMN_GAP * (columns.length - 1);
+    const height = Math.max(...columns.map((col) => col.reduce((sum, n) => sum + n.height, 0) + CELL_GAP * (col.length - 1)));
+    const first = byId.get(b.tickets[0] ?? b.prs[0]);
+    return {
+      id: b.id, group: first.group, subgroup: first.subgroup ?? null, width, height, x: 0, y: 0, pinned: false, held: false, tether: 0,
+    };
+  });
+}
+
+// The links between bundles: a card's link from one bundle to another, with each end named by its bundle. A link inside
+// one bundle is left out: the layout pulls bundles, not cards.
+export function bundleLinks(board) {
+  const bundleOf = new Map(board.bundles.flatMap((b) => [...b.tickets, ...b.prs].map((id) => [id, b.id])));
+  return board.links
+    .map((l) => ({ ...l, source: bundleOf.get(l.source), target: bundleOf.get(l.target) }))
+    .filter((l) => l.source !== l.target);
+}
+
 export const rectOfNode = (n) => ({ x: n.x - n.width / 2, y: n.y - n.height / 2, width: n.width, height: n.height });
 
 // Two cards overlap when their rectangles share any area. Touching edges do not count.

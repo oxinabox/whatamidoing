@@ -139,12 +139,11 @@ export function mount(env, storage, board) {
     longest = Math.max(longest, performance.now() - t0);
   }
   const cards = root.children[0].children.find((c) => c.className === 'canvas-cards');
+  // Each bundle's centre, as the page draws it: its element's place and size.
   const at = new Map();
   for (const s of cards.children) {
     const m = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(s.style.transform);
-    const id = s.dataset.bundle;
-    const d = board.nodes.find((x) => x.id === id);
-    at.set(id, { x: Number(m[1]) + d.width / 2, y: Number(m[2]) + d.height / 2 });
+    at.set(s.dataset.bundle, { x: Number(m[1]) + s.offsetWidth / 2, y: Number(m[2]) + s.offsetHeight / 2 });
   }
   return { at, longest, blobs };
 }
