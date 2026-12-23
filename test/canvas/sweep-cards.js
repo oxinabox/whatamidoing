@@ -40,7 +40,7 @@ function runSeed(env, seed) {
   assert.ok(stats.rows <= ROWS_MAX, `seed ${seed}: ${stats.rows} cards share an edge in one cluster after placing`);
 
   // Job B: each bundle in turn, dragged 250 px and dropped. The board carries on from each drop to the next.
-  const droppedFloats = new Set();
+  const insideDrops = new Map(); // a card with no group dropped inside a cloud, and the place it was dropped
   nodes.forEach((n, i) => {
     const [dx, dy] = DIRS[i % DIRS.length];
     const before = new Map(nodes.map((m) => [m.id, { x: m.x, y: m.y }]));
@@ -52,9 +52,9 @@ function runSeed(env, seed) {
       stats.callMs = Math.max(stats.callMs, settle(layout));
     }
     layout.release(n);
-    if (n.group == null) droppedFloats.add(n.id);
     stats.callMs = Math.max(stats.callMs, settle(layout));
     stats.dragMs = Math.max(stats.dragMs, performance.now() - t0);
+    if (n.group == null && floatingInClouds(nodes, groups, new Set(layout.away())).includes(n.id)) insideDrops.set(n.id, { x: n.x, y: n.y });
     const want = { x: sx + dx * DRAG, y: sy + dy * DRAG };
     const err = Math.hypot(n.x - want.x, n.y - want.y);
     stats.dragErr = Math.max(stats.dragErr, err);
@@ -91,9 +91,13 @@ function runSeed(env, seed) {
     return { ...n, x: at.x, y: at.y, tether: stored[n.id][3] };
   });
   assertSettled(after, groups, layout.away(), `seed ${seed} with three new cards`);
-  // A card with no group that the person dropped stays where it was dropped, even inside a cloud (layout.release keeps
-  // the dropped card in place). Every other one is outside the clouds.
-  const strays = floatingInClouds(after, groups, new Set(layout.away())).filter((id) => !droppedFloats.has(id));
+  // A card with no group that the person dropped inside a cloud may stay there, but only where it was dropped
+  // (layout.release keeps it in place). Every other card with no group must be outside the clouds.
+  const at = new Map(after.map((n) => [n.id, n]));
+  const strays = floatingInClouds(after, groups, new Set(layout.away())).filter((id) => {
+    const drop = insideDrops.get(id);
+    return !(drop && Math.hypot(at.get(id).x - drop.x, at.get(id).y - drop.y) < 0.5);
+  });
   assert.deepEqual(strays, [], `seed ${seed} with three new cards: a card with no group is inside a cloud`);
   return stats;
 }
