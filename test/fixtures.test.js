@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { URL } from 'node:url';
+import { buildBoard } from '../src/model/board.js';
 
 const load = async (name) => JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 
@@ -547,4 +548,14 @@ test('a stale Linear snapshot: the board keeps the old nodes and records the err
   assert.deepEqual(boardStale.links.find((l) => l.id === BACKLOG_BLOCKER_LINK.id), BACKLOG_BLOCKER_LINK);
   assert.equal(boardStale.sources.linear.fetchedAt, '2026-12-22T09:56:00.000Z');
   assert.equal(typeof boardStale.sources.linear.error, 'string');
+});
+
+test('the input order does not matter: reversed tickets and PRs give the same bundles, in the same column order', () => {
+  const reversedLinear = JSON.parse(JSON.stringify(linear));
+  reversedLinear.data.issues.nodes.reverse();
+  const reversedGithub = JSON.parse(JSON.stringify(github));
+  reversedGithub.prs.reverse();
+  const built = buildBoard({ github: reversedGithub, linear: reversedLinear, errors: { github: null, linear: null }, now: board.builtAt });
+  assert.deepEqual(built.bundles, board.bundles);
+  assert.deepEqual(built.bundles.find((x) => x.id === 'ticket:ROCK-104').tickets, ['ticket:ROCK-104', 'ticket:ROCK-105']);
 });

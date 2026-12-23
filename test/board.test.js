@@ -131,11 +131,12 @@ const buildChanged = (edit) => {
 };
 const issueOf = (nodes, identifier) => nodes.find((i) => i.identifier === identifier);
 
-test("somebody else's ticket named In Review, with a PR waiting for a reviewer, is could-review by its name alone, even if completed", () => {
+test("somebody else's ticket named In Review but completed is not shown, and has no link", () => {
   const built = buildChanged((nodes) => {
     issueOf(nodes, 'ROCK-120').state = { name: 'In Review', type: 'completed' };
   });
-  assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-120').group, 'could-review');
+  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-120'), false);
+  assert.equal(built.links.some((l) => l.source === 'ticket:ROCK-120'), false);
 });
 
 test('a canceled blocker outside the cycle is not shown, and has no link', () => {
@@ -318,8 +319,8 @@ test('a chain of tickets and PRs is one bundle, and all of it shares its group a
   const built = boardOf({
     prs: [pr(1, mine), pr(2, mine), pr(3, mine)],
     issues: [
-      issue('ROCK-1', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(1, 2) } }),
       issue('ROCK-2', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(2, 3) } }),
+      issue('ROCK-1', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(1, 2) } }),
     ],
   });
   assert.deepEqual(bundleNamed(built, 'ticket:ROCK-1'), {
@@ -339,11 +340,15 @@ test('a PR sits by the average position of its tickets, so one shared between tw
   const built = boardOf({
     prs: [pr(1, mine), pr(2, mine), pr(3, mine)],
     issues: [
-      issue('ROCK-1', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(1, 3) } }),
       issue('ROCK-2', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(2, 3) } }),
+      issue('ROCK-1', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(1, 3) } }),
     ],
   });
-  assert.deepEqual(bundleNamed(built, 'ticket:ROCK-1').prs, ['pr:acme/rocket#1', 'pr:acme/rocket#3', 'pr:acme/rocket#2']);
+  assert.deepEqual(bundleNamed(built, 'ticket:ROCK-1'), {
+    id: 'ticket:ROCK-1',
+    tickets: ['ticket:ROCK-1', 'ticket:ROCK-2'],
+    prs: ['pr:acme/rocket#1', 'pr:acme/rocket#3', 'pr:acme/rocket#2'],
+  });
 });
 
 test('a PR with no ticket is a bundle of one, in its repo subgroup', () => {
@@ -453,4 +458,40 @@ test('a stack from a grouped PR is context: the PR under it, and the branch unde
   });
   assert.ok(linkOf(built, 'stack', 'pr:acme/rocket#10', 'pr:acme/rocket#11'));
   assert.ok(linkOf(built, 'stack', 'pr:acme/rocket#11', 'branch:acme/rocket:feat/base'));
+});
+
+test('a stack context PR does not bring in the blockers of its tickets: ROCK-9 is not shown', () => {
+  const built = boardOf({
+    prs: [pr(10, { ...mine, baseRefName: 'branch-11' }), pr(11)],
+    issues: [
+      issue('ROCK-8', { assignee: SAM, state: STARTED, attachments: { nodes: attachedTo(11) }, inverseRelations: { nodes: [blockedBy('ROCK-9', STARTED)] } }),
+    ],
+  });
+  assert.equal(nodeNamed(built, 'pr:acme/rocket#11').extra, true);
+  assert.equal(nodeNamed(built, 'ticket:ROCK-8').extra, true);
+  assert.equal(nodeNamed(built, 'ticket:ROCK-9'), undefined);
+});
+
+test('a blocked context ticket does not bring in the tickets it blocks: ROCK-5 is not shown', () => {
+  const built = boardOf({
+    issues: [
+      issue('ROCK-1', { assignee: ME, state: STARTED }),
+      issue('ROCK-4', { assignee: SAM, state: STARTED, inverseRelations: { nodes: [blockedBy('ROCK-1', STARTED)] } }),
+      issue('ROCK-5', { assignee: SAM, state: STARTED, inverseRelations: { nodes: [blockedBy('ROCK-4', STARTED)] } }),
+    ],
+  });
+  assert.equal(nodeNamed(built, 'ticket:ROCK-4').extra, true);
+  assert.equal(nodeNamed(built, 'ticket:ROCK-5'), undefined);
+});
+
+test('a context ticket does not bring in the stack of its PR: PR 8 is not shown', () => {
+  const built = boardOf({
+    prs: [pr(7, { baseRefName: 'branch-8' }), pr(8)],
+    issues: [
+      issue('ROCK-1', { assignee: ME, state: STARTED, inverseRelations: { nodes: [blockedBy('ROCK-2', STARTED)] } }),
+      issue('ROCK-2', { assignee: SAM, state: STARTED, attachments: { nodes: attachedTo(7) } }),
+    ],
+  });
+  assert.equal(nodeNamed(built, 'pr:acme/rocket#7').extra, true);
+  assert.equal(nodeNamed(built, 'pr:acme/rocket#8'), undefined);
 });
