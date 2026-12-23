@@ -8,6 +8,7 @@ import {
 } from './layout.js';
 import { createMinimap } from './minimap.js';
 import { linkName, loopBow, loopRoom } from './links.js';
+import { placeTip } from './cards.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const MIN_FOLLOW_K = 0.9; // a followed link ends at this zoom or more, so the titles stay readable
@@ -83,6 +84,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   let builtAt; // when the board on the screen was built
   let blobList = [], rects = new Map();
   let drawnK = null; // the zoom the cards, blobs and links were last drawn at
+  let zoomWritten = null; // the zoom last written to the hovered icon, so a pan writes nothing
+  let hoverIcon = null; // the last icon the pointer entered: its tip is the one that shows the zoom
   let hoverId = null, focusId = null; // card ids
   let dropped = false; // a press that moved: the click that ends it is swallowed
   let gesture = null; // the drag or pan in progress: { nodeId, cancel() }
@@ -229,6 +232,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // The world's transform, the minimap's frame and the edge hints. A pan or zoom stops here.
   function drawView() {
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+    if (view.k !== zoomWritten) { zoomWritten = view.k; hoverIcon?.style.setProperty('--zoom', String(view.k)); } // its tip reads it
     minimap.frame(view, size());
     drawHints();
   }
@@ -686,6 +690,13 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   }, { passive: false });
 
   // The active card is the hovered one, or else the focused one. Its links come to the front.
+  // A card's icon tip opens the way that keeps it in the window, once the pointer is on its icon.
+  root.addEventListener('pointerover', (e) => {
+    const icon = e.target.closest?.('.state, .reviewer, .comments');
+    if (!icon) return;
+    hoverIcon = icon;
+    placeTip(icon, view.k);
+  });
   root.addEventListener('pointerover', (e) => {
     const id = cardOf(e.target)?.id ?? null;
     if (id === hoverId) return;

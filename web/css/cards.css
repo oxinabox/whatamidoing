@@ -140,7 +140,7 @@
 }
 
 .badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-/* A round icon on its own colour, so it reads on every card colour. Its tooltip is the title attribute. */
+/* A round icon on its own colour, so it reads on every card colour. Its tooltip is a .tip, shown by CSS over it. */
 .state {
   position: relative;
   display: inline-flex;
@@ -249,7 +249,10 @@
 .reviewer-line { min-width: 0; overflow-wrap: anywhere; }
 
 /* One tip, over the icon the pointer is on, and only that one. It sits above its icon, stacks over the cards around
-   it, and never takes the pointer. A dragged board hides every tip. */
+   it, and never takes the pointer. A dragged board hides every tip. Its scale is 1 / zoom below zoom 1, so it keeps its
+   zoom-1 size on screen, and 1 above it, where it grows with the board. The zoom is --zoom on the icon: placeTip sets
+   it when the pointer enters, and the canvas updates the hovered icon on a zoom. placeTip in web/cards.js also turns the
+   tip to the other side when it would leave the window. */
 .tip {
   display: none;
   position: absolute;
@@ -262,13 +265,16 @@
   pointer-events: none;
   overflow-wrap: anywhere;
   line-height: 1.3;
+  transform-origin: left bottom;
+  transform: scale(calc(1 / min(var(--zoom, 1), 1)));
 }
+.tip.tip-right { left: auto; right: 0; transform-origin: right bottom; }
+.tip.tip-below { top: calc(100% + 6px); bottom: auto; transform-origin: left top; }
+.tip.tip-right.tip-below { transform-origin: right top; }
 .tip-line { display: block; }
 .state:hover > .tip,
 .reviewer:hover > .tip,
 .comments:hover > .tip { display: block; }
-.reviewer > .tip,
-.comments > .tip { left: auto; right: 0; }
 .canvas-root.dragging .tip { display: none; }
 
 /* The description for screen readers: read out, never shown. */

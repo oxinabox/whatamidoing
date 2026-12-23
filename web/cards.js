@@ -131,12 +131,36 @@ function icon(name) {
 }
 
 // A tooltip: one .tip-line per entry, so a state can show more lines later. It is shown by CSS only over its own icon.
-// It is aria-hidden: the card's name and description say the same things for a screen reader.
-function tip(lines) {
-  const box = el('span', 'tip');
+// It opens from its icon's left, or from the right for a reviewer or a count (end). It is aria-hidden: the card's name
+// and description say the same things for a screen reader.
+function tip(lines, end = 'left') {
+  const box = el('span', end === 'right' ? 'tip tip-right' : 'tip');
+  box.dataset.end = end;
   box.setAttribute('aria-hidden', 'true');
   for (const line of lines) box.append(el('span', 'tip-line', line));
   return box;
+}
+
+// Where a tip opens, from its box as it opens by default: above its icon, from its default corner. It opens below the
+// icon when it would leave the top of the window, and from the other corner when it would leave a side.
+export function tipPlacement(rect, end, win) {
+  let side = end;
+  if (end === 'left' && rect.right > win.width) side = 'right';
+  if (end === 'right' && rect.left < 0) side = 'left';
+  return { below: rect.top < 0, end: side };
+}
+
+// Run when the pointer enters an icon: sets the tip's zoom (--zoom, on the icon so only its tip restyles) and the
+// classes that keep the tip in the window. The zoom goes first, because it changes the tip's measured box.
+export function placeTip(icon, zoom, win = { width: globalThis.innerWidth, height: globalThis.innerHeight }) {
+  const box = icon.querySelector(':scope > .tip');
+  if (!box) return;
+  icon.style.setProperty('--zoom', String(zoom));
+  box.classList.remove('tip-below');
+  box.classList.toggle('tip-right', box.dataset.end === 'right');
+  const { below, end } = tipPlacement(box.getBoundingClientRect(), box.dataset.end, win);
+  box.classList.toggle('tip-right', end === 'right');
+  box.classList.toggle('tip-below', below);
 }
 
 // A round icon for one state, with its tooltip. A screen reader gets the card's name instead, so this is hidden.
@@ -193,7 +217,7 @@ function reviewers(list) {
     const mark = el('span', `mark mark--${verdict.cls}`);
     mark.setAttribute('aria-hidden', 'true');
     mark.append(icon(verdict.icon));
-    who.append(mark, tip([reviewText(review)]));
+    who.append(mark, tip([reviewText(review)], 'right'));
     row.append(who);
   }
   if (list.length) {
@@ -219,7 +243,7 @@ function fillPr(card, node) {
   const stats = el('span', 'stats');
   const comments = el('span', 'comments');
   const count = node.comments === 1 ? '1 comment' : `${node.comments} comments`;
-  comments.append(icon('bubble'), el('span', null, String(node.comments)), tip([count]));
+  comments.append(icon('bubble'), el('span', null, String(node.comments)), tip([count], 'right'));
   stats.append(el('span', null, `+${node.additions}`), el('span', null, `\u2212${node.deletions}`), comments);
   meta.append(stats);
 
