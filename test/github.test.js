@@ -68,7 +68,7 @@ const commentFields = (args) => new RegExp(`comments\\(${args}\\)\\s*\\{\\s*tota
 const FIRST_COMMENTS = commentFields('first:\\s*100');
 const LATER_COMMENTS = commentFields('first:\\s*100,\\s*after:\\s*\\$cursor');
 
-function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
+function fakeGithub({ nodes, issueCount, archivedRepos = [], branches = [], activity = {}, pageSize = 100, failRef = null, mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
   const log = { searchFirst: [], searchQueries: [], branchAsks: [], mergedFirst: [], restPaths: [], inFlight: 0, maxInFlight: 0 };
   let searchExpect = null;
   const graphql = async (query, vars = {}) => {
@@ -79,16 +79,18 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
       log.searchQueries.push(vars.q);
       if (first > 100) throw new Error(`search asked for ${first} PRs in one page`);
       if (vars.cursor !== searchExpect) throw new Error(`search asked with cursor ${vars.cursor}, expected ${searchExpect}`);
+      // As GitHub does, the search leaves out PRs of archived repos only when its text says archived:false.
+      const found = vars.q.includes('archived:false') ? nodes.filter((n) => !archivedRepos.includes(n.repository.nameWithOwner)) : nodes;
       const start = Number(vars.cursor ?? 0);
-      const end = Math.min(start + first, nodes.length);
+      const end = Math.min(start + first, found.length);
       searchExpect = String(end);
       const selection = query.slice(query.indexOf('nodes {'));
       return {
         viewer: { login: 'me-user' },
         search: {
-          issueCount: issueCount ?? nodes.length,
-          pageInfo: { hasNextPage: end < nodes.length, endCursor: String(end) },
-          nodes: nodes.slice(start, end).map((n) => project(n, selection)),
+          issueCount: issueCount ?? found.length,
+          pageInfo: { hasNextPage: end < found.length, endCursor: String(end) },
+          nodes: found.slice(start, end).map((n) => project(n, selection)),
         },
       };
     }
@@ -210,6 +212,32 @@ test('the PR search leaves out PRs in archived repos', async () => {
   await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
 
   assert.deepEqual(api.log.searchQueries, ['org:acme is:pr is:open archived:false']);
+});
+
+test('PRs of an archived repo are left out, and so are their base branches and pushes', async () => {
+  const repository = { name: 'old', nameWithOwner: 'acme/old', defaultBranchRef: { name: 'main' } };
+  const archivedBranch = {
+    repository,
+    name: 'feat/archived-base',
+    headCommit: { message: 'old work', author: { name: 'Ann', login: null, avatarUrl: null }, committedDate: '2026-12-14T08:00:00Z' },
+    ci: null,
+    mergedPr: null,
+  };
+  const live = toNode(fixture.prs[0]);
+  const archived = { ...toNode(fixture.prs[0]), id: 'PR_old', number: 700, headRefName: 'old-work', baseRefName: 'feat/archived-base', repository };
+  const api = fakeGithub({
+    nodes: [live, archived],
+    archivedRepos: ['acme/old'],
+    branches: [archivedBranch],
+    activity: { 'acme/old': [push('old-work', '2026-12-16T10:00:00Z')] },
+  });
+
+  const snapshot = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.deepEqual(snapshot.prs.map((p) => p.number), [101]);
+  assert.deepEqual(snapshot.branches, []);
+  assert.deepEqual(api.log.branchAsks, []);
+  assert.deepEqual(api.log.restPaths.filter((p) => p.includes('/repos/acme/old/')), []);
 });
 
 test('a branch is asked for only when no open PR has it as head, and not for the default branch', async () => {
