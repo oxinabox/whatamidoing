@@ -237,14 +237,23 @@ test('a reviewer or a comment count opens the tooltip with its own line, as a st
   }
 });
 
-test('a press keeps the tooltip shut until the button is released, whatever the pointer does: a 1 px move, then a drag', () => {
+test('a press that starts a drag keeps the tooltip shut until release, and a lost release ends the drag', () => {
   const { root, icons, tip } = setup();
   place(icons.a, 600, 400);
   hover(root, icons.a);
   assert.equal(isOpen(tip), true);
   root.dispatchEvent(new FakeEvent('pointerdown', { target: icons.a, button: 0, buttons: 1, pointerId: 2, ...at(icons.a), timeStamp: 0 }));
-  for (const dx of [1, 2, 9]) root.dispatchEvent(new FakeEvent('pointermove', { target: icons.a, relatedTarget: null, buttons: 1, ...at(icons.a, dx) }));
-  assert.equal(isOpen(tip), false, 'still held: nothing opens');
+  // The drag listens on the window and needs the pointer id, so the moves go there, as the browser sends them.
+  const windowMove = (dx, buttons) => env.window.dispatchEvent(new FakeEvent('pointermove', { pointerId: 2, buttons, ...at(icons.a, dx), timeStamp: dx }));
+  windowMove(1, 1);
+  assert.equal(root.classList.contains('dragging'), false, 'a 1 px move is under the slop: not a drag yet');
+  windowMove(9, 1);
+  assert.equal(root.classList.contains('dragging'), true, 'past the slop the card is being dragged');
+  for (const dx of [2, 9]) root.dispatchEvent(new FakeEvent('pointermove', { target: icons.a, relatedTarget: null, buttons: 1, ...at(icons.a, dx) }));
+  assert.equal(isOpen(tip), false, 'still held and dragging: nothing opens');
+  windowMove(10, 0); // the release was lost (the window lost focus): the drag ends, and nothing opens on the window
+  assert.equal(root.classList.contains('dragging'), false, 'a move with no button held ends the drag');
+  assert.equal(isOpen(tip), false, 'the lost release alone does not open it');
   root.dispatchEvent(new FakeEvent('pointermove', { target: icons.a, relatedTarget: null, buttons: 0, ...at(icons.a, 10) }));
-  assert.equal(isOpen(tip), true, 'released, and a real move over the icon opens it again');
+  assert.equal(isOpen(tip), true, 'a real move over the icon after the drag opens it again');
 });
