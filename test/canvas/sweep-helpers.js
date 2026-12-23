@@ -142,7 +142,7 @@ export function mount(env, storage, board) {
   const at = new Map();
   for (const s of cards.children) {
     const m = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(s.style.transform);
-    const id = s.firstChild.textContent;
+    const id = s.dataset.bundle;
     const d = board.nodes.find((x) => x.id === id);
     at.set(id, { x: Number(m[1]) + d.width / 2, y: Number(m[2]) + d.height / 2 });
   }

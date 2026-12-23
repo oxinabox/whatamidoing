@@ -1,0 +1,187 @@
+// A bundle on the canvas is one piece: its tickets in a column on the left, its PRs in a column on the right, and it moves
+// as one. Each card keeps its own rectangle, so links, focus and the link stops still belong to one card.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { installDom, FakeEvent } from './fake-dom.js';
+import { createCanvas } from '../../web/canvas.js';
+import { memoryStorage } from './sweep-helpers.js';
+
+const env = installDom();
+const KEY = 'whatamievendoing.canvas.3';
+const GROUPS = [{ id: 'my-in-progress', title: 'Mine' }, { id: 'could-review', title: 'Could review' }];
+const GAP = 16; // the gap between a bundle's two columns, as canvas.css sets it
+
+const card = (id, kind, extra = {}) => ({
+  id, kind, title: id, url: `https://example.test/${id}`, group: 'my-in-progress', subgroup: null, extra: false,
+  avatarUrl: null, width: 240, height: 100, ...extra,
+});
+const boardOf = (nodes, bundles, links = []) => ({ builtAt: '2026-12-22T10:00:00Z', sources: {}, groups: GROUPS, nodes, bundles, links });
+const link = (source, target) => ({ id: `stack:${source}->${target}`, source, target, kind: 'stack' });
+
+// A fresh canvas on `storage`. The rectangles the links are drawn at are kept in `seen`.
+function open(storage = memoryStorage()) {
+  const root = env.newRoot();
+  const seen = {};
+  const canvas = createCanvas({
+    root,
+    renderCard: (data) => {
+      const el = env.document.createElement('a');
+      el.className = 'card';
+      el.size = { width: data.width, height: data.height };
+      el.textContent = data.id;
+      return el;
+    },
+    createLinks: (svg, { onFollow }) => {
+      seen.follow = onFollow;
+      return { update: (o) => { seen.rects = o.rects; } };
+    },
+    createBlobs: () => ({ update() {} }),
+    storage,
+    reduced: true,
+  });
+  const cards = root.children[0].children.find((c) => c.className === 'canvas-cards');
+  const show = (board) => { canvas.show(board); env.runFrames(); };
+  return { canvas, root, cards, seen, storage, show };
+}
+
+const bundleOf = (cards, id) => cards.children.find((b) => b.dataset.bundle === id);
+const columnsOf = (bundle) => bundle.children;
+const cellsOf = (bundle) => columnsOf(bundle).flatMap((column) => column.children);
+const cardEl = (bundle, id) => cellsOf(bundle).find((cell) => cell.firstChild.textContent === id).firstChild;
+const topLeft = (el) => {
+  const m = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(el.style.transform);
+  return { x: Number(m[1]), y: Number(m[2]) };
+};
+const centreOf = (bundle) => {
+  const t = topLeft(bundle);
+  return { x: t.x + bundle.offsetWidth / 2, y: t.y + bundle.offsetHeight / 2 };
+};
+const sameCentre = (a, b) => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01;
+
+// Pointer events on one card, dragged by (dx, dy) and dropped.
+function dragCard(root, target, dx, dy) {
+  const at = { x: 700, y: 450 }; // away from the edge band, which pans the view
+  root.dispatchEvent(new FakeEvent('pointerdown', { pointerId: 1, button: 0, clientX: at.x, clientY: at.y, timeStamp: 0, target }));
+  env.window.dispatchEvent(new FakeEvent('pointermove', { pointerId: 1, clientX: at.x + 10, clientY: at.y, timeStamp: 10 }));
+  env.flush(16);
+  env.window.dispatchEvent(new FakeEvent('pointermove', { pointerId: 1, clientX: at.x + dx, clientY: at.y + dy, timeStamp: 20 }));
+  env.flush(32);
+  env.window.dispatchEvent(new FakeEvent('pointerup', { pointerId: 1, clientX: at.x + dx, clientY: at.y + dy, timeStamp: 40 }));
+  env.runFrames();
+}
+
+test('a bundle of two tickets and three PRs is one piece: tickets on the left, PRs on the right, centred on each other', () => {
+  const nodes = [card('T1', 'ticket'), card('T2', 'ticket'), card('P1', 'pr'), card('P2', 'pr'), card('P3', 'pr')];
+  const view = open();
+  view.show(boardOf(nodes, [{ id: 'T1', tickets: ['T1', 'T2'], prs: ['P1', 'P2', 'P3'] }]));
+
+  assert.equal(view.cards.children.length, 1, 'one layout item for the bundle');
+  const bundle = bundleOf(view.cards, 'T1');
+  assert.equal(columnsOf(bundle).length, 2);
+  assert.deepEqual(columnsOf(bundle)[0].children.map((c) => c.firstChild.textContent), ['T1', 'T2']);
+  assert.deepEqual(columnsOf(bundle)[1].children.map((c) => c.firstChild.textContent), ['P1', 'P2', 'P3']);
+  const r = view.seen.rects;
+  assert.ok(r.get('T1').x + r.get('T1').width + GAP === r.get('P1').x, 'the PRs sit one gap to the right of the tickets');
+  assert.ok(r.get('T2').x === r.get('T1').x, 'tickets share a column');
+  assert.ok(r.get('P3').x === r.get('P1').x, 'PRs share a column');
+  const centre = (ids) => ids.reduce((s, id) => s + r.get(id).y + r.get(id).height / 2, 0) / ids.length;
+  assert.ok(Math.abs(centre(['T1', 'T2']) - centre(['P1', 'P2', 'P3'])) < 0.01, 'the two columns are centred on each other');
+});
+
+test('a pair is one bundle: a ticket beside its PR, with no line in the bundle', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }], [link('T1', 'P1')]));
+  assert.equal(view.cards.children.length, 1);
+  const bundle = bundleOf(view.cards, 'T1');
+  assert.equal(bundle.offsetWidth, 240 + GAP + 240);
+  assert.equal(view.seen.rects.get('P1').x - view.seen.rects.get('T1').x, 240 + GAP);
+});
+
+test('a bundle of one card is just its card: one column, one cell', () => {
+  const view = open();
+  view.show(boardOf([card('P1', 'pr')], [{ id: 'P1', tickets: [], prs: ['P1'] }]));
+  const bundle = bundleOf(view.cards, 'P1');
+  assert.equal(columnsOf(bundle).length, 1);
+  assert.equal(bundle.offsetWidth, 240);
+  assert.equal(view.seen.rects.get('P1').width, 240);
+});
+
+test('dragging a card drags its whole bundle, whichever card it is', () => {
+  const view = open(memoryStorage());
+  view.storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [0, 0, false, 0] }, away: [] }));
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  const start = centreOf(bundleOf(view.cards, 'T1'));
+  const before = { t: { ...view.seen.rects.get('T1') }, p: { ...view.seen.rects.get('P1') } };
+  dragCard(view.root, cardEl(bundleOf(view.cards, 'T1'), 'P1'), 60, 0);
+  const moved = centreOf(bundleOf(view.cards, 'T1'));
+  assert.equal(moved.x - start.x, 60, 'dragged by the PR, the bundle moved with the pointer');
+  assert.equal(moved.y - start.y, 0);
+  const t = view.seen.rects.get('T1'), p = view.seen.rects.get('P1');
+  assert.equal(t.x - before.t.x, 60, 'the ticket moved with the bundle');
+  assert.equal(p.x - before.p.x, 60, 'and so did the PR');
+
+  const again = { t: { ...view.seen.rects.get('T1') }, p: { ...view.seen.rects.get('P1') } };
+  dragCard(view.root, cardEl(bundleOf(view.cards, 'T1'), 'T1'), 0, 60);
+  assert.equal(view.seen.rects.get('T1').y - again.t.y, 60, 'dragged by the ticket, the ticket moved down');
+  assert.equal(view.seen.rects.get('P1').y - again.p.y, 60, 'and the PR went down with it');
+});
+
+test('a link ends at the card it belongs to, which has its own rectangle inside the bundle', () => {
+  const view = open();
+  view.show(boardOf(
+    [card('T1', 'ticket'), card('P1', 'pr'), card('P2', 'pr')],
+    [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }, { id: 'P2', tickets: [], prs: ['P2'] }],
+    [link('P1', 'P2')],
+  ));
+  const r = view.seen.rects;
+  assert.notDeepEqual(r.get('P1'), r.get('T1'), 'the PR has its own rectangle, not the bundle');
+  assert.equal(r.get('P1').x, r.get('T1').x + 240 + GAP);
+  assert.equal(r.get('P2').width, 240);
+});
+
+test('a card added to a bundle on refresh joins its column, and the bundle keeps its place', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  const before = centreOf(bundleOf(view.cards, 'T1'));
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr'), card('P2', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1', 'P2'] }]));
+  const bundle = bundleOf(view.cards, 'T1');
+  assert.equal(view.cards.children.length, 1, 'still one bundle');
+  assert.ok(sameCentre(centreOf(bundle), before), 'the bundle is still centred where it was');
+  assert.equal(columnsOf(bundle)[1].children.length, 2, 'the PR column holds both PRs');
+  assert.ok(view.seen.rects.get('P2').y > view.seen.rects.get('P1').y, 'the new PR is under the first');
+});
+
+test('focus stays on a card in a bundle through a refresh that rebuilds it', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  const focused = cardEl(bundleOf(view.cards, 'T1'), 'P1');
+  focused.focus();
+  const changed = { ...card('P1', 'pr'), title: 'a new title' };
+  view.show(boardOf([card('T1', 'ticket'), changed], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  const now = cardEl(bundleOf(view.cards, 'T1'), 'P1');
+  assert.notEqual(now, focused, 'the card was rebuilt');
+  assert.equal(env.document.activeElement, now, 'the rebuilt card has the focus');
+});
+
+test('a bundle is saved under its id, and comes back where it was on reload', () => {
+  const storage = memoryStorage();
+  const first = open(storage);
+  first.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  dragCard(first.root, cardEl(bundleOf(first.cards, 'T1'), 'P1'), 80, 40);
+  const placed = centreOf(bundleOf(first.cards, 'T1'));
+  env.runFrames();
+  const saved = JSON.parse(storage.getItem(KEY));
+  assert.deepEqual(Object.keys(saved.nodes), ['T1'], 'one record, keyed by the bundle id');
+
+  const reload = open(storage);
+  reload.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  assert.ok(sameCentre(centreOf(bundleOf(reload.cards, 'T1')), placed), 'the bundle is where it was dropped');
+});
+
+test('saves under the old key are not read', () => {
+  const storage = memoryStorage();
+  storage.setItem('whatamidoing.canvas.2', JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [9000, 9000, true, 0] }, away: [] }));
+  const view = open(storage);
+  view.show(boardOf([card('T1', 'ticket')], [{ id: 'T1', tickets: ['T1'], prs: [] }]));
+  assert.ok(Math.abs(centreOf(bundleOf(view.cards, 'T1')).x - 9000) > 1, 'the bundle was not put where the old save said');
+});

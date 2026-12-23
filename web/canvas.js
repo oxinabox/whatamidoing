@@ -1,5 +1,6 @@
-// The board canvas. Cards float on one field with their groups drawn round them. This module owns the
-// view and the card positions, the only things it stores. It draws the board it is given and never changes it.
+// The board canvas. Bundles float on one field with their groups drawn round them. A bundle is one piece: its tickets
+// stand in a column on the left and its PRs in a column on the right. This module owns the view and the bundle
+// positions, the only things it stores. It draws the board it is given and never changes it.
 // One animation frame does all the work: the layout step, the view's ease or glide, and one paint.
 import {
   CENTRE_GROUP, blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots,
@@ -11,7 +12,7 @@ import { linkName } from './links.js';
 const NS = 'http://www.w3.org/2000/svg';
 const MIN_FOLLOW_K = 0.9; // a followed link ends at this zoom or more, so the titles stay readable
 const MIN_K = 0.1, MAX_K = 2;
-const EDGE = 56, EDGE_SPEED = 14; // px band at each edge that pans a dragged card, px per frame
+const EDGE = 56, EDGE_SPEED = 14; // px band at each edge that pans a dragged bundle, px per frame
 const ARROW = 70;
 const SLOP = 4; // px a press may move before it counts as a drag
 const LAYOUT_MS = 4; // layout work per frame; drawing gets the rest of the 8 ms
@@ -27,11 +28,13 @@ const mergeKeys = (base, theirs, mine) => [...new Set([
 ])];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
+// The cards of a bundle, the tickets' column first.
+const cardsOf = (item) => item.columns.flat();
 
 export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null }) {
   const store = createPositionStore(storage);
   const saved = store.load();
-  // Open tabs share one saved layout. `known` is each card's record as this tab has it, so it can tell what it has
+  // Open tabs share one saved layout. `known` is each bundle's record as this tab has it, so it can tell what it has
   // changed itself. `seen` is what storage last showed this tab, so it can tell what another tab has changed.
   const known = { ...saved.nodes }, seen = { ...saved.nodes };
   let knownView = saved.view ? { ...saved.view } : null;
@@ -39,22 +42,26 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   let view = saved.view ?? { x: 0, y: 0, k: 1 }; // until a start view is chosen, it is the default
   let viewSet = saved.view !== null && saved.view !== undefined;
   const back = [];
-  const items = new Map(); // id -> { data, node, slot, stopSig }
+  // A bundle is one layout item: its node is what is placed, and its element is what is drawn. A card is what the
+  // person sees, focuses and links to: it lives in its bundle's element, and its place there is read when the bundle
+  // is measured.
+  const items = new Map(); // bundle id -> { id, node, element, columns: [[card]], pose }
+  const cards = new Map(); // card id -> { id, data, element, cell, item, dx, dy, width, height, stopSig }
   let groups = [], links = [];
   let sources = null; // the board's account of its sources; null before the first board
   let builtAt; // when the board on the screen was built
   let blobList = [], rects = new Map();
   let drawnK = null; // the zoom the cards, blobs and links were last drawn at
-  let hoverId = null, focusId = null;
+  let hoverId = null, focusId = null; // card ids
   let dropped = false; // a press that moved: the click that ends it is swallowed
   let gesture = null; // the drag or pan in progress: { nodeId, cancel() }
-  let edgeTick = null; // set while a dragged card is at the edge of the screen
+  let edgeTick = null; // set while a dragged bundle is at the edge of the screen
   let anim = null, glideV = null;
   let frameId = 0, saveTimer = 0;
   let dirty = { nodes: false, view: false };
   let placing = false; // a board is being placed, hidden until it is drawn
   let revealing = false; // the board came to rest: the next drawing sets its places and shows it, in one frame
-  let dragging = false; // a card is being dragged: nothing is saved and no board is applied until it ends
+  let dragging = false; // a bundle is being dragged: nothing is saved and no board is applied until it ends
   let pendingBoard = null; // the newest board given during a drag, applied when the drag ends
   let lastFrame = null; // the time of the last frame, so easing runs on real time
   let runs = new Map(); // hint id -> what it does
@@ -67,7 +74,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   };
   const world = document.createElement('div');
   world.className = 'canvas-world';
-  // Stacking, bottom to top: blobs, links, blob titles, cards, then the front copies of active links.
+  // Stacking, bottom to top: blobs, links, blob titles, bundles, then the front copies of active links.
   const blobLayer = svgLayer(), lineLayer = svgLayer(), titleLayer = svgLayer(), frontLayer = svgLayer();
   const cardsLayer = document.createElement('div');
   cardsLayer.className = 'canvas-cards';
@@ -90,13 +97,15 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const r = root.getBoundingClientRect();
     return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k };
   };
-  const itemOf = (target) => {
-    const slot = target?.closest?.('.canvas-slot');
-    if (!slot) return null;
-    for (const item of items.values()) if (item.slot === slot) return item;
-    return null;
+  // The bundle and the card a target is in. A card's cell holds the card and its link stops.
+  const bundleOf = (target) => items.get(target?.closest?.('.canvas-bundle')?.dataset.bundle) ?? null;
+  const cardOf = (target) => cards.get(target?.closest?.('.canvas-cell')?.dataset.card) ?? null;
+  // A card's place: its bundle's place plus its offset inside the bundle, at the size it was measured.
+  const cardRect = (card) => {
+    const r = rectOf(card.item.node);
+    return { x: r.x + card.dx, y: r.y + card.dy, width: card.width, height: card.height };
   };
-  const nodeRect = (id) => (items.has(id) ? rectOf(items.get(id).node) : null);
+  const nodeRect = (id) => (cards.has(id) ? cardRect(cards.get(id)) : null);
   const screenOf = (r) => ({ x: r.x * view.k + view.x, y: r.y * view.k + view.y, width: r.width * view.k, height: r.height * view.k });
   const onScreen = (r) => {
     const s = screenOf(r), w = size();
@@ -148,31 +157,31 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (layout.busy() || anim || glideV || edgeTick || dirty.nodes) ask();
   }
 
-  // Cards, blobs, links and the minimap's cards. Runs only when a card moved or changed. A card's place is written
+  // Bundles, blobs, links and the minimap's cards. Runs only when a bundle moved or changed. A bundle's place is written
   // only when it differs from the last one written.
   function drawNodes() {
     const nodes = [];
     rects = new Map();
     drawnK = view.k;
     for (const item of items.values()) {
-      const { node, slot } = item;
+      const { node, element } = item;
       nodes.push(node);
       const pose = `translate(${node.x - node.width / 2}px, ${node.y - node.height / 2}px)`;
-      if (item.pose !== pose) { item.pose = pose; slot.style.transform = pose; }
-      rects.set(node.id, rectOf(node));
+      if (item.pose !== pose) { item.pose = pose; element.style.transform = pose; }
+      for (const card of cardsOf(item)) rects.set(card.id, cardRect(card));
     }
     if (revealing) {
       revealing = false;
-      for (const { slot } of items.values()) {
-        if (!slot.classList.contains('placing')) continue;
-        slot.classList.remove('placing');
-        slot.classList.add('arriving');
+      for (const { element } of items.values()) {
+        if (!element.classList.contains('placing')) continue;
+        element.classList.remove('placing');
+        element.classList.add('arriving');
       }
     }
     blobList = blobsFor(nodes, groups, new Set(layout.away()));
     blobs.update(blobList, view.k);
     lines.update({ links, rects, activeId: activeId(), scale: view.k });
-    minimap.cards([...items.values()].map(({ node }) => ({ rect: rectOf(node), group: node.group })));
+    minimap.cards([...cards.values()].map((card) => ({ rect: cardRect(card), group: card.item.node.group })));
   }
 
   // The world's transform, the minimap's frame and the edge hints. A pan or zoom stops here.
@@ -193,11 +202,13 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       if (meets(sr)) continue;
       targets.push({ id: `group:${g.id}`, label: g.title, x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => goGroup(g.id) });
     }
-    for (const { node, data } of items.values()) {
+    for (const item of items.values()) {
+      const { node } = item;
       if (!node.tether) continue;
       const sr = screenOf(rectOf(node));
       if (meets(sr)) continue;
-      targets.push({ id: `card:${node.id}`, label: clip(data.title), x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => jump(centreRect(rectOf(node), view.k, size())) });
+      const label = clip(cardsOf(item)[0].data.title);
+      targets.push({ id: `bundle:${node.id}`, label, x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => jump(centreRect(rectOf(node), view.k, size())) });
     }
     const spots = hintSpots(
       targets.map((t) => ({ id: t.id, x: t.x, y: t.y, w: HINT.pad + HINT.char * t.label.length })),
@@ -230,7 +241,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // The view is saved after a short pause, so a drag does not write on every move.
   // Never saves a drag in progress (the drop or cancel saves what it settles on), a board still being placed, or
   // anything before the first board. Only what this tab has changed is written, into what is stored at that moment.
-  // Only a board with every source good may forget a card: one of either kind may be missing because a source failed.
+  // Only a board with every source good may forget a bundle: one of either kind may be missing because a source failed.
   // Older never replaces newer. A tab with an older board than the newest one saved writes only what its person has
   // just `dragged`, and forgets nothing. And an automatic place never replaces one that another tab has saved since
   // this tab last read it: that one is taken over with the next board.
@@ -462,13 +473,13 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     return 0;
   }
 
-  // Card press: a plain click is left for the card's own link. Past SLOP it is a drag: the card follows the
-  // pointer, and at the edge the view pans with it, so the card stays under the pointer. A pointer cancel
-  // or a removed card ends the drag where the card is.
+  // Card press: a plain click is left for the card's own link. Past SLOP it is a drag of the card's bundle: the bundle
+  // follows the pointer, and at the edge the view pans with it, so the card stays under the pointer. A pointer cancel
+  // or a removed bundle ends the drag where the bundle is.
   function cardGesture(e, item) {
     const n = item.node, id = e.pointerId;
     const grab = toWorld(e.clientX, e.clientY);
-    let off; // from the pointer to the card, taken when the drag begins: a refresh may move the card under the press
+    let off; // from the pointer to the bundle, taken when the drag begins: a refresh may move the bundle under the press
     let pointer = { x: e.clientX, y: e.clientY };
     let moved = false;
     const place = () => {
@@ -499,15 +510,15 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         dragging = true;
         off = { x: n.x - grab.x, y: n.y - grab.y };
         layout.hold(n);
-        item.slot.classList.add('dragging');
+        item.element.classList.add('dragging');
         root.classList.add('dragging');
       }
       place();
       edgeTick = inBand() ? edge : null;
       paint('nodes');
     };
-    // A drop keeps the places the drag worked out. A cancel (pointer cancel, a new press, a removed card) puts every
-    // card back where the drag began. A board given during the drag is applied after either.
+    // A drop keeps the places the drag worked out. A cancel (pointer cancel, a new press, a removed bundle) puts every
+    // bundle back where the drag began. A board given during the drag is applied after either.
     const end = (ev, cancelled = false) => {
       if (ev.pointerId !== id) return;
       window.removeEventListener('pointermove', move);
@@ -517,7 +528,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       edgeTick = null;
       if (!moved) return;
       dragging = false;
-      item.slot.classList.remove('dragging');
+      item.element.classList.remove('dragging');
       root.classList.remove('dragging');
       if (cancelled) layout.cancel(n);
       else { swallowClick(); layout.release(n); }
@@ -602,7 +613,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     gesture?.cancel();
     dropped = false;
     const panning = e.button === 1 || spaceDown;
-    const item = panning ? null : itemOf(e.target);
+    const item = panning ? null : bundleOf(e.target);
     const blob = panning || item ? null : e.target.closest?.('[data-blob]');
     if (item) gesture = cardGesture(e, item);
     else if (blob) gesture = blobGesture(e, blob.getAttribute('data-blob'));
@@ -630,22 +641,22 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
   // The active card is the hovered one, or else the focused one. Its links come to the front.
   root.addEventListener('pointerover', (e) => {
-    const id = itemOf(e.target)?.node.id ?? null;
+    const id = cardOf(e.target)?.id ?? null;
     if (id === hoverId) return;
     hoverId = id;
     paint('nodes');
   });
   root.addEventListener('focusin', (e) => {
-    const item = itemOf(e.target);
-    if (!item) return;
-    focusId = item.node.id;
+    const card = cardOf(e.target);
+    if (!card) return;
+    focusId = card.id;
     paint('nodes');
-    const r = rectOf(item.node);
+    const r = cardRect(card);
     if (!refocusing && !onScreen(r)) animate(centreRect(r, view.k, size()));
   });
   root.addEventListener('focusout', (e) => {
-    const item = itemOf(e.target);
-    if (!item || itemOf(e.relatedTarget)?.node.id === item.node.id) return;
+    const card = cardOf(e.target);
+    if (!card || cardOf(e.relatedTarget)?.id === card.id) return;
     focusId = null;
     paint('nodes');
   });
@@ -673,19 +684,19 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
   // Each card's own links, as buttons after the card in the tab order: Tab goes card, its links, next card.
   // The link itself on the canvas takes no focus. Only the visible stops are rebuilt, and only when they change.
-  function syncStops(item) {
-    const mine = links.filter((l) => l.source === item.node.id || l.target === item.node.id);
+  function syncStops(card) {
+    const mine = links.filter((l) => l.source === card.id || l.target === card.id);
     const sig = mine.map((l) => `${l.id}|${linkName(l)}`).join('|');
-    if (sig === item.stopSig) return;
-    item.stopSig = sig;
-    const stops = item.slot.lastChild;
+    if (sig === card.stopSig) return;
+    card.stopSig = sig;
+    const stops = card.cell.lastChild;
     const focused = [...stops.children].find((b) => b === document.activeElement)?.dataset.link;
     stops.replaceChildren(...mine.map((link) => {
       const b = document.createElement('button');
       b.className = 'link-stop';
       b.dataset.link = link.id;
       b.textContent = linkName(link);
-      b.addEventListener('click', () => followLink(link, item.node.id));
+      b.addEventListener('click', () => followLink(link, card.id));
       return b;
     }));
     if (focused) refocus([...stops.children].find((b) => b.dataset.link === focused));
@@ -699,81 +710,146 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     refocusing = false;
   }
 
-  function mountSlot(data) {
-    const slot = document.createElement('div');
-    slot.className = 'canvas-slot';
+  // A bundle's element: its columns, and each card in its cell. The bundle is one layout item.
+  function mountBundle(bundle) {
+    const element = document.createElement('div');
+    element.className = 'canvas-bundle';
+    element.dataset.bundle = bundle.id;
+    if (placing) element.classList.add('placing'); // hidden like the others until the first placing is done
+    cardsLayer.append(element);
+    const node = {
+      id: bundle.id, group: bundle.group, subgroup: bundle.subgroup, width: 0, height: 0, x: 0, y: 0, pinned: false, tether: 0,
+    };
+    const item = { id: bundle.id, node, element, columns: [], pose: '' };
+    items.set(bundle.id, item);
+    return item;
+  }
+  // A card in a new cell: the card, then its link stops.
+  function mountCard(data) {
+    const cell = document.createElement('div');
+    cell.className = 'canvas-cell';
+    cell.dataset.card = data.id;
     const stops = document.createElement('div');
     stops.className = 'link-stops';
-    slot.append(renderCard(data), stops);
-    cardsLayer.append(slot);
-    return slot;
+    const element = renderCard(data);
+    cell.append(element, stops);
+    return { id: data.id, data, element, cell, item: null, dx: 0, dy: 0, width: 0, height: 0, stopSig: '' };
+  }
+  // A card whose data changed gets a new element. The one focused keeps the focus.
+  function replaceCard(card, data) {
+    const focused = card.element === document.activeElement;
+    const next = renderCard(data);
+    card.element.replaceWith(next);
+    card.element = next;
+    card.data = data;
+    if (focused) refocus(next);
+  }
+  // Puts a bundle's cards in its columns: the tickets on the left and the PRs on the right, with no column for none.
+  // A card that was focused in the bundle keeps the focus when it moves.
+  function arrange(item, columns) {
+    const focused = document.activeElement?.closest?.('.canvas-bundle') === item.element ? document.activeElement : null;
+    item.columns = columns;
+    item.element.replaceChildren(...columns.map((list) => {
+      const column = document.createElement('div');
+      column.className = 'canvas-column';
+      column.append(...list.map((card) => card.cell));
+      return column;
+    }));
+    for (const card of cardsOf(item)) card.item = item;
+    if (focused) refocus(focused);
   }
 
-  // Places the queued cards one at a time, each against the cards that have a place: a card still waiting is not a
-  // neighbour. Yields after each card.
-  function* placeWaiting(nodes, queue) {
+  // Places the queued bundles one at a time, each against the bundles that have a place: a bundle still waiting is not
+  // a neighbour. Yields after each bundle.
+  function* placeWaiting(nodes, queue, bundleLinks) {
     const waiting = new Set(queue);
     const placed = new Set(nodes.filter((n) => !waiting.has(n)).map((n) => n.id));
     while (queue.length) {
-      const node = takeNext(queue, placed, links);
-      const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, links, new Set(layout.away()));
+      const node = takeNext(queue, placed, bundleLinks);
+      const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, bundleLinks, new Set(layout.away()));
       node.x = spot.x;
       node.y = spot.y;
       node.tether = spot.tether;
       waiting.delete(node);
       placed.add(node.id);
-      items.get(node.id).slot.classList.add('arriving');
+      items.get(node.id).element.classList.add('arriving');
       yield;
     }
-    layout.separate(); // only now that every card has a place, so every card counts when a cloud's body is chosen
+    layout.separate(); // only now that every bundle has a place, so every bundle counts when a cloud's body is chosen
   }
 
-  // The board in: keeps every card whose data has not changed, adds new cards, removes gone ones.
+  // The board in: keeps every bundle whose cards have not changed, adds new bundles and cards, removes gone ones.
   // Saved positions come back exactly. A board with nothing saved is placed from nothing, hidden until it is done.
-  // Otherwise a new card goes to the free space nearest its repo, a card that changed its group or subgroup goes to its
-  // new one like a new card, cards that now lie on each other are moved apart, and nothing else moves.
+  // Otherwise a new bundle goes to the free space nearest its repo, a bundle that changed its group or subgroup goes to
+  // its new one like a new one, bundles that now lie on each other are moved apart, and nothing else moves.
   function show(board) {
     if (dragging) { pendingBoard = board; return; } // nothing changes under a drag: the drop applies it
     groups = board.groups;
     sources = board.sources ?? {};
     builtAt = board.builtAt;
-    const ids = new Set(board.nodes.map((n) => n.id));
-    if (gesture?.nodeId && !ids.has(gesture.nodeId)) gesture.cancel();
+    const data = new Map(board.nodes.map((n) => [n.id, n]));
+    const bundles = board.bundles.map((b) => {
+      const { group, subgroup } = data.get(b.tickets[0] ?? b.prs[0]);
+      const columns = [b.tickets, b.prs].map((ids) => ids.map((id) => data.get(id))).filter((list) => list.length);
+      return { id: b.id, group, subgroup: subgroup ?? null, columns };
+    });
+    const bundleIds = new Set(bundles.map((b) => b.id));
+    const cardIds = new Set(board.nodes.map((n) => n.id));
+    if (gesture?.nodeId && !bundleIds.has(gesture.nodeId)) gesture.cancel();
     for (const [id, item] of items) {
-      if (ids.has(id)) continue;
-      item.slot.remove();
+      if (bundleIds.has(id)) continue;
+      item.element.remove();
       items.delete(id);
     }
-    const added = new Set();
-    for (const data of board.nodes) {
-      const item = items.get(data.id);
-      if (item) {
-        if (sameJson(item.data, data)) continue;
-        const { node } = item;
-        const focused = item.slot.firstChild === document.activeElement;
-        item.slot.firstChild.replaceWith(renderCard(data));
-        if (focused) refocus(item.slot.firstChild);
-        item.data = data;
-        Object.assign(node, { group: data.group, subgroup: data.subgroup ?? null });
-        continue;
-      }
-      const node = {
-        id: data.id, group: data.group, subgroup: data.subgroup ?? null, width: 0, height: 0,
-        x: 0, y: 0, pinned: false, tether: 0,
-      };
-      const slot = mountSlot(data);
-      if (placing) slot.classList.add('placing'); // hidden like the others until the first placing is done
-      items.set(data.id, { data, node, slot, stopSig: '', pose: '' });
-      added.add(node);
+    for (const [id, card] of cards) {
+      if (cardIds.has(id)) continue;
+      card.cell.remove();
+      cards.delete(id);
     }
-    links = board.links.filter((l) => items.has(l.source) && items.has(l.target));
-    const nodes = board.nodes.map((d) => items.get(d.id).node); // the board's order, so placing is always the same
+    const added = new Set();
+    for (const bundle of bundles) {
+      let item = items.get(bundle.id);
+      if (!item) {
+        item = mountBundle(bundle);
+        added.add(item.node);
+      }
+      Object.assign(item.node, { group: bundle.group, subgroup: bundle.subgroup });
+      const before = cardsOf(item).map((c) => c.id).join();
+      let redrawn = false;
+      const columns = bundle.columns.map((list) => list.map((d) => {
+        const card = cards.get(d.id);
+        if (!card) {
+          const fresh = mountCard(d);
+          cards.set(d.id, fresh);
+          redrawn = true;
+          return fresh;
+        }
+        if (!sameJson(card.data, d)) {
+          replaceCard(card, d);
+          redrawn = true;
+        }
+        return card;
+      }));
+      if (redrawn || columns.flat().map((c) => c.id).join() !== before) arrange(item, columns);
+    }
+    links = board.links.filter((l) => cards.has(l.source) && cards.has(l.target));
+    // The layout pulls bundles together by the links between them. A link inside one bundle has nothing to pull.
+    const bundleLinks = links
+      .map((l) => ({ source: cards.get(l.source).item.id, target: cards.get(l.target).item.id }))
+      .filter((l) => l.source !== l.target);
     for (const item of items.values()) {
-      item.node.width = item.slot.offsetWidth;
-      item.node.height = item.slot.offsetHeight;
-      syncStops(item);
+      item.node.width = item.element.offsetWidth;
+      item.node.height = item.element.offsetHeight;
+      for (const card of cardsOf(item)) {
+        card.dx = card.cell.offsetLeft;
+        card.dy = card.cell.offsetTop;
+        card.width = card.element.offsetWidth;
+        card.height = card.element.offsetHeight;
+        syncStops(card);
+      }
     }
 
+    const nodes = bundles.map((b) => items.get(b.id).node); // the board's order, so placing is always the same
     layout.settle(); // a drop still easing goes where it was going first, so it cannot undo what is taken over
     const theirs = takeOver(); // never under a drag: the board waits for the drop
     for (const node of nodes) {
@@ -781,22 +857,22 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       if (!pos || !(added.has(node) || theirs.ids.has(node.id))) continue;
       [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
     }
-    // The saved group is the one baseline: a card now in another group or subgroup is placed there like a new one.
+    // The saved group is the one baseline: a bundle now in another group or subgroup is placed there like a new one.
     // One the person pulled out on a tether (dropped there, so pinned) stays, and only its arm goes to the new cloud.
     const moved = new Set(nodes.filter((n) => {
-      const home = known[n.id]?.[4]; // none: a new card, or an older save, which counts as unchanged
+      const home = known[n.id]?.[4]; // none: a new bundle, or an older save, which counts as unchanged
       return home !== undefined && home !== homeOf(n) && !(n.tether && n.pinned && n.group != null);
     }));
     for (const node of moved) Object.assign(node, { pinned: false, tether: 0 });
-    layout.setGraph(nodes, links, groups, theirs.away);
-    // A board with no saved place at all is placed from nothing, and again if a newer board comes meanwhile. A card
+    layout.setGraph(nodes, bundleLinks, groups, theirs.away);
+    // A board with no saved place at all is placed from nothing, and again if a newer board comes meanwhile. A bundle
     // with a saved place always gets it: then only the others are placed.
     if (!nodes.some((n) => known[n.id]) && (placing || nodes.length)) {
-      for (const { slot } of items.values()) slot.classList.add('placing');
+      for (const { element } of items.values()) element.classList.add('placing');
       placing = true;
       layout.placeAll(nodes);
     } else {
-      const work = placeWaiting(nodes, nodes.filter((n) => moved.has(n) || !known[n.id]));
+      const work = placeWaiting(nodes, nodes.filter((n) => moved.has(n) || !known[n.id]), bundleLinks);
       // A first placing that this board ends goes on hidden, a slice a frame: all at once would hold the page for a
       // second or more. Any other board is placed at once.
       if (placing) layout.run(work);

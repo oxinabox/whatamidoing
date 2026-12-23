@@ -4,17 +4,19 @@ import assert from 'node:assert/strict';
 import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas } from '../../web/canvas.js';
 import { GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
-import { makeBoard, mulberry32, overlappingPairs, subgroupOf } from './sweep-board.js';
+import { makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
 import { drawnFaults, memoryStorage } from './sweep-helpers.js';
 
 const env = installDom();
-const KEY = 'whatamidoing.canvas.2';
+const KEY = 'whatamievendoing.canvas.3';
 const GROUPS = [{ id: 'my-in-review', title: 'My tasks' }, { id: 'my-other-prs', title: 'In review' }, { id: 'could-pick-up', title: 'Open todos' }];
 
 const card = (id, group, height = 120, extra = {}) => ({
   id, kind: 'pr', title: id, url: `https://example.test/${id}`, group, subgroup: null, width: 240, height, ...extra,
 });
-const boardOf = (nodes, groups = GROUPS) => ({ builtAt: '2026-12-22T10:00:00Z', sources: {}, groups, nodes, links: [] });
+const boardOf = (nodes, groups = GROUPS) => ({ builtAt: '2026-12-22T10:00:00Z', sources: {}, groups, bundles: singles(nodes), nodes, links: [] });
+// The card element in a bundle of one: its only column's only cell.
+const cardIn = (bundle) => bundle.children[0].children[0].firstChild;
 
 // The canvas on a store that already holds `places` ({id: [x, y, pinned, tether]}), showing `board`.
 function open(board, places = null, storage = memoryStorage(), { run = true } = {}) {
@@ -40,10 +42,10 @@ function open(board, places = null, storage = memoryStorage(), { run = true } = 
   // Each card's centre as the page draws it.
   view.at = () => Object.fromEntries(world.children.map((s) => {
     const [, x, y] = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(s.style.transform);
-    const d = view.shown.nodes.find((n) => n.id === s.firstChild.textContent);
+    const d = view.shown.nodes.find((n) => n.id === s.dataset.bundle);
     return [d.id, [Number(x) + d.width / 2, Number(y) + d.height / 2]];
   }));
-  view.slot = (id) => world.children.find((s) => s.firstChild.textContent === id);
+  view.slot = (id) => world.children.find((s) => s.dataset.bundle === id);
   // The cards as the layout sees them, with the place and tether that are saved.
   view.nodes = () => view.shown.nodes.map((d) => {
     const [x, y] = view.at()[d.id];
@@ -189,7 +191,7 @@ test('a save from before groups were kept moves nothing', () => {
 
 test('a press that the refresh moves the card under still drags it from where it now is', () => {
   const view = open(boardOf(APART), APART_AT);
-  const down = new FakeEvent('pointerdown', { button: 0, pointerId: 1, clientX: 0, clientY: 200, target: view.slot('b').firstChild, timeStamp: 0 });
+  const down = new FakeEvent('pointerdown', { button: 0, pointerId: 1, clientX: 0, clientY: 200, target: cardIn(view.slot('b')), timeStamp: 0 });
   view.root.dispatchEvent(down);
   view.show(boardOf(change(APART, 'b', { group: 'my-in-review', subgroup: 'Todo' })));
   const moved = view.at().b;
@@ -320,7 +322,7 @@ function press(view, target, dx, dy) {
     env.runFrames();
   };
 }
-const drag = (view, id, dx, dy) => press(view, view.slot(id).firstChild, dx, dy)();
+const drag = (view, id, dx, dy) => press(view, cardIn(view.slot(id)), dx, dy)();
 
 // A card as the person left it: drawn there, and saved there with its pin and tether.
 function assertPlaced(view, id, record, { stored = record } = {}) {
@@ -403,7 +405,7 @@ test('a tab that was still placing does not replace what another tab has saved m
 test('a board that waited through a drag does not forget a card that a newer board has brought to another tab', () => {
   const a = open(builtAt(0, sourced(CARDS)), MINE_AT);
   const b = open(builtAt(0, sourced(CARDS)), null, a.storage);
-  const drop = press(b, b.slot('ticket:MINE').firstChild, -40, 30);
+  const drop = press(b, cardIn(b.slot('ticket:MINE')), -40, 30);
   b.show(builtAt(1, sourced(CARDS)));
   a.show(builtAt(2, sourced(LATER)));
   const record = saved(a.storage).nodes['pr:later'];
@@ -471,7 +473,7 @@ test('a board that arrives during a drag takes over the other tab after the drop
   const a = open(sourced(CARDS), MINE_AT);
   const b = open(sourced(CARDS), null, a.storage);
   drag(a, 'pr:mine', 40, 30);
-  const drop = press(b, b.slot('ticket:MINE').firstChild, -40, 30);
+  const drop = press(b, cardIn(b.slot('ticket:MINE')), -40, 30);
   b.show(sourced(CARDS));
   assert.deepEqual(b.at()['pr:mine'], [2400, 1500], 'nothing is taken over under a drag');
   drop();

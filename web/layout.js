@@ -1,14 +1,15 @@
-// Card layout for the canvas, in two jobs. Job A places a board that has nothing saved, from the inside out: the
-// cards of one repo settle as a loose cluster (d3-force), each cluster's outline becomes a solid piece placed in
-// its group, and the groups are placed last. It runs in slices, one per frame. Job B moves one card by hand with no
-// simulation: the held card follows the pointer, its direct links follow softly, and cards it really overlaps are
+// Bundle layout for the canvas, in two jobs. Job A places a board that has nothing saved, from the inside out: the
+// bundles of one repo settle as a loose cluster (d3-force), each cluster's outline becomes a solid piece placed in
+// its group, and the groups are placed last. It runs in slices, one per frame. Job B moves one bundle by hand with no
+// simulation: the held bundle follows the pointer, its direct links follow softly, and bundles it really overlaps are
 // pushed the shortest way. A drop is final, and an outline that would cross another is kept apart by a tether.
 // Job C moves a whole cloud by hand (placeAround): every piece's place is worked out from the drag's start alone, and
 // each is placed once. The board is made of pieces (piecesOf): a group's body, an away subgroup's cloud, a tethered
-// card, a card with no group. Whatever draws, pushes, saves or is checked reads those pieces.
-// New cards go to the free space nearest their repo. Also the pure helpers the canvas and the tests share: blob
+// bundle, a bundle with no group. Whatever draws, pushes, saves or is checked reads those pieces.
+// New bundles go to the free space nearest their repo. Also the pure helpers the canvas and the tests share: blob
 // membership, framing, edge hints and position storage.
-// Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, tether}; x and y are centres.
+// Nodes are plain objects {id, group, subgroup, width, height, x, y, pinned, tether}, one per bundle, with the bundle's
+// id; x and y are centres.
 // In the page d3 is the vendored global; under node --test it comes from the package.
 import { GROUP_PAD, SUB_PAD, hull } from './blobs.js';
 
@@ -1205,10 +1206,10 @@ export function hintSpots(targets, size, { inset = 16, height = 30, gap = 8, avo
   return spots;
 }
 
-// The storage key stays 'whatamidoing.canvas.2' so people keep their saved card positions.
-// The place a stored view and card positions live:
-// {view, nodes: {id: [x, y, pinned, tether, "group/subgroup"]}, away: ["group/sub"], builtAt: newest board saved}.
-export function createPositionStore(storage, key = 'whatamidoing.canvas.2') {
+// The place a stored view and bundle positions live. Version 3 is keyed by bundle, so the saves of version 2 are not read:
+// nearly every bundle changed its group.
+// {view, nodes: {bundleId: [x, y, pinned, tether, "group/subgroup"]}, away: ["group/sub"], builtAt: newest board saved}.
+export function createPositionStore(storage, key = 'whatamievendoing.canvas.3') {
   const empty = () => ({ view: null, nodes: {}, away: [] });
   return {
     load() {

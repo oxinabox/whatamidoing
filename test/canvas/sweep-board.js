@@ -8,6 +8,11 @@ import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 export const ROWS_WINDOW = 20; // px: cards whose top or left edges are this close count as sharing an edge
 export const ROWS_MAX = 3; // most cards of a cluster of 6 or more that may share one edge
 
+// The board's bundles when every card is a bundle of its own: a ticket alone, a PR alone, or a branch alone.
+export const singles = (nodes) => nodes.map((n) => ({
+  id: n.id, tickets: n.kind === 'ticket' ? [n.id] : [], prs: n.kind === 'ticket' ? [] : [n.id],
+}));
+
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
@@ -79,7 +84,7 @@ export function makeBoard(seed) {
     seen.add(key);
     links.push({ id: `blocked-by:${nodes[a].id}->${nodes[b].id}`, source: nodes[a].id, target: nodes[b].id, kind: 'blocked-by', resolved: false });
   }
-  return { groups: GROUPS, nodes, links };
+  return { groups: GROUPS, bundles: singles(nodes), nodes, links };
 }
 
 // The layout's view of a board card: a centre, a size and the placement fields, all at rest.

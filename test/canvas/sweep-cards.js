@@ -5,7 +5,7 @@
 /* global console, performance */
 import assert from 'node:assert/strict';
 import { createLayout, createPositionStore, savedOf } from '../../web/layout.js';
-import { makeBoard, layoutNode, subgroupOf, worstRows, ROWS_MAX } from './sweep-board.js';
+import { makeBoard, layoutNode, singles, subgroupOf, worstRows, ROWS_MAX } from './sweep-board.js';
 import {
   assertFloatingPlaced, assertSettled, CALL_MS, memoryStorage, mount, settle,
 } from './sweep-helpers.js';
@@ -77,7 +77,8 @@ function runSeed(env, seed) {
   ].map((v, k) => ({
     id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: subgroupOf(v.group, v.repo, k), width: 240, height: 130,
   }));
-  const grown = mount(env, storage, { ...board, nodes: [...board.nodes, ...added] });
+  const grownNodes = [...board.nodes, ...added];
+  const grown = mount(env, storage, { ...board, nodes: grownNodes, bundles: singles(grownNodes) });
   assert.ok(same(grown.at), `seed ${seed}: an old card moved when new cards arrived`);
   const stored = store.load().nodes;
   const after = [...board.nodes.map(layoutNode), ...added.map(layoutNode)].map((n) => {

@@ -1,6 +1,30 @@
 // A small stand-in for the browser, enough for canvas.js and minimap.js to run under node --test:
 // elements with children, classes, attributes and listeners, plus an animation-frame queue the test drives.
 const SVG_NS = 'http://www.w3.org/2000/svg';
+// A bundle's layout as canvas.css gives it: its columns side by side, each column's cells stacked, and the columns
+// centred on each other. The gaps are the ones canvas.css sets. The fake has no CSS, so the offsets are worked out here.
+const COLUMN_GAP = 16, CELL_GAP = 12;
+function bundleLayout(bundle) {
+  if (!bundle?.classList?.contains('canvas-bundle')) return null;
+  const columns = bundle.children.map((column) => {
+    const cells = column.children;
+    const width = Math.max(0, ...cells.map((c) => c.offsetWidth));
+    const height = cells.reduce((sum, c) => sum + c.offsetHeight, 0) + CELL_GAP * Math.max(0, cells.length - 1);
+    return { cells, width, height };
+  });
+  const height = Math.max(0, ...columns.map((c) => c.height));
+  const at = new Map();
+  let left = 0;
+  for (const column of columns) {
+    let top = (height - column.height) / 2;
+    for (const cell of column.cells) {
+      at.set(cell, { left, top });
+      top += cell.offsetHeight + CELL_GAP;
+    }
+    left += column.width + COLUMN_GAP;
+  }
+  return { width: Math.max(0, left - COLUMN_GAP), height, at };
+}
 
 class FakeEvent {
   constructor(type, props = {}) {
@@ -104,11 +128,24 @@ class FakeElement extends FakeTarget {
   }
 
   get offsetWidth() {
-    return this.size?.width ?? this.firstChild?.offsetWidth ?? 0;
+    if (this.size) return this.size.width;
+    if (this.classList.contains('canvas-bundle')) return bundleLayout(this).width;
+    return this.firstChild?.offsetWidth ?? 0;
   }
 
   get offsetHeight() {
-    return this.size?.height ?? this.firstChild?.offsetHeight ?? 0;
+    if (this.size) return this.size.height;
+    if (this.classList.contains('canvas-bundle')) return bundleLayout(this).height;
+    return this.firstChild?.offsetHeight ?? 0;
+  }
+
+  // Offsets are from the bundle element, as the browser gives them for a card's cell.
+  get offsetLeft() {
+    return bundleLayout(this.parentNode?.parentNode)?.at.get(this)?.left ?? 0;
+  }
+
+  get offsetTop() {
+    return bundleLayout(this.parentNode?.parentNode)?.at.get(this)?.top ?? 0;
   }
 
   getBoundingClientRect() {
