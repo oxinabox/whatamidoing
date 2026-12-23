@@ -10,7 +10,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 function bundleLayout(bundle) {
   if (!bundle?.classList?.contains('canvas-bundle')) return null;
   const framed = bundle.children.length === 2;
-  const gap = framed ? -3 : 12; // a framed column's cards overlap by their shared border
+  const gap = framed ? -FRAME.seam : 12; // a framed column's cards overlap by their shared border
   const columns = bundle.children.map((column, i) => {
     const cells = column.children;
     const width = Math.max(0, ...cells.map((c) => c.offsetWidth));

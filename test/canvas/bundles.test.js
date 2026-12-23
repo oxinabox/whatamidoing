@@ -118,7 +118,7 @@ test('the cards in a column touch: the card below overlaps the one above by thei
   const view = open();
   view.show(boardOf([card('T1', 'ticket'), card('T2', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1', 'T2'], prs: ['P1'] }]));
   const [top, below] = columnsOf(bundleOf(view.cards, 'T1'))[0].children;
-  assert.equal(below.offsetTop - top.offsetTop, 100 - 3, 'no gap between them: the next card starts 3 px above the foot of this one');
+  assert.equal(below.offsetTop - top.offsetTop, 100 - FRAME.seam, 'no gap between them: the next card starts 3 px above the foot of this one');
 });
 
 test('where the columns of a bundle differ in height, the shorter one is marked short and the bundle carries the step', () => {

@@ -30,7 +30,9 @@ const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 // The cards of a bundle, the tickets' column first.
 const cardsOf = (item) => item.columns.flat();
 // The frame round a bundle's two columns, in px outside each column's box: the margins canvas.css gives the columns.
-export const FRAME = { side: 7, top: 7, bottom: 15 };
+// The frame round a two-column bundle, in px: its reach past each column, the 1 px its two halves overlap at the joint, and the
+// 3 px border the cards share (the card border of the theme). canvas.css reads them from the --frame-* variables set in arrange.
+export const FRAME = { side: 6, top: 6, bottom: 12, join: 1, seam: 3 };
 // Where the two columns of a bundle differ in height, the shorter one steps (canvas.css): its frame grows to the taller's
 // when the step is under STEP_MIN px, else the frame curves inwards at the step. The columns are centred on each other, so
 // the step is the same at the top and at the bottom: half the difference in height.
@@ -784,6 +786,8 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
   function arrange(item, columns) {
     item.columns = columns;
+    item.element.classList.toggle('framed', columns.length === 2);
+    for (const [k, v] of Object.entries(FRAME)) item.element.style.setProperty(`--frame-${k}`, `${v}px`);
     item.element.replaceChildren(...columns.map((list) => {
       const column = document.createElement('div');
       column.className = 'canvas-column';

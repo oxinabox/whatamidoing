@@ -13,19 +13,26 @@ test('a token that holds a whole border is the whole value where the canvas uses
   for (const line of uses) assert.match(line.trim(), /^border(-top|-right|-bottom|-left)?: var\(--[\w-]+\);$/);
 });
 
-test('only a bundle with two columns has a frame, and the frame takes a press, which drags the bundle', () => {
+test('only a framed bundle has a frame, and the frame takes a press, which drags the bundle', () => {
   const framed = [...css('canvas.css').matchAll(/([^{}]+)\{[^}]*\}/g)].map((m) => m[1].trim()).filter((s) => s.includes('::before'));
   assert.ok(framed.length > 0, 'the frame is drawn');
-  for (const selector of framed) assert.match(selector, /:has\(\.canvas-column \+ \.canvas-column\)/, selector);
+  for (const selector of framed) assert.match(selector, /^\.framed /, selector);
   assert.match(css('canvas.css'), /\.canvas-column::before\s*\{[^}]*pointer-events:\s*auto/);
+  assert.doesNotMatch(css('canvas.css'), /:has\(/, 'the class says it, so no selector asks the browser');
 });
 
 test('the cards of a framed column touch: the card after the first overlaps the one above by its border, with no shadow or bob', () => {
   const rules = css('canvas.css');
-  assert.match(rules, /:has\(\.canvas-column \+ \.canvas-column\) \.canvas-cell \+ \.canvas-cell \{[^}]*margin-top: -3px/);
-  const framedCard = rules.match(/:has\(\.canvas-column \+ \.canvas-column\) \.canvas-cell > \.card \{([^}]*)\}/)?.[1] ?? '';
+  assert.match(rules, /\.framed \.canvas-cell \+ \.canvas-cell \{[^}]*margin-top: calc\(-1 \* var\(--frame-seam\)\)/);
+  const framedCard = rules.match(/\.framed \.canvas-cell > \.card \{([^}]*)\}/)?.[1] ?? '';
   assert.match(framedCard, /box-shadow: none/);
   assert.match(framedCard, /animation: none/);
+});
+
+test('the frame\'s numbers are the variables the canvas sets, not literals in the CSS', () => {
+  const rules = css('canvas.css');
+  for (const literal of [/margin: 7px/, /-7px/, /-15px/, /margin-top: -3px/]) assert.doesNotMatch(rules, literal);
+  assert.match(rules, /var\(--frame-side\)/);
 });
 
 test('the frame steps where the columns differ: the tall column\'s joint is round, the short one\'s is square, and the short one curves at each step', () => {

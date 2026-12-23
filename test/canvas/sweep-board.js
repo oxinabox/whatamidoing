@@ -144,7 +144,7 @@ export function bundleLayoutNodes(board) {
     const leftLoops = board.links.some((l) => l.kind === 'blocked-by' && b.tickets.includes(l.source) && b.tickets.includes(l.target));
     const width = columns.reduce((sum, col) => sum + Math.max(...col.map((n) => n.width)), 0) + (framed ? 2 * FRAME.side : 0)
       + (loops ? LOOP_ROOM : 0) + (leftLoops ? LOOP_ROOM : 0);
-    const height = Math.max(...columns.map((col) => col.reduce((sum, n) => sum + n.height, 0) + (framed ? -3 : 12) * (col.length - 1)))
+    const height = Math.max(...columns.map((col) => col.reduce((sum, n) => sum + n.height, 0) + (framed ? -FRAME.seam : 12) * (col.length - 1)))
       + (framed ? FRAME.top + FRAME.bottom : 0);
     const first = byId.get(b.tickets[0] ?? b.prs[0]);
     return {
