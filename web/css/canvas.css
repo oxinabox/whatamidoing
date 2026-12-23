@@ -75,34 +75,31 @@
   position: absolute;
   top: calc(-1 * var(--frame-top) - var(--grow, 0px));
   bottom: calc(-1 * var(--frame-bottom) - var(--grow, 0px));
+  left: calc(-1 * var(--frame-side));
+  right: calc(-1 * var(--frame-side));
   background: var(--ink);
   z-index: -2;
   pointer-events: auto; /* the frame takes a press, which drags the bundle */
 }
-.framed .canvas-column:first-child::before {
-  left: calc(-1 * var(--frame-side));
-  right: calc(-1 * var(--frame-join)); /* a pixel under the next column, so no seam shows */
-  border-radius: var(--bundle-radius) var(--joint) var(--joint) var(--bundle-radius);
-}
-.framed .canvas-column:last-child::before {
-  left: calc(-1 * var(--frame-join));
-  right: calc(-1 * var(--frame-side));
-  border-radius: var(--joint) var(--bundle-radius) var(--bundle-radius) var(--joint);
-}
+/* Each column's frame reaches the same distance past the joint as on its other sides, behind the next column's cards, so the
+   taller one keeps its thickness above and below the joint. */
+.framed .canvas-column:first-child::before { border-radius: var(--bundle-radius) var(--joint) var(--joint) var(--bundle-radius); }
+.framed .canvas-column:last-child::before { border-radius: var(--joint) var(--bundle-radius) var(--bundle-radius) var(--joint); }
 .framed .canvas-column.short::after {
   content: '';
   position: absolute;
   z-index: -1;
   top: calc(-1 * var(--frame-top) - var(--fillet) - var(--grow, 0px));
   bottom: calc(-1 * var(--frame-bottom) - var(--fillet) - var(--grow, 0px));
-  width: var(--fillet);
+  width: calc(var(--fillet) + var(--frame-join));
   pointer-events: none;
+  /* The curve starts at the taller frame's edge, and each end overlaps both frames by the join, so no hairline shows. */
   background:
-    radial-gradient(circle at var(--side) 0, transparent calc(var(--fillet) - .5px), var(--ink) var(--fillet)) top / 100% var(--fillet) no-repeat,
-    radial-gradient(circle at var(--side) 100%, transparent calc(var(--fillet) - .5px), var(--ink) var(--fillet)) bottom / 100% var(--fillet) no-repeat;
+    radial-gradient(circle at var(--side) 0, transparent calc(var(--fillet) - .5px), var(--ink) var(--fillet)) top / 100% calc(var(--fillet) + var(--frame-join)) no-repeat,
+    radial-gradient(circle at var(--side) 100%, transparent calc(var(--fillet) - .5px), var(--ink) var(--fillet)) bottom / 100% calc(var(--fillet) + var(--frame-join)) no-repeat;
 }
-.framed .canvas-column.short:first-child::after { right: 0; --side: 0%; }
-.framed .canvas-column.short:last-child::after { left: 0; --side: 100%; }
+.framed .canvas-column.short:first-child::after { right: calc(var(--frame-side) - var(--frame-join)); --side: 0%; }
+.framed .canvas-column.short:last-child::after { left: calc(var(--frame-side) - var(--frame-join)); --side: 100%; }
 .canvas-bundle, .canvas-column { pointer-events: none; }
 .canvas-cell { position: relative; pointer-events: auto; }
 /* A focused card's link buttons hang over the card below it, so the card comes above its neighbour. */
