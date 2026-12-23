@@ -536,3 +536,19 @@ test('exact reproduction 1: the middle of three clouds widens between pinned out
   layout.separate();
   assert.deepEqual(crossingPairs(nodes, three), []);
 });
+
+// Codex's round 4 checker inputs: a detached subgroup, and a refresh that removes part of a cloud.
+test('codex 3: a detached subgroup moved wholly inside its parent body is an overlap the checker counts', () => {
+  const g = (id, x, y, sub) => ({ id, group: 'G', subgroup: sub, x, y, width: 240, height: 120, pinned: true, tether: 0 });
+  const before = [g('p', -600, 0, 'p'), g('q', 600, 0, 'q'), g('x', 0, 1000, 'x')];
+  const after = [before[0], before[1], { ...before[2], y: 0 }];
+  const away = new Set(['G/x']);
+  assert.deepEqual(newOverlaps(before, after, groups('G'), away, away), ['G|G/x']);
+});
+
+test('codex 4: a refresh that removes a bundle from a cloud does not hide the crossing that cloud still makes', () => {
+  const b = (id, group, x, y) => ({ id, group, subgroup: null, x, y, width: 240, height: 120, pinned: true, tether: 0 });
+  const before = [b('a1', 'G', 0, 0), b('a2', 'G', 0, 350), b('c', 'H', 350, 0)];
+  const after = [before[0], before[2]];
+  assert.deepEqual(newOverlaps(before, after, groups('G', 'H')), ['G|H']);
+});

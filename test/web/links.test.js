@@ -89,6 +89,9 @@ test('three cards in a column: the loop over two cards bows further, and the loo
   const cards = { P201: rect(0, 0, 240, 120), P202: rect(0, 132, 240, 120), P203: rect(0, 264, 240, 120) };
   const inner = linkCurve(cards.P202, cards.P201, loopBow(0));
   const outer = linkCurve(cards.P203, cards.P201, loopBow(1));
+  // Held at zoom 1, where the hit stroke is HIT_PX / 2 = 12 px on screen and 12 world units. At zoom 0.1 the stroke is 120
+  // world units wide, so the inner loop lies within the outer one's stroke: nobody picks one out there, and this test
+  // makes no claim about it.
   const CLICK_HALF = 12; // half of the hit stroke, HIT_PX / 2 in web/links.js
   const near = (p, pts) => Math.min(...pts.map(([x, y]) => Math.hypot(x - p[0], y - p[1])));
   assert.ok(near(inner.mid, sample(outer.d)) > CLICK_HALF, 'the inner loop\'s widest point is not under the outer loop');

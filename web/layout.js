@@ -591,8 +591,8 @@ function cornerRight(list) {
 // A body's parts, once its bundles are apart: each subgroup as a cloud of its own, and each bundle with no subgroup.
 function partsOf(body) {
   return [
-    ...subgroupsOf(body.bundles).map((s) => ({ bundles: body.bundles.filter((n) => n.subgroup === s), pad: SUB_PAD })),
-    ...body.bundles.filter((n) => !n.subgroup).map((n) => ({ bundles: [n], pad: 0 })),
+    ...subgroupsOf(body.bundles).map((s) => ({ bundles: body.bundles.filter((n) => n.subgroup === s), pad: SUB_PAD, group: body.group })),
+    ...body.bundles.filter((n) => !n.subgroup).map((n) => ({ bundles: [n], pad: 0, group: body.group })),
   ];
 }
 
@@ -608,6 +608,9 @@ const changedOf = (p) => p.forced === true || p.bundles.some((n) => n.changed);
 
 // A bundle at the size it was saved at, so what lay inside a cloud before a refresh is still known.
 const wasOf = (n) => ({ ...n, width: n.was?.width ?? n.width, height: n.was?.height ?? n.height });
+
+// A piece as it is drawn: its padding, and each bundle's place and size. Two pieces with the same key draw the same outline.
+const outlineOf = (p) => `${p.pad}|${p.bundles.map((n) => [n.id, n.x, n.y, n.width, n.height].join()).sort().join(';')}`;
 
 // The order a refresh places pieces in: pinned first, then the ones that changed, then the tallest, then by id.
 function orderPieces(pieces) {
@@ -644,7 +647,8 @@ function placeInOrder(pieces, outlines = true, obstacles = []) {
     const { bundles, pad } = piece;
     const solid = pad || piece.kind === 'float' ? solidOf(bundles.map(rectOf), pad) : rectShape(rectOf(bundles[0]));
     const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
-    const outlineHit = (dx, dy, q) => !(q.fixed && q.dropInto.has(piece.id)) && (outlines || (pad && q.pad)) && clash({ ...solid, x: solid.x + dx, y: solid.y + dy }, q.solid);
+    // A loose card dropped inside a group's cloud was dropped into that group: any cloud of the group may cover it.
+    const outlineHit = (dx, dy, q) => !(q.fixed && piece.kind !== 'tethered' && q.dropInto.has(piece.group)) && (outlines || (pad && q.pad)) && clash({ ...solid, x: solid.x + dx, y: solid.y + dy }, q.solid);
     const stays = piece.fixed || (changedOf(piece)
       ? !placed.some((q) => bundleHit(0, 0, q) || outlineHit(0, 0, q))
       : !placed.some((q) => bundleHit(0, 0, q) || (q.changed && outlineHit(0, 0, q))));
@@ -1037,13 +1041,15 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       if (cloud) layout.cancelBlob(); // a refresh ends a cloud drag that has not been dropped: the bundles go back
       else if (!held) settleAtGoals(); // a drop whose drawing is still easing is where it was going
       job = null; // a placement still running is for the old graph
+      // The clouds as they are drawn before this refresh: the old membership and sizes, and the places they have now.
+      const drawnBefore = sizes.size ? new Set(piecesOf(nodes.map((n) => ({ ...n, ...sizes.get(n.id) })), groups, away).map(outlineOf)) : null; // none on the first board
       nodes = nextNodes;
       links = nextLinks;
       groups = nextGroups;
       for (const n of nodes) {
         if (sizes.has(n.id) && (sizes.get(n.id).width !== n.width || sizes.get(n.id).height !== n.height)) n.changed = true;
       }
-      sizes = new Map(nodes.map((n) => [n.id, { width: n.width, height: n.height }]));
+      sizes = new Map(nodes.map((n) => [n.id, { width: n.width, height: n.height, group: n.group, subgroup: n.subgroup }]));
       if (nextAway) away = new Set(nextAway);
       // Saves from before the away set kept a subgroup off its group with DETACHED (3) bundles: that subgroup is away
       // now, with those bundles in its cloud.
@@ -1052,6 +1058,10 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
         n.tether = n.group == null || !n.tether ? NO_TETHER : GROUP_TETHER;
       }
       settleBody(nodes, groups, away);
+      // A cloud whose drawn outline differs from before the refresh is changed, whatever the reason: its bundles are placed again.
+      for (const p of piecesOf(nodes, groups, away)) {
+        if (drawnBefore && (p.kind === 'body' || p.kind === 'away') && !drawnBefore.has(outlineOf(p))) for (const n of p.bundles) n.changed = true;
+      }
       byId = new Map(nodes.map((n) => [n.id, n]));
       adj = new Map();
       for (const l of links) {
@@ -1110,8 +1120,8 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
       const fixed = pieces.filter((p) => p.fixed);
       if (fixed.length) {
         const clouds = piecesOf(nodes.map(wasOf), groups, away).filter((p) => p.kind === 'body' || p.kind === 'away')
-          .map((p) => ({ id: p.id, poly: blobPolygon(p.bundles.map(rectOf), p.pad) }));
-        for (const p of fixed) p.dropInto = new Set(clouds.filter((c) => insidePolygon([p.bundles[0].x, p.bundles[0].y], c.poly)).map((c) => c.id));
+          .map((p) => ({ group: p.group, poly: blobPolygon(p.bundles.map(rectOf), p.pad) }));
+        for (const p of fixed) p.dropInto = new Set(clouds.filter((c) => insidePolygon([p.bundles[0].x, p.bundles[0].y], c.poly)).map((c) => c.group));
       }
       for (const p of pieces) if (p.kind === 'body' || p.kind === 'away') settleInside(p);
       const bodies = pieces.filter((p) => p.kind === 'body');

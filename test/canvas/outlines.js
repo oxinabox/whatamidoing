@@ -63,7 +63,7 @@ export function crossingPairs(nodes, groups, away = new Set(), min = 2) {
   const out = [];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i], b = list[j];
-    const nested = a.id === b.parent || b.id === a.parent;
+    const nested = (a.id === b.parent && !away.has(b.id)) || (b.id === a.parent && !away.has(a.id)); // a detached subgroup is not nested
     if (outlinesClash(a, b, nested)) out.push(`${a.id}|${b.id}`);
   }
   return out;

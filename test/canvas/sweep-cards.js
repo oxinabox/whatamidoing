@@ -124,6 +124,25 @@ function runSeed(env, seed) {
     for (const n of afterG) if (tethers.has(n.id)) assert.equal(n.tether, tethers.get(n.id), `seed ${seed}: ${n.id} changed its tether on a refresh`);
     before = afterG;
   });
+
+  // Then a refresh that takes bundles away: two more with PRs, and the only bundle of each group, which may be the whole
+  // main cloud of that group. What is left is settled, and no overlap is new.
+  const gone = new Set([...board.bundles.filter((b) => b.prs.length && !three.includes(b)).slice(0, 2),
+    ...groups.map((g) => board.bundles.filter((b) => b.group === g.id && b.prs.length)).filter((l) => l.length === 1).map((l) => l[0])].map((b) => b.id));
+  const bundles = shown.bundles.filter((b) => !gone.has(b.id));
+  const kept = new Set(bundles.flatMap((b) => [...b.tickets, ...b.prs]));
+  const left = {
+    ...shown, bundles, nodes: shown.nodes.filter((n) => kept.has(n.id)), links: shown.links.filter((l) => kept.has(l.source) && kept.has(l.target)),
+  };
+  const mountedL = mount(env, storage, left);
+  const storedL = store.load();
+  const afterL = bundleLayoutNodes(left).map((n) => {
+    const at = mountedL.at.get(n.id);
+    return { ...n, x: at.x, y: at.y, tether: storedL.nodes[n.id][3] };
+  });
+  assertSettled(afterL, groups, new Set(storedL.away), `seed ${seed} after bundles went`);
+  assert.deepEqual(newOverlaps(before, afterL, groups, new Set(storedL.away), new Set(storedL.away)), [], `seed ${seed} after bundles went: an overlap the refresh made`);
+  for (const n of afterL) assert.equal(n.tether, before.find((m) => m.id === n.id).tether, `seed ${seed}: ${n.id} changed its tether on a refresh`);
   return stats;
 }
 

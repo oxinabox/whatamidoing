@@ -5,7 +5,7 @@ import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas } from '../../web/canvas.js';
 import { GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
 import { floatingInClouds, makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
-import { drawnFaults, memoryStorage } from './sweep-helpers.js';
+import { drawnFaults, memoryStorage, newOverlaps } from './sweep-helpers.js';
 import { crossingPairs } from './outlines.js';
 
 const env = installDom();
@@ -20,8 +20,8 @@ const boardOf = (nodes, groups = GROUPS) => ({ builtAt: '2026-12-22T10:00:00Z', 
 const cardIn = (bundle) => bundle.children[0].children[0].firstChild;
 
 // The canvas on a store that already holds `places` ({id: [x, y, pinned, tether]}), showing `board`.
-function open(board, places = null, storage = memoryStorage(), { run = true } = {}) {
-  if (places) storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: places, away: [] }));
+function open(board, places = null, storage = memoryStorage(), { run = true, away = [] } = {}) {
+  if (places) storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: places, away }));
   const root = env.newRoot();
   const canvas = createCanvas({
     root,
@@ -50,7 +50,8 @@ function open(board, places = null, storage = memoryStorage(), { run = true } = 
   // The cards as the layout sees them, with the place and tether that are saved.
   view.nodes = () => view.shown.nodes.map((d) => {
     const [x, y] = view.at()[d.id];
-    return { id: d.id, group: d.group, subgroup: d.subgroup, width: d.width, height: d.height, x, y, tether: saved(storage).nodes[d.id][3] };
+    const [, , pinned, tether] = saved(storage).nodes[d.id];
+    return { id: d.id, group: d.group, subgroup: d.subgroup, width: d.width, height: d.height, x, y, pinned, tether };
   });
   if (run) view.show(board);
   else canvas.show(board);
@@ -613,4 +614,25 @@ test('a card with no group dropped inside a cloud stays there when the cloud gro
   view.show(boardOf(change(nodes, 'a', { width: 496 })));
   assert.deepEqual(view.at().f, [0, 150], 'the card stays where it was dropped');
   assert.deepEqual(overlapping(view), []);
+});
+
+// Codex's round 4 inputs, as they were given: 240 x 120 bundles, with their centres. A detached subgroup is one that
+// the page keeps away from its group's body.
+test('codex 1: removing the last bundle of a main body promotes its detached subgroup, and the cloud that is now main keeps clear', () => {
+  const g = 'my-in-review';
+  const nodes = [card('A', g, 120, { subgroup: 'x' }), card('B', g, 120, { subgroup: 'y' }), card('C', 'my-other-prs')];
+  const view = open(boardOf(nodes), { A: [0, 0, true, 0, `${g}/x`, 240, 120], B: [900, 0, true, 0, `${g}/y`, 240, 120], C: [360, 0, true, 0, 'my-other-prs/', 240, 120] }, memoryStorage(), { away: [`${g}/x`] });
+  const before = view.nodes();
+  view.show(boardOf(nodes.filter((n) => n.id !== 'B')));
+  assert.deepEqual(newOverlaps(before, view.nodes(), GROUPS, new Set([`${g}/x`]), new Set(saved(view.storage).away)), []);
+});
+
+test('codex 2: a loose card dropped inside a group\'s cloud may be covered by one of its subgroups, and it does not move', () => {
+  const g = 'my-in-review';
+  const nodes = [card('X', g, 120, { subgroup: 'x' }), card('Y', g, 120, { subgroup: 'y' }), card('L', null)];
+  const view = open(boardOf(nodes), { X: [0, 0, false, 0, `${g}/x`, 240, 120], Y: [900, 0, false, 0, `${g}/y`, 240, 120], L: [375, 0, true, 0, '/', 240, 120] });
+  const before = view.nodes();
+  view.show(boardOf(change(nodes, 'X', { width: 496 })));
+  assert.deepEqual(view.at().L, [375, 0], 'the card stays where it was dropped');
+  assert.deepEqual(newOverlaps(before, view.nodes(), GROUPS, new Set(), new Set(saved(view.storage).away)), []);
 });

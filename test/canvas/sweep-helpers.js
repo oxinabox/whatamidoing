@@ -171,9 +171,10 @@ function coversRect(poly, n) {
   return false;
 }
 
-// The overlaps a refresh leaves that it made: each one either did not overlap before, or a side of it moved, resized or
-// changed group. The one allowed change is a card with no group that lay inside a cloud's drawn outline before the refresh,
-// still at its place, in that cloud. Returns the pairs that break this.
+// The overlaps a refresh leaves that it made: each one either did not overlap before, or a card in it moved, resized or
+// changed group, or a cloud in it draws a different outline. The one allowed overlap is a pinned card with no group that
+// lay inside its group's body before the refresh and has not moved: that group's clouds may cover it. Returns the pairs
+// that break this.
 export function newOverlaps(before, after, groups, awayBefore = new Set(), awayAfter = new Set()) {
   const was = new Map(before.map((n) => [n.id, n]));
   const now = new Map(after.map((n) => [n.id, n]));
@@ -182,22 +183,25 @@ export function newOverlaps(before, after, groups, awayBefore = new Set(), awayA
     return !b || !a || Math.abs(a.x - b.x) > 0.01 || Math.abs(a.y - b.y) > 0.01 || a.width !== b.width || a.height !== b.height
       || a.group !== b.group || (a.subgroup ?? null) !== (b.subgroup ?? null);
   };
-  const drawn = new Map(blobsFor(after, groups, awayAfter).map((b) => [b.id, b.rects]));
-  const members = (cloud) => {
-    const rects = drawn.get(cloud) ?? [];
-    return after.filter((n) => rects.some((r) => Math.abs(r.x + r.width / 2 - n.x) < 0.5 && Math.abs(r.y + r.height / 2 - n.y) < 0.5)).map((n) => n.id);
-  };
-  const beforeClouds = new Map(realOutlines(before, groups, awayBefore).map((c) => [c.id, c.poly]));
+  const shape = (outlines) => new Map(outlines.map((c) => [c.id, JSON.stringify(c.poly.map(([x, y]) => [Math.round(x * 100), Math.round(y * 100)]))]));
+  const beforeOutlines = realOutlines(before, groups, awayBefore);
+  const beforeOutline = shape(beforeOutlines);
+  const beforeClouds = new Map(beforeOutlines.map((c) => [c.id, c.poly]));
+  const afterOutlines = realOutlines(after, groups, awayAfter);
+  const afterOutline = shape(afterOutlines);
+  const groupOf = new Map(afterOutlines.map((c) => [c.id, c.parent ?? c.id]));
+  // A cloud is changed when its drawn outline differs: a card in it moved, joined or left, or it grew or shrank.
+  const changed = (cloud) => beforeOutline.get(cloud) !== afterOutline.get(cloud);
   const beforePairs = drawnOverlaps(before, groups, awayBefore);
   return [...drawnOverlaps(after, groups, awayAfter)].filter((pair) => {
     if (pair.includes('>')) {
       const [card, cloud] = pair.split('>');
       const b = was.get(card);
-      if (!moved(card) && b && beforeClouds.has(cloud) && insidePolygon([b.x, b.y], beforeClouds.get(cloud))) return false;
-      return !beforePairs.has(pair) || moved(card) || members(cloud).some(moved);
+      const body = groupOf.get(cloud);
+      if (b?.pinned && !moved(card) && beforeClouds.has(body) && insidePolygon([b.x, b.y], beforeClouds.get(body))) return false;
+      return !beforePairs.has(pair) || moved(card) || changed(cloud);
     }
-    const sides = pair.includes('|') ? pair.split('|') : pair.split('+');
-    const ids = pair.includes('|') ? sides.flatMap(members) : sides;
-    return !beforePairs.has(pair) || ids.some(moved);
+    if (pair.includes('|')) return !beforePairs.has(pair) || pair.split('|').some(changed);
+    return !beforePairs.has(pair) || pair.split('+').some(moved);
   });
 }
