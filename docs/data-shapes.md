@@ -240,7 +240,7 @@ One entry per person: their latest review that passes the review filter in step 
 
 ### Bundles
 
-A bundle is the tickets and open PRs joined through ticket attachments, directly or through each other. A PR is attached to a ticket when the ticket's `attachments` include the PR's url. A ticket, PR or branch with no such link is a bundle of one. A blocker outside the cycle is in no bundle.
+A bundle is the tickets and open PRs joined through ticket attachments, directly or through each other. A PR is attached to a ticket when the ticket's `attachments` include the PR's url. A ticket, PR or branch with no such link is a bundle of one. A blocker outside the cycle is not in any of these bundles: when it is shown as context, it is a bundle of its own, with its id and no PRs.
 
 A bundle's `id` is its first ticket by `id`, or its first PR by `id` when it has no ticket. A branch's bundle is its own id.
 
@@ -250,6 +250,7 @@ A bundle's `id` is its first ticket by `id`, or its first PR by `id` when it has
 
 - **Mine**: a ticket assigned to the viewer, or a PR written by the viewer.
 - **Finished**: state type `completed`, `canceled` or `duplicate`. Any other state is unfinished.
+- **In Review**: the status name is `In Review` and the ticket is not finished. A finished ticket is never In Review, even if its status is named that.
 - **Turn**: the PR's `turn`, from [Turn](#turn).
 - **Reviewed by a person**: a review by someone who is not a bot and not a deleted account.
 - **Commented**: a review or a plain comment by a person other than the PR's author. Bots and deleted accounts don't count.
@@ -268,9 +269,9 @@ The tree:
     - Otherwise: `my-in-review`, "Needs re-review".
   - Otherwise, **is any ticket In Review?** `my-in-review`, "Outside of github".
   - Otherwise: `my-done`, with no subgroup.
-- Not mine. **Is any PR waiting for a reviewer (turn `reviewer`), with a ticket In Review?**
-  - **Does any waiting PR have no comments yet?** `could-review`, "Needs reviewer".
-  - Otherwise, **have I commented on a waiting PR?** `could-review`, "I am reviewer".
+- Not mine. **Is any PR waiting for a reviewer (turn `reviewer`) that is attached to a ticket In Review?** Only a PR attached to an In Review ticket counts, so a draft or a waiting PR on other tickets does not. Call these the review PRs.
+  - **Does any review PR have no comments yet?** `could-review`, "Needs reviewer".
+  - Otherwise, **have I commented on a review PR?** `could-review`, "I am reviewer".
   - Otherwise: `could-review`, "Someone else".
 - Otherwise, **is any ticket an unassigned to-do?** A ticket with no assignee and state type `unstarted`: `could-pick-up`, with no subgroup.
 - Otherwise: no group. The bundle may still be context (below).
@@ -281,11 +282,11 @@ A blocker in the cycle takes its state from the cycle's ticket, not from the rel
 
 A bundle with no group is still shown, as context, if one of these holds. Each holds for a grouped bundle only: a context bundle never brings in more context.
 
-- **Stack**: the whole stack of each grouped PR, branches included. Each bundle in the stack is context.
+- **Stack**: the whole stack of each grouped PR, branches included. A bundle in that stack that has no group of its own is context. A bundle with a group keeps its group.
 - **Blocks**: an unfinished ticket that blocks an unfinished ticket in a grouped bundle, in or out of the cycle.
 - **Blocked**: an unfinished ticket of this cycle that is blocked by an unfinished ticket in a grouped bundle, whoever it belongs to.
 
-A context bundle is shown whole. Its nodes have `group` null, `subgroup` null and `extra` true. A finished blocker is never context. So a finished ticket that is not the viewer's gives no node and no link, and the viewer's finished tickets are shown by their own bundle, usually `my-done`. Anything that is neither grouped nor context is not on the board.
+A context bundle is shown whole, and its nodes have `group` null, `subgroup` null and `extra` true. A finished blocker is never context, so a finished blocker on its own gives no node and no link. A finished ticket can still show when its bundle is shown, for example one that shares a bundle with a grouped PR, and then a blocked-by link to it is there with `resolved` true. Anything that is neither grouped nor context is not on the board.
 
 ### Stacks
 
