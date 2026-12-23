@@ -96,10 +96,12 @@ function runSeed(env, seed) {
   // Then two growth refreshes, each on the state before it: three bundles widen to 496 px, then up to six bundles in tight
   // rows do. Bundles may move to make room; afterwards no overlap is new, no cloud crosses another, and no tether changed.
   const spot = (id) => grown.at.get(id);
-  const tight = board.bundles.filter((b) => b.prs.length && board.bundles.some((o) => o !== b
-    && Math.abs(spot(o.id).y - spot(b.id).y) < 150 && Math.abs(spot(o.id).x - spot(b.id).x) < 320)).slice(0, 6);
+  // The six bundles with PRs whose nearest other bundle is nearest: the tightest rows there are.
+  const near = (b) => Math.min(...board.bundles.filter((o) => o !== b).map((o) => Math.hypot(spot(o.id).x - spot(b.id).x, spot(o.id).y - spot(b.id).y)));
+  const tight = board.bundles.filter((b) => b.prs.length).sort((p, q) => near(p) - near(q)).slice(0, 6);
   const three = board.bundles.filter((b) => b.prs.length).slice(0, 3);
   assert.equal(three.length, 3, `seed ${seed}: the board has three bundles with PRs to grow`);
+  assert.ok(tight.length > 0, `seed ${seed}: the board has bundles in tight rows to grow`);
   let shown = { ...board, nodes: grownNodes, bundles: grownBundles };
   let before = after;
   [['three bundles grew', three], ['tight rows grew', tight]].forEach(([label, picks], r) => {
@@ -125,23 +127,36 @@ function runSeed(env, seed) {
     before = afterG;
   });
 
-  // Then a refresh that takes bundles away: two more with PRs, and the only bundle of each group, which may be the whole
-  // main cloud of that group. What is left is settled, and no overlap is new.
-  const gone = new Set([...board.bundles.filter((b) => b.prs.length && !three.includes(b)).slice(0, 2),
-    ...groups.map((g) => board.bundles.filter((b) => b.group === g.id && b.prs.length)).filter((l) => l.length === 1).map((l) => l[0])].map((b) => b.id));
+  // Then a refresh that takes bundles away: two more with PRs, and every bundle of the smallest group, its main cloud too. Each pick must find something. What is left is settled, and no overlap is new.
+  const groupOf = new Map(board.nodes.map((n) => [n.id, n.group]));
+  const groupOfBundle = (b) => groupOf.get(b.tickets[0] ?? b.prs[0]);
+  const two = board.bundles.filter((b) => b.prs.length && !three.includes(b)).slice(0, 2);
+  const byGroup = groups.map((g) => board.bundles.filter((b) => groupOfBundle(b) === g.id && b.prs.length)).filter((l) => l.length > 0);
+  const emptied = byGroup.reduce((a, b) => (b.length < a.length ? b : a)); // the smallest group goes whole: its main cloud is gone
+  assert.equal(two.length, 2, `seed ${seed}: two more bundles with PRs to take away`);
+  assert.ok(emptied.length > 0, `seed ${seed}: a group with bundles with PRs to take away`);
+  const gone = new Set([...two, ...emptied].map((b) => b.id));
   const bundles = shown.bundles.filter((b) => !gone.has(b.id));
   const kept = new Set(bundles.flatMap((b) => [...b.tickets, ...b.prs]));
   const left = {
     ...shown, bundles, nodes: shown.nodes.filter((n) => kept.has(n.id)), links: shown.links.filter((l) => kept.has(l.source) && kept.has(l.target)),
   };
+  const awayBefore = new Set(store.load().away);
   const mountedL = mount(env, storage, left);
   const storedL = store.load();
   const afterL = bundleLayoutNodes(left).map((n) => {
     const at = mountedL.at.get(n.id);
     return { ...n, x: at.x, y: at.y, tether: storedL.nodes[n.id][3] };
   });
+  assert.equal(afterL.length, before.length - gone.size, `seed ${seed}: the bundles that went are gone`);
   assertSettled(afterL, groups, new Set(storedL.away), `seed ${seed} after bundles went`);
-  assert.deepEqual(newOverlaps(before, afterL, groups, new Set(storedL.away), new Set(storedL.away)), [], `seed ${seed} after bundles went: an overlap the refresh made`);
+  assert.deepEqual(newOverlaps(before, afterL, groups, awayBefore, new Set(storedL.away)), [], `seed ${seed} after bundles went: an overlap the refresh made`);
+  // Reopened from the saved state, the same board moves nothing.
+  const reopened = mount(env, storage, left);
+  for (const n of afterL) {
+    const at = reopened.at.get(n.id);
+    assert.ok(Math.abs(at.x - n.x) < 0.01 && Math.abs(at.y - n.y) < 0.01, `seed ${seed}: ${n.id} moved when the page was reopened after bundles went`);
+  }
   for (const n of afterL) assert.equal(n.tether, before.find((m) => m.id === n.id).tether, `seed ${seed}: ${n.id} changed its tether on a refresh`);
   return stats;
 }
