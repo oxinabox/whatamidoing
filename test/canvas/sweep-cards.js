@@ -4,7 +4,7 @@
 // cloud, rows of cards, and how far the other cards move.
 /* global console, performance */
 import assert from 'node:assert/strict';
-import { createLayout, createPositionStore, savedOf } from '../../web/layout.js';
+import { createLayout, createPositionStore, GROUP_TETHER, NO_TETHER, savedOf } from '../../web/layout.js';
 import {
   bundleLayoutNodes, bundleLinks, bundled, layoutNode, makeBoard, singles, subgroupOf, worstRows, ROWS_MAX,
 } from './sweep-board.js';
@@ -128,13 +128,13 @@ function runSeed(env, seed) {
   });
 
   // Then a refresh that takes bundles away: two more with PRs, and every bundle of the smallest group, its main cloud too. Each pick must find something. What is left is settled, and no overlap is new.
-  const groupOf = new Map(board.nodes.map((n) => [n.id, n.group]));
+  const groupOf = new Map(shown.nodes.map((n) => [n.id, n.group]));
   const groupOfBundle = (b) => groupOf.get(b.tickets[0] ?? b.prs[0]);
-  const two = board.bundles.filter((b) => b.prs.length && !three.includes(b)).slice(0, 2);
-  const byGroup = groups.map((g) => board.bundles.filter((b) => groupOfBundle(b) === g.id && b.prs.length)).filter((l) => l.length > 0);
-  const emptied = byGroup.reduce((a, b) => (b.length < a.length ? b : a)); // the smallest group goes whole: its main cloud is gone
+  const two = shown.bundles.filter((b) => b.prs.length && !three.includes(b)).slice(0, 2);
+  const byGroup = groups.map((g) => shown.bundles.filter((b) => groupOfBundle(b) === g.id)).filter((l) => l.length > 0);
+  const emptied = byGroup.reduce((a, b) => (b.length < a.length ? b : a)); // the smallest group goes whole, tickets-only bundles too
   assert.equal(two.length, 2, `seed ${seed}: two more bundles with PRs to take away`);
-  assert.ok(emptied.length > 0, `seed ${seed}: a group with bundles with PRs to take away`);
+  assert.ok(emptied.length > 0, `seed ${seed}: a group with bundles to take away`);
   const gone = new Set([...two, ...emptied].map((b) => b.id));
   const bundles = shown.bundles.filter((b) => !gone.has(b.id));
   const kept = new Set(bundles.flatMap((b) => [...b.tickets, ...b.prs]));
@@ -149,6 +149,10 @@ function runSeed(env, seed) {
     return { ...n, x: at.x, y: at.y, tether: storedL.nodes[n.id][3] };
   });
   assert.equal(afterL.length, before.length - gone.size, `seed ${seed}: the bundles that went are gone`);
+  const group = groupOfBundle(emptied[0]);
+  const groupById = new Map(shown.bundles.map((b) => [b.id, groupOfBundle(b)]));
+  assert.deepEqual([...mountedL.at.keys()].filter((id) => groupById.get(id) === group), [], `seed ${seed}: ${group} still has bundles on the board`);
+  assert.deepEqual(mountedL.blobs.filter((b) => b.group === group && b.rects.length).map((b) => b.id), [], `seed ${seed}: ${group} still has a cloud`);
   assertSettled(afterL, groups, new Set(storedL.away), `seed ${seed} after bundles went`);
   assert.deepEqual(newOverlaps(before, afterL, groups, awayBefore, new Set(storedL.away)), [], `seed ${seed} after bundles went: an overlap the refresh made`);
   // Reopened from the saved state, the same board moves nothing.
@@ -157,7 +161,15 @@ function runSeed(env, seed) {
     const at = reopened.at.get(n.id);
     assert.ok(Math.abs(at.x - n.x) < 0.01 && Math.abs(at.y - n.y) < 0.01, `seed ${seed}: ${n.id} moved when the page was reopened after bundles went`);
   }
-  for (const n of afterL) assert.equal(n.tether, before.find((m) => m.id === n.id).tether, `seed ${seed}: ${n.id} changed its tether on a refresh`);
+  // A tether changes only when its group is left with no body: its nearest tethered bundle then comes home (settleBody).
+  const awayAfter = new Set(storedL.away);
+  const isBody = (m) => m.tether === NO_TETHER && !(m.subgroup != null && awayAfter.has(`${m.group}/${m.subgroup}`));
+  for (const n of afterL) {
+    const was = before.find((m) => m.id === n.id).tether;
+    if (n.tether === was) continue;
+    assert.ok(was === GROUP_TETHER && n.tether === NO_TETHER && !afterL.some((m) => m !== n && m.group === n.group && isBody(m)),
+      `seed ${seed}: ${n.id} changed its tether on a refresh`);
+  }
   return stats;
 }
 
