@@ -135,8 +135,13 @@ function runSeed(env, seed) {
   assert.equal(movers.length, 3, `seed ${seed}: three bundles with PRs to move to another group`);
   const groupIdx = (b) => groups.findIndex((g) => g.id === shown.nodes.find((n) => n.id === (b.tickets[0] ?? b.prs[0])).group);
   const target = new Map(movers.map((b) => [b.id, groups[(groupIdx(b) + 1) % groups.length].id]));
-  const toGroup = new Map(movers.flatMap((b) => [...b.tickets, ...b.prs].map((id) => [id, target.get(b.id)])));
-  shown = { ...shown, nodes: shown.nodes.map((n) => (toGroup.has(n.id) ? { ...n, group: toGroup.get(n.id), subgroup: null } : n)) };
+  // The subgroup a bundle joins is one the board really has in its new group, as the server sends it; a group with none gets none.
+  const subOf = (g) => shown.nodes.find((n) => n.group === g && n.subgroup != null)?.subgroup ?? null;
+  const toHome = new Map(movers.flatMap((b) => {
+    const home = { group: target.get(b.id), subgroup: subOf(target.get(b.id)) };
+    return [...b.tickets, ...b.prs].map((id) => [id, home]);
+  }));
+  shown = { ...shown, nodes: shown.nodes.map((n) => (toHome.has(n.id) ? { ...n, ...toHome.get(n.id) } : n)) };
   const movedAt = mount(env, storage, shown);
   const storedM = store.load().nodes;
   const afterM = bundleLayoutNodes(shown).map((n) => {
@@ -148,10 +153,12 @@ function runSeed(env, seed) {
   const faultsM = [...drawnFaults(afterM, groups, layout.away()).keys()];
   for (const b of movers) {
     const was = before.find((n) => n.id === b.id), now = afterM.find((n) => n.id === b.id);
-    assert.equal(storedM[b.id][4], `${target.get(b.id)}/`, `seed ${seed}: ${b.id} is saved in its new group`);
+    const sub = subOf(target.get(b.id));
+    assert.equal(storedM[b.id][4], `${target.get(b.id)}/${sub ?? ''}`, `seed ${seed}: ${b.id} is saved in its new subgroup`);
     assert.ok(Math.hypot(now.x - was.x, now.y - was.y) > MOVED, `seed ${seed}: ${b.id} did not move to its new cloud`);
     assert.equal(now.tether, NO_TETHER, `seed ${seed}: ${b.id} has an arm`);
     assert.deepEqual(faultsM.filter((f) => f.startsWith(`${b.id} `) && f.includes('is neither inside its cloud')), [], `seed ${seed}: ${b.id} is not in its new cloud`);
+    assert.deepEqual(faultsM.filter((f) => f.startsWith(`${b.id} `) && f.includes('is drawn inside')), [], `seed ${seed}: ${b.id} is drawn inside another subgroup`);
   }
   before = afterM;
 
