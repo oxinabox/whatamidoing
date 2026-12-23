@@ -85,6 +85,9 @@
    taller one keeps its thickness above and below the joint. */
 .framed .canvas-column:first-child::before { border-radius: var(--bundle-radius) var(--joint) var(--joint) var(--bundle-radius); }
 .framed .canvas-column:last-child::before { border-radius: var(--joint) var(--bundle-radius) var(--bundle-radius) var(--joint); }
+/* The shorter column reaches only the join past the joint: the taller one's frame runs over behind its cards. */
+.framed .canvas-column.short:first-child::before { right: calc(-1 * var(--frame-join)); }
+.framed .canvas-column.short:last-child::before { left: calc(-1 * var(--frame-join)); }
 .framed .canvas-column.short::after {
   content: '';
   position: absolute;
