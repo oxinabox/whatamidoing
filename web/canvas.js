@@ -31,6 +31,21 @@ const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 const cardsOf = (item) => item.columns.flat();
 // The frame round a bundle's two columns, in px outside each column's box: the margins canvas.css gives the columns.
 export const FRAME = { side: 7, top: 7, bottom: 15 };
+// Where the two columns of a bundle differ in height, the shorter one steps (canvas.css): its frame grows to the taller's
+// when the step is under STEP_MIN px, else the frame curves inwards at the step. The columns are centred on each other, so
+// the step is the same at the top and at the bottom: half the difference in height.
+const STEP_MIN = 24;
+function frameStep(item) {
+  const [l, r] = item.element.children;
+  const diff = l.offsetHeight - r.offsetHeight;
+  const step = Math.abs(diff) / 2;
+  const grow = step < STEP_MIN ? step : 0;
+  item.element.style.setProperty('--step', `${grow ? 0 : step}px`);
+  for (const [col, short] of [[l, diff < 0], [r, diff > 0]]) {
+    col.classList.toggle('short', step > 0 && short);
+    col.style.setProperty('--grow', `${short ? grow : 0}px`);
+  }
+}
 
 export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null }) {
   const store = createPositionStore(storage);
@@ -896,6 +911,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
           : { dx: card.dx, dy: card.dy, width: card.width, height: card.height };
         syncStops(card);
       }
+      if (item.columns.length === 2) frameStep(item);
     }
     restoreFocus(held);
 

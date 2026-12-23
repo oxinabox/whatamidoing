@@ -64,15 +64,47 @@
   border-bottom-left-radius: var(--bundle-seam-radius);
   border-bottom-right-radius: var(--bundle-seam-radius);
 }
+/* The frame follows both columns. Each draws its own part: the outer corners round, and the joint between them square.
+   Where the columns differ in height, the taller one's joint corners curve (--joint), the shorter one's stay square, and the
+   shorter one draws the curve inwards at each step (::after). --step and --grow are set by the canvas when it measures. */
+.canvas-bundle:has(.canvas-column + .canvas-column) {
+  --fillet: min(var(--bundle-step-radius), var(--step, 0px) * .45);
+}
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column { --joint: var(--fillet); }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column.short { --joint: 0px; }
 .canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column::before {
   content: '';
   position: absolute;
-  inset: -7px -7px -15px;
-  border-radius: var(--bundle-radius);
+  top: calc(-7px - var(--grow, 0px));
+  bottom: calc(-15px - var(--grow, 0px));
   background: var(--ink);
   z-index: -2;
   pointer-events: auto; /* the frame takes a press, which drags the bundle */
 }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column:first-child::before {
+  left: -7px;
+  right: -1px; /* one pixel under the next column, so no seam shows */
+  border-radius: var(--bundle-radius) var(--joint) var(--joint) var(--bundle-radius);
+}
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column:last-child::before {
+  left: -1px;
+  right: -7px;
+  border-radius: var(--joint) var(--bundle-radius) var(--bundle-radius) var(--joint);
+}
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column.short::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: calc(-7px - var(--fillet) - var(--grow, 0px));
+  bottom: calc(-15px - var(--fillet) - var(--grow, 0px));
+  width: var(--fillet);
+  pointer-events: none;
+  background:
+    radial-gradient(circle at var(--side) 0, transparent calc(var(--fillet) - .5px), var(--ink) var(--fillet)) top / 100% var(--fillet) no-repeat,
+    radial-gradient(circle at var(--side) 100%, transparent calc(var(--fillet) - .5px), var(--ink) var(--fillet)) bottom / 100% var(--fillet) no-repeat;
+}
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column.short:first-child::after { right: 0; --side: 0%; }
+.canvas-bundle:has(.canvas-column + .canvas-column) .canvas-column.short:last-child::after { left: 0; --side: 100%; }
 .canvas-bundle, .canvas-column { pointer-events: none; }
 .canvas-cell { position: relative; pointer-events: auto; }
 /* A focused card's link buttons hang into the gap below it, so the card comes above its neighbour. */

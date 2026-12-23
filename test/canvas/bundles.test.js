@@ -121,6 +121,36 @@ test('the cards in a column touch: the card below overlaps the one above by thei
   assert.equal(below.offsetTop - top.offsetTop, 100 - 3, 'no gap between them: the next card starts 3 px above the foot of this one');
 });
 
+test('where the columns of a bundle differ in height, the shorter one is marked short and the bundle carries the step', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr'), card('P2', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1', 'P2'] }]));
+  const bundle = bundleOf(view.cards, 'T1');
+  const [tickets, prs] = columnsOf(bundle);
+  assert.ok(tickets.classList.contains('short'), 'the ticket column is the shorter one: 100 px against 197');
+  assert.ok(!prs.classList.contains('short'));
+  assert.equal(bundle.style['--step'], '48.5px', 'the step is half the difference, on each of the top and the bottom');
+  assert.equal(tickets.style['--grow'], '0px', 'and a step this big is curved, not grown over');
+});
+
+test('a step under 24 px is no step: the shorter column\'s frame grows to meet the taller one\'s', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('T2', 'ticket'), card('P1', 'pr', { height: 170 })], [{ id: 'T1', tickets: ['T1', 'T2'], prs: ['P1'] }]));
+  const bundle = bundleOf(view.cards, 'T1');
+  const [tickets, prs] = columnsOf(bundle);
+  assert.ok(prs.classList.contains('short'), 'the PR column is the shorter one: 170 px against 197');
+  assert.ok(!tickets.classList.contains('short'));
+  assert.equal(prs.style['--grow'], '13.5px', 'the step is 27 px, so the frame grows by half of it, 13.5 px, at the top and the bottom');
+  assert.equal(bundle.style['--step'], '0px', 'and nothing curves');
+});
+
+test('columns of the same height have no step and no short one', () => {
+  const view = open();
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  const bundle = bundleOf(view.cards, 'T1');
+  for (const column of columnsOf(bundle)) assert.equal(column.classList.contains('short'), false);
+  assert.equal(bundle.style['--step'], '0px');
+});
+
 test('a stack link between two PRs in one bundle reaches the renderer, from one card to the other', () => {
   const view = open();
   view.show(boardOf(

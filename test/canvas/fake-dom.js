@@ -80,7 +80,7 @@ class FakeElement extends FakeTarget {
     this.children = [];
     this.parentNode = null;
     this.attributes = {};
-    this.style = {};
+    this.style = { setProperty(name, value) { this[name] = value; } }; // custom properties kept as keys
     this.dataset = {};
     this.text = '';
     this.size = null; // a measured size, for a card's box

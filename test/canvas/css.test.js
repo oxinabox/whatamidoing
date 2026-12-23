@@ -28,6 +28,15 @@ test('the cards of a framed column touch: the card after the first overlaps the 
   assert.match(framedCard, /animation: none/);
 });
 
+test('the frame steps where the columns differ: the tall column\'s joint is round, the short one\'s is square, and the short one curves at each step', () => {
+  const rules = css('canvas.css');
+  assert.match(rules, /--fillet: min\(var\(--bundle-step-radius\), var\(--step, 0px\) \* \.45\)/, 'the curve is a fraction of the step, at most the token');
+  assert.match(rules, /\.canvas-column\.short \{[^}]*--joint: 0px/, 'the short column\'s joint is square');
+  assert.match(rules, /\.canvas-column\.short::after \{/, 'the short column draws its curves');
+  assert.match(rules, /radial-gradient\(circle at var\(--side\) 0,[^;]*var\(--fillet\)/, 'the top curve, centred on the frame\'s corner');
+  assert.match(rules, /radial-gradient\(circle at var\(--side\) 100%,[^;]*var\(--fillet\)/, 'the bottom curve');
+});
+
 test('a bundle still being placed takes no press, its cards included', () => {
   assert.match(css('canvas.css'), /\.canvas-bundle\.placing \.canvas-cell\s*\{[^}]*pointer-events:\s*none/);
 });
