@@ -29,9 +29,9 @@ const withTurn = (pr) => ({ ...pr, ...prTurn(pr) });
 const isMine = (issue, viewerId) => !!issue.assignee && issue.assignee.id === viewerId;
 const blockersOf = (issue) => issue.inverseRelations.nodes.filter((rel) => rel.type === 'blocks');
 
-// Where a node sits: its group and subgroup, whether it is only context, and its bundle.
-const groupedPlace = (choice, bundleId) => ({ ...choice, extra: false, bundle: bundleId });
-const contextPlace = (bundleId) => ({ group: null, subgroup: null, extra: true, bundle: bundleId });
+// Where a node sits: its group and subgroup, and whether it is only context.
+const groupedPlace = (choice) => ({ ...choice, extra: false });
+const CONTEXT_PLACE = { group: null, subgroup: null, extra: true };
 
 function ticketNode(issue, place, viewerId) {
   return {
@@ -42,7 +42,6 @@ function ticketNode(issue, place, viewerId) {
     group: place.group,
     subgroup: place.subgroup,
     extra: place.extra,
-    bundle: place.bundle,
     avatarUrl: issue.assignee ? issue.assignee.avatarUrl : null,
     identifier: issue.identifier,
     status: issue.state.name,
@@ -65,7 +64,6 @@ function outOfCycleNode(issue, place) {
     group: place.group,
     subgroup: place.subgroup,
     extra: place.extra,
-    bundle: place.bundle,
     avatarUrl: null,
     identifier: issue.identifier,
     status: issue.state.name,
@@ -87,7 +85,6 @@ function prNode(pr, place, viewerLogin) {
     group: place.group,
     subgroup: place.subgroup,
     extra: place.extra,
-    bundle: place.bundle,
     avatarUrl: pr.author ? pr.author.avatarUrl : null,
     number: pr.number,
     repo,
@@ -117,7 +114,6 @@ function branchNode(branch, place) {
     group: place.group,
     subgroup: place.subgroup,
     extra: place.extra,
-    bundle: place.bundle,
     avatarUrl: commit.author.avatarUrl,
     repo,
     ci: branch.ci,
@@ -221,7 +217,7 @@ function chooseGroups(bundles) {
   const placed = new Map();
   for (const bundle of bundles) {
     const choice = chooseGroup(bundle);
-    if (choice) placed.set(bundle.id, groupedPlace(choice, bundle.id));
+    if (choice) placed.set(bundle.id, groupedPlace(choice));
   }
   return placed;
 }
@@ -246,7 +242,7 @@ function addContext({ cycle, cycleById, recordOf, bundleOf, bundles, placed, sta
   const groupedIds = new Set(grouped.map((bundle) => bundle.id));
   const outOfCycle = new Map();
   const placeContext = (bundleId) => {
-    if (!placed.has(bundleId)) placed.set(bundleId, contextPlace(bundleId));
+    if (!placed.has(bundleId)) placed.set(bundleId, CONTEXT_PLACE);
   };
 
   // The rest of a stack, branches included, from every grouped PR.
@@ -292,7 +288,7 @@ function buildNodes({ bundles, placed, outOfCycle, viewer }) {
     for (const pr of bundle.prs) nodes.set(prIdOf(pr), prNode(pr, place, viewer.login));
     for (const branch of bundle.branches) nodes.set(branchIdOf(branch), branchNode(branch, place));
   }
-  for (const [id, issue] of outOfCycle) nodes.set(id, outOfCycleNode(issue, contextPlace(id)));
+  for (const [id, issue] of outOfCycle) nodes.set(id, outOfCycleNode(issue, CONTEXT_PLACE));
   return nodes;
 }
 
@@ -312,6 +308,30 @@ function buildLinks({ cycle, nodes, stackLinks, recordOf }) {
     }
   }
   return links;
+}
+
+// Step 5: the shown bundles for the page. Tickets go by id. PRs and branches go by the average position of their
+// tickets, then by id, so a PR sits level with the tickets it is attached to. Sorted by bundle id.
+function shownBundles({ bundles, placed, outOfCycle }) {
+  const byPosition = (a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : byId(a, b));
+  const columnsOf = (bundle) => {
+    const averagePosition = (pr) => {
+      const spots = bundle.tickets.flatMap((issue, index) => (issue.prs.some((p) => prIdOf(p) === prIdOf(pr)) ? [index] : []));
+      return spots.length === 0 ? Infinity : spots.reduce((sum, spot) => sum + spot, 0) / spots.length;
+    };
+    const prColumn = [
+      ...bundle.prs.map((pr) => ({ id: prIdOf(pr), position: averagePosition(pr) })),
+      ...bundle.branches.map((branch) => ({ id: branchIdOf(branch), position: Infinity })),
+    ].sort(byPosition);
+    return {
+      id: bundle.id,
+      tickets: bundle.tickets.map((issue) => ticketId(issue.identifier)),
+      prs: prColumn.map((entry) => entry.id),
+    };
+  };
+  const joined = bundles.filter((bundle) => placed.has(bundle.id)).map(columnsOf);
+  const blockers = [...outOfCycle.keys()].map((id) => ({ id, tickets: [id], prs: [] }));
+  return [...joined, ...blockers].sort(byId);
 }
 
 export function buildBoard({ github, linear, errors, now }) {
@@ -341,6 +361,7 @@ export function buildBoard({ github, linear, errors, now }) {
       linear: sourceLine(linear, errors.linear),
     },
     groups: GROUPS,
+    bundles: shownBundles({ bundles, placed, outOfCycle }),
     nodes: [...nodes.values()].sort((a, b) => groupRank(a) - groupRank(b) || byId(a, b)),
     links: [...links.values()].sort(byId),
   };

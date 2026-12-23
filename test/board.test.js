@@ -50,7 +50,7 @@ test('a blocker outside the cycle has no assignee field at all, so nobody is nam
   assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-110').assignee, null);
 });
 
-test('a blocker outside the cycle is built from its relation, with the null fields and its own bundle', () => {
+test('a blocker outside the cycle is built from its relation, with the null fields', () => {
   const changed = JSON.parse(JSON.stringify(linear));
   const blocker = {
     id: 'lin_999',
@@ -70,7 +70,6 @@ test('a blocker outside the cycle is built from its relation, with the null fiel
     group: null,
     subgroup: null,
     extra: true,
-    bundle: 'ticket:ROCK-999',
     avatarUrl: null,
     identifier: 'ROCK-999',
     status: 'Todo',
@@ -132,12 +131,11 @@ const buildChanged = (edit) => {
 };
 const issueOf = (nodes, identifier) => nodes.find((i) => i.identifier === identifier);
 
-test("somebody else's ticket named In Review but completed is not shown, and has no link", () => {
+test("somebody else's ticket named In Review, with a PR waiting for a reviewer, is could-review by its name alone, even if completed", () => {
   const built = buildChanged((nodes) => {
     issueOf(nodes, 'ROCK-120').state = { name: 'In Review', type: 'completed' };
   });
-  assert.equal(built.nodes.some((n) => n.id === 'ticket:ROCK-120'), false);
-  assert.equal(built.links.some((l) => l.source === 'ticket:ROCK-120'), false);
+  assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-120').group, 'could-review');
 });
 
 test('a canceled blocker outside the cycle is not shown, and has no link', () => {
@@ -314,7 +312,9 @@ test('the board has the six groups, in order', () => {
   ]);
 });
 
-test('a chain of tickets and PRs is one bundle, and all of it shares its group, subgroup and bundle', () => {
+const bundleNamed = (built, id) => built.bundles.find((b) => b.id === id);
+
+test('a chain of tickets and PRs is one bundle, and all of it shares its group and subgroup', () => {
   const built = boardOf({
     prs: [pr(1, mine), pr(2, mine), pr(3, mine)],
     issues: [
@@ -322,19 +322,34 @@ test('a chain of tickets and PRs is one bundle, and all of it shares its group, 
       issue('ROCK-2', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(2, 3) } }),
     ],
   });
+  assert.deepEqual(bundleNamed(built, 'ticket:ROCK-1'), {
+    id: 'ticket:ROCK-1',
+    tickets: ['ticket:ROCK-1', 'ticket:ROCK-2'],
+    prs: ['pr:acme/rocket#1', 'pr:acme/rocket#2', 'pr:acme/rocket#3'],
+  });
   for (const id of ['ticket:ROCK-1', 'ticket:ROCK-2', 'pr:acme/rocket#1', 'pr:acme/rocket#2', 'pr:acme/rocket#3']) {
     const node = nodeNamed(built, id);
-    assert.equal(node.bundle, 'ticket:ROCK-1', id);
     assert.equal(node.group, 'my-in-review', id);
     assert.equal(node.subgroup, 'Needs first review', id);
     assert.equal(node.extra, false, id);
   }
 });
 
+test('a PR sits by the average position of its tickets, so one shared between two tickets goes between them', () => {
+  const built = boardOf({
+    prs: [pr(1, mine), pr(2, mine), pr(3, mine)],
+    issues: [
+      issue('ROCK-1', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(1, 3) } }),
+      issue('ROCK-2', { assignee: ME, state: STARTED, attachments: { nodes: attachedTo(2, 3) } }),
+    ],
+  });
+  assert.deepEqual(bundleNamed(built, 'ticket:ROCK-1').prs, ['pr:acme/rocket#1', 'pr:acme/rocket#3', 'pr:acme/rocket#2']);
+});
+
 test('a PR with no ticket is a bundle of one, in its repo subgroup', () => {
   const built = boardOf({ prs: [pr(5, mine)] });
+  assert.deepEqual(bundleNamed(built, 'pr:acme/rocket#5'), { id: 'pr:acme/rocket#5', tickets: [], prs: ['pr:acme/rocket#5'] });
   const node = nodeNamed(built, 'pr:acme/rocket#5');
-  assert.equal(node.bundle, 'pr:acme/rocket#5');
   assert.equal(node.group, 'my-other-prs');
   assert.equal(node.subgroup, 'acme/rocket');
 });
@@ -364,7 +379,8 @@ test('an unfinished blocker of a grouped ticket shows as context, one step only,
   assert.equal(nodeNamed(built, 'ticket:ROCK-3'), undefined);
   assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-1', 'ticket:ROCK-2').resolved, false);
   assert.equal(linkOf(built, 'blocked-by', 'ticket:ROCK-1', 'ticket:ROCK-9').resolved, false);
-  assert.equal(built.links.some((l) => l.kind === 'ticket-pr'), false);
+  assert.deepEqual(bundleNamed(built, 'ticket:ROCK-9'), { id: 'ticket:ROCK-9', tickets: ['ticket:ROCK-9'], prs: [] });
+  assert.equal(bundleNamed(built, 'ticket:ROCK-3'), undefined);
 });
 
 test('a context ticket brings its whole bundle along', () => {
@@ -375,8 +391,12 @@ test('a context ticket brings its whole bundle along', () => {
       issue('ROCK-2', { assignee: SAM, state: STARTED, attachments: { nodes: attachedTo(7) } }),
     ],
   });
+  assert.deepEqual(bundleNamed(built, 'ticket:ROCK-2'), {
+    id: 'ticket:ROCK-2',
+    tickets: ['ticket:ROCK-2'],
+    prs: ['pr:acme/rocket#7'],
+  });
   for (const id of ['ticket:ROCK-2', 'pr:acme/rocket#7']) {
-    assert.equal(nodeNamed(built, id).bundle, 'ticket:ROCK-2', id);
     assert.equal(nodeNamed(built, id).extra, true, id);
     assert.equal(nodeNamed(built, id).group, null, id);
   }
@@ -426,7 +446,11 @@ test('a stack from a grouped PR is context: the PR under it, and the branch unde
   assert.equal(nodeNamed(built, 'pr:acme/rocket#10').group, 'my-other-prs');
   assert.equal(nodeNamed(built, 'pr:acme/rocket#11').extra, true);
   assert.equal(nodeNamed(built, 'branch:acme/rocket:feat/base').extra, true);
-  assert.equal(nodeNamed(built, 'branch:acme/rocket:feat/base').bundle, 'branch:acme/rocket:feat/base');
+  assert.deepEqual(bundleNamed(built, 'branch:acme/rocket:feat/base'), {
+    id: 'branch:acme/rocket:feat/base',
+    tickets: [],
+    prs: ['branch:acme/rocket:feat/base'],
+  });
   assert.ok(linkOf(built, 'stack', 'pr:acme/rocket#10', 'pr:acme/rocket#11'));
   assert.ok(linkOf(built, 'stack', 'pr:acme/rocket#11', 'branch:acme/rocket:feat/base'));
 });
