@@ -17,6 +17,8 @@ const d3 = globalThis.d3 ?? (await import('d3'));
 
 export const GAP = 36; // air kept between bundles of a cluster, and the clearance a pushed bundle is left with
 export const BLOB_GAP = 24; // air kept between two outlines
+// The 8-step samples lie at most 3M/256 from the curve, M the largest second difference of a piece: 4.1 px measured, M 429 px.
+const CURVE_MARGIN = 5;
 export const PUSH_AIR = 10; // air a pushed bundle is left with: enough that two bundles never touch, as little as possible
 export const TETHER = 260; // a bundle dropped this far from the rest of its cloud leaves the cloud and hangs on an arm
 export const INSETS = { top: 150, right: 210, bottom: 40, left: 40 }; // the controls sit at the top right
@@ -675,12 +677,12 @@ function orderPieces(pieces) {
   });
 }
 
-// A cloud as it is drawn, grown by half of BLOB_GAP (or by `gap`) and taken as its convex hull: two such shapes apart keep
+// A cloud as it is drawn, grown by half of BLOB_GAP (or by `grow`) and taken as its convex hull: two such shapes apart keep
 // BLOB_GAP between their drawn outlines. Its anchor is the mean centre of its bundles, as solidOf's is.
-function drawnShape(rects, pad, gap = BLOB_GAP / 2) {
+function drawnShape(rects, pad, grow = BLOB_GAP / 2) {
   const cx = rects.reduce((s, r) => s + r.x + r.width / 2, 0) / rects.length;
   const cy = rects.reduce((s, r) => s + r.y + r.height / 2, 0) / rects.length;
-  const poly = hull(blobPolygon(rects, pad + gap)).map(([x, y]) => [x - cx, y - cy]);
+  const poly = hull(blobPolygon(rects, pad + grow)).map(([x, y]) => [x - cx, y - cy]);
   return { x: cx, y: cy, poly, r: Math.max(...poly.map(([x, y]) => Math.hypot(x, y))) };
 }
 
@@ -703,14 +705,14 @@ function freeOffset(solid, blocked, placed) {
 
 // Unchanged pieces never move for each other's outlines, so a refresh that changes nothing moves nothing. A piece that
 // has to move counts as changed for the pieces after it.
-// On a refresh that changed the board (`refreshed`), two clouds that did not change may touch but not cross: they are compared by
-// their drawn outlines, without the air gap.
+// On a refresh that changed the board (`refreshed`), two clouds that did not change may touch but not cross: they are compared
+// by their drawn outlines, without the air gap, each grown by CURVE_MARGIN to cover the 8-step samples.
 function placeInOrder(pieces, outlines = true, obstacles = [], refreshed = false) {
   const placed = [...obstacles];
   for (const piece of orderPieces(pieces)) {
     const { bundles, pad } = piece;
     const solid = pad ? drawnShape(bundles.map(rectOf), pad) : piece.kind === 'float' ? solidOf(bundles.map(rectOf), 0) : rectShape(rectOf(bundles[0]));
-    const edge = pad && refreshed ? drawnShape(bundles.map(rectOf), pad, 0) : solid; // only a refresh compares outlines without the gap
+    const edge = pad && refreshed ? drawnShape(bundles.map(rectOf), pad, CURVE_MARGIN) : solid; // a refresh compares outlines, no gap
     const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
     // A loose card dropped inside a group's cloud was dropped into that group: any cloud of the group may cover it.
     const outlineHit = (dx, dy, q) => !(q.fixed && piece.kind !== 'tethered' && q.dropInto.has(piece.group)) && (outlines || (pad && q.pad)) && clash({ ...solid, x: solid.x + dx, y: solid.y + dy }, q.solid);
@@ -1105,14 +1107,15 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
   }
 
   const layout = {
-    setGraph(nextNodes, nextLinks, nextGroups, nextAway) {
+    // `keepsMissing`: the page keeps the records of bundles missing from this graph, so they are not gone.
+    setGraph(nextNodes, nextLinks, nextGroups, nextAway, keepsMissing = false) {
       if (cloud) layout.cancelBlob(); // a refresh ends a cloud drag that has not been dropped: the bundles go back
       else if (!held) settleAtGoals(); // a drop whose drawing is still easing is where it was going
       job = null; // a placement still running is for the old graph
       // The clouds as they are drawn before this refresh: the old membership and sizes, and the places they have now.
       piecesBefore = piecesOf(nodes.map((n) => ({ ...n, ...sizes.get(n.id) })), groups, away);
       const nextIds = new Set(nextNodes.map((n) => n.id));
-      goneInRefresh = nodes.some((n) => !nextIds.has(n.id));
+      goneInRefresh = !keepsMissing && nodes.some((n) => !nextIds.has(n.id));
       const drawnBefore = new Set(piecesBefore.map(outlineOf));
       nodes = nextNodes;
       links = nextLinks;

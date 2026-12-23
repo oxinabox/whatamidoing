@@ -48,7 +48,7 @@ test('attaching PR #301 to ROCK-110 grows its bundle to 492 x 162, and no two cl
   const { github, linear } = threeTickets();
   const before = build(github, linear, 1);
   const storage = memoryStorage();
-  savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [306, 0], 'ticket:ROCK-110': [550, 230] });
+  savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [306, 0], 'ticket:ROCK-110': [550, 300] });
   const shown = mount(env, storage, before);
   assert.deepEqual([...drawnOverlaps(drawnNodes(before, shown), before.groups, new Set())], [], 'the board starts with no crossing');
 
@@ -67,7 +67,7 @@ test('two growing ticket-only bundles, a second Todo ticket with a PR of its own
   linear.data.issues.nodes.push(second);
   const before = build(github, linear, 1);
   const storage = memoryStorage();
-  savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [306, 0], 'ticket:ROCK-110': [550, 230], 'ticket:ROCK-150': [575, 520] });
+  savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [306, 0], 'ticket:ROCK-110': [550, 300], 'ticket:ROCK-150': [575, 520] });
   const shown = mount(env, storage, before);
   assert.deepEqual([...drawnOverlaps(drawnNodes(before, shown), before.groups, new Set())], [], 'the board starts with no crossing');
 

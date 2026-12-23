@@ -104,3 +104,19 @@ test('a refresh that grows a card in a third group clears a crossing between two
   const shown = mount(env, storage, grown);
   assert.deepEqual([...drawnOverlaps(drawnNodes(grown, shown), THREE, new Set())], [], 'after the growth nothing crosses');
 });
+
+// Codex's board: two clouds that did not change cross, saved so; a refresh that grows a card in another group must clear it.
+// The crossing is 2.2 px deep, between the samples the layout takes, so the check must compare the curves finer than that.
+const TRIO = [{ id: 'my-in-progress', title: 'A' }, { id: 'could-pick-up', title: 'B' }, { id: 'my-done', title: 'C' }];
+test('a refresh that grows a card clears a crossing between two clouds that did not change', () => {
+  const start = [card('a', 'my-in-progress', null), card('b', 'could-pick-up', null), card('c', 'my-done', null)];
+  const board = { ...boardOf(start), groups: TRIO };
+  const storage = memoryStorage();
+  savePlaces(storage, board, { a: [0, 0], b: [371, 50], c: [-900, 0] });
+  const shown = mount(env, storage, board);
+  assert.deepEqual([...drawnOverlaps(drawnNodes(board, shown), TRIO, new Set())], ['my-in-progress|could-pick-up'], 'the crossing is there before');
+
+  const grown = { ...boardOf([start[0], start[1], card('c', 'my-done', null, { height: 170 })]), groups: TRIO };
+  const after = mount(env, storage, grown);
+  assert.deepEqual([...drawnOverlaps(drawnNodes(grown, after), TRIO, new Set())], [], 'after the growth nothing crosses');
+});

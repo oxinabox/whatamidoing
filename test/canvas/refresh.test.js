@@ -277,6 +277,15 @@ test('a source that fails and answers again in one session puts its cards back w
   assert.deepEqual(view.at(), before);
 });
 
+// Three pinned cards, and a board on which Linear has failed and lacks the third: its place is kept, so it is not gone.
+const THREE = [card('a', 'my-in-review', 120, { subgroup: 'Not started' }), card('b', 'my-in-review', 120, { subgroup: 'In progress' }), card('c', 'could-pick-up')];
+test('reopening a board whose source failed moves nothing, though a card of it is missing', () => {
+  const storage = memoryStorage();
+  open(good(THREE), { a: [0, 0, true, 0], b: [315, 0, true, 0], c: [1500, 0, true, 0] }, storage);
+  const reopened = open(failing(THREE.filter((n) => n.id !== 'c')), null, storage);
+  assert.deepEqual(reopened.at(), { a: [0, 0], b: [315, 0] });
+});
+
 test('a good answer without a card forgets its place', () => {
   const view = open(good(TICKETS), TICKETS_AT);
   view.show(failing(TICKETS.filter((n) => n.id === 'pr:x')));

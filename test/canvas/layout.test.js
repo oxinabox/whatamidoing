@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   blobGroups, blobsFor, createLayout, fitRect, frameBoth, GAP, GROUP_TETHER, hintSpots, NO_TETHER, PUSH_AIR,
-  placeNew, savedOf, TETHER,
+  BLOB_GAP, placeNew, savedOf, TETHER,
 } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 import { crossingPairs, floatingInClouds, overlappingPairs } from './sweep-board.js';
+import { drawnGap, realOutlines } from './outlines.js';
 import { newOverlaps } from './sweep-helpers.js';
 
 const W = 200, H = 110;
@@ -551,4 +552,22 @@ test('codex 4: a refresh that removes a bundle from a cloud does not hide the cr
   const before = [b('a1', 'G', 0, 0), b('a2', 'G', 0, 350), b('c', 'H', 350, 0)];
   const after = [before[0], before[2]];
   assert.deepEqual(newOverlaps(before, after, groups('G', 'H')), ['G|H']);
+});
+
+// Two clouds that do not cross, closer than BLOB_GAP but farther than twice the margin, and a card elsewhere that grows: on
+// a refresh they are compared on their curves, and that gap is not too close. Nothing moves.
+test('two clouds closer than BLOB_GAP and not crossing do not move when a card elsewhere grows', () => {
+  const nodes = [bare('a', 'G', 0, 0), bare('b', 'H', 394, 0), bare('c', 'K', 2000, 0)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('G', 'H', 'K'));
+  layout.separate();
+  const outs = realOutlines(nodes, groups('G', 'H', 'K'), new Set());
+  const gap = drawnGap(outs.find((o) => o.id === 'G'), outs.find((o) => o.id === 'H'));
+  assert.ok(gap > 10 && gap < BLOB_GAP, `the clouds are ${gap.toFixed(1)} px apart: more than twice the margin, less than BLOB_GAP`);
+  const before = nodes.map((n) => ({ ...n }));
+  for (const n of nodes) n.changed = false; // the canvas gives each bundle its own flag on every show
+  nodes[2].height = 170;
+  layout.setGraph(nodes, [], groups('G', 'H', 'K'));
+  layout.separate();
+  assert.deepEqual(nodes.map(({ x, y }) => [x, y]), before.map(({ x, y }) => [x, y]));
 });

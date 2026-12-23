@@ -230,15 +230,15 @@ function outlineOf(rects, pad, prev) {
 // Shape of one blob from its cards, or null when it has none. d is the outline, left/right/top/bottom its
 // bounds, and crest the title's point: the middle of the cards, TITLE_LIFT above the plain outline's top there.
 // prev is the counts from the last draw (see scallopCount); counts is what this draw used.
-// The outline blobShape draws, as a polygon: its path sampled along each cubic piece.
-export function blobPolygon(rects, pad) {
+// The outline blobShape draws, as a polygon: its path sampled `steps` times along each cubic piece.
+export function blobPolygon(rects, pad, steps = 8) {
   const nums = blobShape(rects, pad).d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(Number);
   let px = nums[0], py = nums[1];
   const poly = [[px, py]];
   for (let i = 2; i + 5 < nums.length; i += 6) {
     const [c1x, c1y, c2x, c2y, ex, ey] = nums.slice(i, i + 6);
-    for (let s = 1; s <= 8; s++) {
-      const t = s / 8, u = 1 - t;
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps, u = 1 - t;
       poly.push([
         u * u * u * px + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * ex,
         u * u * u * py + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ey,
