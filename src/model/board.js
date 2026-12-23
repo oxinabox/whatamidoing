@@ -265,7 +265,7 @@ function ticketsBlockedByGrouped(cycle, { cycleById, groups, bundleOf }) {
   return found;
 }
 
-function showBundles(grouped, groups, context) {
+function bundlesWithPlaces(grouped, groups, context) {
   const shown = new Map();
   for (const bundle of grouped) shown.set(bundle.id, { bundle, place: groups.get(bundle.id) });
   for (const bundle of context) {
@@ -305,7 +305,7 @@ function buildLinks({ cycle, nodes, stackLinks, bestKnownStateOf }) {
 }
 
 // A PR sits level with the tickets it is attached to, so PRs go by the average position of their tickets.
-function shownBundles(shown) {
+function columnsOfBundles(shown) {
   const byPosition = (a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : byId(a, b));
   const columnsOf = (bundle) => {
     const averagePosition = (pr) => {
@@ -348,7 +348,7 @@ export function buildBoard({ github, linear, errors, now }) {
     ...unfinishedBlockers(grouped, { viewer, cycleById, bestKnownStateOf, bundleOf }),
     ...ticketsBlockedByGrouped(cycle, { cycleById, groups, bundleOf }),
   ];
-  const shown = showBundles(grouped, groups, context);
+  const shown = bundlesWithPlaces(grouped, groups, context);
 
   const nodes = buildNodes(shown, viewer);
   const links = buildLinks({ cycle, nodes, stackLinks, bestKnownStateOf });
@@ -360,7 +360,7 @@ export function buildBoard({ github, linear, errors, now }) {
       linear: sourceLine(linear, errors.linear),
     },
     groups: GROUPS,
-    bundles: shownBundles(shown),
+    bundles: columnsOfBundles(shown),
     nodes: [...nodes.values()].sort((a, b) => groupRank(a) - groupRank(b) || byId(a, b)),
     links: [...links.values()].sort(byId),
   };
