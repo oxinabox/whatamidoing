@@ -41,13 +41,13 @@
   applyTheme('brightflow');
 
   const cards = [
-    { id: 'pr:acme/rocket#120', kind: 'pr', x: 90, y: 250, width: 240, height: 110, text: 'acme/rocket#120', sub: 'stacked, my PR' },
-    { id: 'pr:acme/rocket#121', kind: 'pr', x: 410, y: 250, width: 240, height: 110, text: 'acme/rocket#121', sub: 'stack base' },
-    { id: 'pr:acme/rocket#101', kind: 'pr', x: 90, y: 560, width: 240, height: 110, text: 'acme/rocket#101', sub: 'ready' },
-    { id: 'ticket:ROCK-130', kind: 'ticket', x: 800, y: 110, width: 240, height: 110, text: 'ROCK-130', sub: 'unfinished blocker' },
-    { id: 'branch:acme/rocket:feat/old-api', kind: 'branch', x: 800, y: 360, width: 240, height: 90, text: 'feat/old-api', sub: 'branch, no PR' },
-    { id: 'ticket:ROCK-101', kind: 'mine', x: 800, y: 600, width: 240, height: 110, text: 'ROCK-101', sub: 'mine, blocked' },
-    { id: 'ticket:ROCK-110', kind: 'ticket', x: 1180, y: 860, width: 240, height: 110, text: 'ROCK-110', sub: 'open todo' },
+    { id: 'pr:acme/rocket#120', kind: 'pr', x: 90, y: 250, width: 304, height: 110, text: 'acme/rocket#120', sub: 'stacked, my PR' },
+    { id: 'pr:acme/rocket#121', kind: 'pr', x: 410, y: 250, width: 304, height: 110, text: 'acme/rocket#121', sub: 'stack base' },
+    { id: 'pr:acme/rocket#101', kind: 'pr', x: 90, y: 560, width: 304, height: 110, text: 'acme/rocket#101', sub: 'ready' },
+    { id: 'ticket:ROCK-130', kind: 'ticket', x: 800, y: 110, width: 304, height: 110, text: 'ROCK-130', sub: 'unfinished blocker' },
+    { id: 'branch:acme/rocket:feat/old-api', kind: 'branch', x: 800, y: 360, width: 304, height: 90, text: 'feat/old-api', sub: 'branch, no PR' },
+    { id: 'ticket:ROCK-101', kind: 'mine', x: 800, y: 600, width: 304, height: 110, text: 'ROCK-101', sub: 'mine, blocked' },
+    { id: 'ticket:ROCK-110', kind: 'ticket', x: 1180, y: 860, width: 304, height: 110, text: 'ROCK-110', sub: 'open todo' },
   ];
   const rects = new Map(cards.map((c) => [c.id, { x: c.x, y: c.y, width: c.width, height: c.height }]));
   const rect = (id) => rects.get(id);

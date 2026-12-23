@@ -341,9 +341,11 @@ test('a card with nothing to describe has no empty description, but still says w
   assert.equal(card.getAttribute('aria-label'), 'Ticket ROCK-150, Backfill the old exports. Backlog.');
 });
 
-test('the card is 200 to 260 px wide', () => {
+// Measured in Chromium: Approved, CI running and Auto-merge on one line need 302 px with Noto Sans (the fallback
+// here) and 323 px with DejaVu Sans, plus padding and border. The floor is the Noto figure. Only a browser can see a wrap.
+test('the card is 302 to 320 px wide, so its approval, CI and auto-merge labels fit on one line', () => {
   const width = Number(cardsCss.match(/\.card \{[^}]*?\bwidth: (\d+)px/)[1]);
-  assert.ok(width >= 200 && width <= 260, String(width));
+  assert.ok(width >= 302 && width <= 320, String(width));
 });
 
 test('the card code sets text only and paints only with tokens from css/tokens.md', () => {
