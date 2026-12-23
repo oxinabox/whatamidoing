@@ -142,7 +142,7 @@ test('a card that has grown stays put and pushes what it now lies on, and nothin
   assert.deepEqual(at.far, [900, 0]);
   assert.ok(at.under[1] > 130 && at.under[1] < 200, `under moved just clear, to ${at.under}`);
   assert.deepEqual(overlapping(view), []);
-  assert.deepEqual(saved(view.storage).nodes.under.slice(0, 2), at.under, 'the push is saved');
+  assert.ok(saved(view.storage).nodes.under.slice(0, 2).every((v, i) => Math.abs(v - at.under[i]) < 1e-6), 'the push is saved');
 });
 
 test('a card that grew without touching another moves nobody', () => {
@@ -383,7 +383,7 @@ test('when a saved card arrives during the first placing, the others are placed 
   assert.equal(saved(view.storage).nodes['pr:n1'], undefined, 'not placed all at once, in the call that gave the board');
   assert.ok(view.slot('pr:mine').classList.contains('placing'), 'a card that comes meanwhile is hidden like the others');
   env.runFrames();
-  assert.equal(saved(view.storage).nodes['pr:n1'].length, 5);
+  assert.equal(saved(view.storage).nodes['pr:n1'].length, 7);
   assert.ok(CARDS.every((c) => !view.slot(c.id).classList.contains('placing')));
 });
 
@@ -425,7 +425,7 @@ test('a tab with an older board saves what its person drags, and nothing else', 
   b.show(builtAt(1, sourced(change(CARDS.filter((n) => n.id !== 'ticket:n4'), 'pr:n1', { group: 'could-pick-up' }))));
   assert.deepEqual(saved(a.storage).nodes, before.nodes, 'a re-homed and a missing card are left as saved');
   drag(b, 'pr:mine', 40, 30);
-  assert.deepEqual(saved(a.storage).nodes, { ...before.nodes, 'pr:mine': [2440, 1530, true, GROUP_TETHER, 'my-other-prs/'] });
+  assert.deepEqual(saved(a.storage).nodes, { ...before.nodes, 'pr:mine': [2440, 1530, true, GROUP_TETHER, 'my-other-prs/', 240, 120] });
   assert.equal(saved(a.storage).builtAt, '2026-12-22T10:02:00Z');
 });
 
@@ -469,7 +469,7 @@ test('a tab that has not heard of a drag takes it over before the board changes 
   drag(a, 'pr:mine', 40, 30);
   b.show(sourced(change(CARDS, 'pr:mine', { group: 'could-pick-up' }))); // pulled out, so it stays; only its group changes
   assert.deepEqual(b.at()['pr:mine'], [2440, 1530]);
-  assert.deepEqual(saved(a.storage).nodes['pr:mine'], [2440, 1530, true, GROUP_TETHER, 'could-pick-up/']);
+  assert.deepEqual(saved(a.storage).nodes['pr:mine'].slice(0, 5), [2440, 1530, true, GROUP_TETHER, 'could-pick-up/']);
 });
 
 test('a board that arrives during a drag takes over the other tab after the drop', () => {
@@ -558,4 +558,58 @@ test('a card that grows into another cloud, without touching a card, leaves no t
   assert.deepEqual(overlapping(view), []);
   assert.deepEqual(crossingPairs(view.nodes(), view.shown.groups, new Set(saved(view.storage).away)), [], 'the clouds do not cross');
   assert.deepEqual(Object.values(saved(view.storage).nodes).map((r) => r[3]), [0, 0, 0, 0], 'pushed, not tethered');
+});
+
+const noTethers = (view) => assert.ok(Object.values(saved(view.storage).nodes).every((r) => r[3] === 0), 'no tethers');
+const crossing = (view) => crossingPairs(view.nodes(), view.shown.groups, new Set(saved(view.storage).away), 1);
+
+test('widening the middle one of three clouds at a refresh leaves no two clouds crossing', () => {
+  const nodes = [
+    card('a1', 'my-in-review', 120), card('a2', 'my-in-review', 120),
+    card('b1', 'my-other-prs', 120), card('b2', 'my-other-prs', 120),
+    card('c1', 'could-pick-up', 120), card('c2', 'could-pick-up', 120),
+  ];
+  const view = open(boardOf(nodes), {
+    a1: [0, 0, false, 0], a2: [0, 200, false, 0], b1: [400, 0, false, 0], b2: [400, 200, false, 0],
+    c1: [800, 0, false, 0], c2: [800, 200, false, 0],
+  });
+  view.show(boardOf(change(change(nodes, 'b1', { width: 496 }), 'b2', { width: 496 })));
+  assert.deepEqual(crossing(view), []);
+  assert.deepEqual(overlapping(view), []);
+  noTethers(view);
+});
+
+test('a cloud of one card that grows at a refresh does not cross the cloud beside it', () => {
+  const nodes = [card('a', 'could-pick-up', 120), card('b', 'my-other-prs', 120)];
+  const view = open(boardOf(nodes), { a: [0, 0, false, 0], b: [440, 0, false, 0] });
+  view.show(boardOf(change(nodes, 'a', { width: 496 })));
+  assert.deepEqual(crossing(view), []);
+  assert.deepEqual(overlapping(view), []);
+});
+
+test('a card with no group that the person dropped inside a cloud stays there, and an unchanged refresh moves nothing', () => {
+  const nodes = [card('a', 'my-in-review', 120), card('f', null, 120), card('a2', 'my-in-review', 120)];
+  const view = open(boardOf(nodes), { a: [0, 0, false, 0], f: [0, 200, true, 0], a2: [0, 400, false, 0] });
+  const before = view.at();
+  view.show(boardOf(nodes));
+  assert.deepEqual(view.at(), before, 'nothing moved');
+  assert.deepEqual(view.at().f, [0, 200]);
+});
+
+test('a cloud that a widening card pushes into a pinned bundle moves clear, and the pinned bundle stays where it was dropped', () => {
+  const nodes = [card('x1', 'my-in-review', 120), card('x2', 'my-in-review', 120), card('y', 'could-pick-up', 120)];
+  const view = open(boardOf(nodes), { x1: [0, 0, false, 0], x2: [0, 200, false, 0], y: [730, 0, true, 0] });
+  view.show(boardOf(change(nodes, 'x1', { width: 1200 })));
+  assert.deepEqual(view.at().y, [730, 0], 'the pinned bundle did not move');
+  assert.notDeepEqual(view.at().x1, [0, 0], 'the cloud that grew moved');
+  assert.deepEqual(crossing(view), []);
+  assert.deepEqual(overlapping(view), []);
+});
+
+test('a new bundle joins its group at a refresh and gets no tether, beside a card with no group that was dropped', () => {
+  const nodes = [card('a', 'my-in-review', 120), card('a2', 'my-in-review', 120), card('f', null, 120)];
+  const view = open(boardOf(nodes), { a: [0, 0, false, 0], a2: [0, 200, false, 0], f: [0, 400, true, 0] });
+  view.show(boardOf([...nodes, card('n', 'my-in-review', 120)]));
+  noTethers(view);
+  assert.deepEqual(overlapping(view), []);
 });

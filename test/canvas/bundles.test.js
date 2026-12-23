@@ -34,7 +34,7 @@ function open(storage = memoryStorage()) {
     },
     createLinks: (svg, { onFollow }) => {
       seen.follow = onFollow;
-      return { update: (o) => { seen.rects = o.rects; seen.links = o.links; seen.loops = o.loops; } };
+      return { update: (o) => { seen.rects = o.rects; seen.links = o.links; } };
     },
     createBlobs: () => ({ update() {} }),
     storage,
@@ -165,8 +165,7 @@ test('a stack link between two PRs of one bundle loops out past their column, an
     [{ id: 'T1', tickets: ['T1'], prs: ['P1', 'P2'] }],
     [link('P1', 'P2')],
   ));
-  const column = Math.max(view.seen.rects.get('P1').x + 240, view.seen.rects.get('P2').x + 240);
-  assert.equal(view.seen.loops.get('stack:P1->P2'), column, 'the renderer gets the column\'s right edge for the loop');
+  assert.equal(view.seen.links[0].loop, true, 'the renderer is told the link loops');
   assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 16 + 240 + LOOP_ROOM, 'the bundle is its columns plus the loop\'s room');
 });
 
@@ -177,7 +176,7 @@ test('a stack link between two bundles does not loop', () => {
     [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }, { id: 'T2', tickets: [], prs: ['P2'] }],
     [link('P1', 'P2')],
   ));
-  assert.equal(view.seen.loops.size, 0, 'no loop');
+  assert.notEqual(view.seen.links[0].loop, true, 'no loop');
   assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 16 + 240, 'no room is reserved');
 });
 

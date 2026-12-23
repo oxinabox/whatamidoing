@@ -74,7 +74,7 @@ export function makeBoard(seed) {
       const kind = group !== 'could-review' && rand() < 0.4 ? 'ticket' : 'pr';
       nodes.push({
         id, kind, title: `${repo.split('/')[1]} change ${k + 1}`, url: `https://example.test/${id}`,
-        group, subgroup: subgroupOf(group, repo, nodes.length), width: 240, height: 100 + Math.floor(rand() * 91),
+        group, subgroup: subgroupOf(group, repo, r), width: 240, height: 100 + Math.floor(rand() * 91),
         ...(kind === 'ticket' ? { ...TICKET_FIELDS, identifier: id.toUpperCase() } : {}),
       });
     }

@@ -12,3 +12,7 @@ test('a token that holds a whole border is the whole value where the canvas uses
   assert.ok(uses.length >= 3, 'the buttons, the hints and the minimap have their borders');
   for (const line of uses) assert.match(line.trim(), /^border(-top|-right|-bottom|-left)?: var\(--[\w-]+\);$/);
 });
+
+test('a bundle still being placed takes no press, its cards included', () => {
+  assert.match(css('canvas.css'), /\.canvas-bundle\.placing \.canvas-cell\s*\{[^}]*pointer-events:\s*none/);
+});

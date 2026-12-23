@@ -26,6 +26,7 @@ test('a card dragged through the 16-card cluster and out the far side leaves unt
   const clusterIds = new Set(board.nodes.filter((n) => n.title.startsWith('rocket change')).map((n) => n.id));
   const cluster = nodes.filter((n) => clusterIds.has(n.id));
   assert.equal(cluster.length, 16);
+  assert.equal(new Set(cluster.map((n) => n.subgroup)).size, 1, 'the 16 cards are one dense cluster in one subgroup');
   const card = cluster.reduce((a, b) => (b.x < a.x ? b : a));
   const right = Math.max(...cluster.map((n) => n.x + n.width / 2));
   const start = new Map(nodes.map((n) => [n, { x: n.x, y: n.y }]));

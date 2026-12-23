@@ -62,6 +62,7 @@
 .canvas-front { z-index: 3; }
 /* A board being placed is hidden, then its bundles fade in. Under reduced motion they just appear. */
 .canvas-bundle.placing { opacity: 0; pointer-events: none; }
+.canvas-bundle.placing .canvas-cell { pointer-events: none; }
 .canvas-bundle.arriving { animation: canvas-arrive 320ms ease-out; }
 @keyframes canvas-arrive { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {

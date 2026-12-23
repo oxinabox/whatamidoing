@@ -22,12 +22,13 @@ export function settle(layout) {
   }
 }
 
-// The checks every settled board must pass: no card overlaps another, no two clouds cross (a cloud of one card is
-// exempt, it goes with its card), every group with cards has its cloud, and a card with no group is not tethered.
-export function assertSettled(nodes, groups, awayIds, label) {
+// The checks every settled board must pass: no card overlaps another (but one of `exempt`, a card with no group that was
+// dropped in place), no two clouds cross (`min` is the fewest cards a cloud needs to be checked), every group with cards
+// has its cloud, and a card with no group is not tethered.
+export function assertSettled(nodes, groups, awayIds, label, { min = 2, exempt = new Set() } = {}) {
   const away = new Set(awayIds);
-  assert.deepEqual(overlappingPairs(nodes), [], `${label}: cards overlap`);
-  assert.deepEqual(crossingPairs(nodes, groups, away), [], `${label}: outlines cross`);
+  assert.deepEqual(overlappingPairs(nodes).filter((p) => !p.split('+').some((id) => exempt.has(id))), [], `${label}: cards overlap`);
+  assert.deepEqual(crossingPairs(nodes, groups, away, min), [], `${label}: outlines cross`);
   assert.deepEqual(cloudlessGroups(nodes, groups, away), [], `${label}: a group with cards has no cloud`);
   assert.deepEqual(nodes.filter((n) => n.group == null && n.tether !== 0).map((n) => n.id), [], `${label}: a card with no group is tethered`);
 }

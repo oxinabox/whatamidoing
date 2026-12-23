@@ -75,7 +75,7 @@ test('a link leaves the facing side of one card and enters the facing side of th
 test('a stack link inside one bundle leaves and enters the right edges and bows out to the right of the column', () => {
   const from = rect(0, 0, 240, 100);
   const to = rect(0, 150, 240, 100);
-  const { d, mid } = linkCurve(from, to, 240);
+  const { d, mid } = linkCurve(from, to, true);
   const pts = sample(d);
   const xs = pts.map(([x]) => x);
   assert.deepEqual(pts[0], [240, 50], 'leaves the right edge of the source');
