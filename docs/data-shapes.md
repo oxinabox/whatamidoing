@@ -49,6 +49,7 @@ Names are GitHub's GraphQL names.
 | `labels` | `{ nodes: [{ name, color }] }` | no | `color` is six hex digits, no `#`. |
 | `repository` | `{ name, nameWithOwner, defaultBranchRef: { name } }` | no | |
 | `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | Status of the head commit. GitHub's `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. `null` means there is no CI. |
+| `autoMerge` | bool | no | `true` when GitHub has an auto-merge request on the PR (`autoMergeRequest` is not null). |
 | `timelineItems` | `{ nodes: [...] }` | no | Only the four event types below. May be empty. |
 | `pushes` | array of string | no | Times of pushes to `headRefName`. May be empty. |
 | `stack` | `{ number, size, baseRefName, entries: [{ position, pullRequest: { number } }] }` or null | yes | GitHub's own stack, from `PullRequest.stack`. `entries` is in `position` order. Entries whose `pullRequest` is null are left out. See [Stacks](#stacks). |
@@ -151,6 +152,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `additions`, `deletions` | int | no | |
 | `updatedAt` | string | no | |
 | `ci` | string or null | yes | As in the snapshot. |
+| `autoMerge` | bool | no | As in the snapshot. A card shows an Auto-merge label only when it is `true`. |
 | `approved` | bool | no | See [Turn](#turn). |
 | `turn` | string | no | `ready`, `ci-pending`, `ci-failing`, `reviewer`, `author` or `draft`. |
 | `reviews` | array | no | See [Reviews](#reviews). |
@@ -338,6 +340,7 @@ The test in `test/fixtures.test.js` finds each case by its input record (PR numb
 | Each `turn` value | `pr:acme/rocket#101` ready, `#102` ci-pending, `#103` ci-failing, `#105` draft, `#106` reviewer, `#107` author |
 | Each `ci` value | SUCCESS (`#101`), FAILURE (`#103`), PENDING (`#102`), null (`#104`) |
 | Approval with no CI | `pr:acme/engine#104` |
+| Auto-merge on (every other PR is off) | `pr:acme/rocket#102` |
 | Reviews from two people and a bot | `pr:acme/rocket#108` (reviews from `alex`, `sam` and `review-bot[bot]`) |
 | Approval after changes | `pr:acme/rocket#109` |
 | Review by a deleted account | `pr:acme/rocket#301` (`ghost`) |

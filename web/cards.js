@@ -13,6 +13,7 @@ const ICONS = {
   file: ['M6 3h8l4 4v14H6z', 'M14 3v4h4'],
   bang: ['M12 6v8', 'M12 17.5v.5'],
   bubble: ['M4 5h16v11H9l-5 4z'],
+  merge: ['M6 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', 'M18 15a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', 'M6 21V9a9 9 0 0 0 9 9'],
 };
 
 export const TURNS = {
@@ -57,7 +58,7 @@ function cardName(node) {
   const ci = ciOf(node.ci).text;
   if (node.kind === 'pr') {
     const turn = (TURNS[node.turn] ?? { text: node.turn }).text;
-    return `PR ${shortRepo(node.repo)} #${node.number}, ${node.title}. ${turn}. ${node.approved ? 'Approved. ' : ''}${ci}.`;
+    return `PR ${shortRepo(node.repo)} #${node.number}, ${node.title}. ${turn}. ${node.approved ? 'Approved. ' : ''}${ci}.${node.autoMerge ? ' Auto-merge on.' : ''}`;
   }
   if (node.kind === 'ticket') return `Ticket ${node.identifier}, ${node.title}. ${node.status}.`;
   const state = node.alreadyMerged ? 'Already merged' : 'No PR';
@@ -196,6 +197,7 @@ function fillPr(card, node) {
   if (node.approved) badges.append(badge('approved', 'Approved', 'tick'));
   const ci = ciOf(node.ci);
   badges.append(badge(ci.cls, ci.text, ci.icon));
+  if (node.autoMerge) badges.append(badge('auto-merge', 'Auto-merge', 'merge'));
 
   const foot = el('span', 'card-foot');
   foot.append(badges, reviewers(node.reviews));

@@ -157,6 +157,8 @@
 .badge--ci-fail { background: var(--ci-fail-bg); color: var(--ci-fail-ink); }
 .badge--ci-run { background: var(--ci-run-bg); color: var(--ci-run-ink); }
 .badge--ci-none { background: var(--ci-none-bg); color: var(--ci-none-ink); }
+/* Neutral grey, the no-CI pair: auto-merge is not a CI result, so it takes neither the green nor the red. */
+.badge--auto-merge { background: var(--ci-none-bg); color: var(--ci-none-ink); }
 
 /* Badges and reviewers share a row; reviewers wrap onto more rows when there are many. */
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }

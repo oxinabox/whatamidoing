@@ -118,6 +118,38 @@ test('the short name has kind, number, title, turn, CI and approval', () => {
     'PR rocket #101, Retry failed uploads. Ready to merge. Approved. CI passing.');
 });
 
+test('auto-merge on shows an Auto-merge label right after the CI badge, with a merge icon', () => {
+  const badges = withClass(render('pr:acme/rocket#102'), 'badges')[0];
+  const [ci, auto] = badges.children.slice(-2);
+  assert.ok(ci.className.includes('badge--ci-run'));
+  assert.ok(auto.className.includes('badge--auto-merge'));
+  assert.equal(auto.textContent, 'Auto-merge');
+  assert.ok(findAll(auto, (node) => node.tagName === 'path').length > 0);
+});
+
+test('auto-merge on is said after CI in the short name', () => {
+  assert.equal(render('pr:acme/rocket#102').getAttribute('aria-label'),
+    'PR rocket #102, Show import progress. Approved, waiting for CI. Approved. CI running. Auto-merge on.');
+});
+
+test('auto-merge off, or a PR with no auto-merge field, draws no label and says nothing', () => {
+  const off = { ...byId('pr:acme/rocket#102'), autoMerge: false };
+  const missing = { ...byId('pr:acme/rocket#102') };
+  delete missing.autoMerge;
+  for (const node of [off, missing]) {
+    const card = renderCard(node);
+    assert.equal(withClass(card, 'badge--auto-merge').length, 0);
+    assert.doesNotMatch(card.getAttribute('aria-label'), /Auto-merge/);
+    assert.equal(withClass(card, 'badges')[0].children.length, 2, 'approval and CI only, no empty slot');
+  }
+});
+
+test('the auto-merge label is neutral: its colours are not the green or red of CI or approval', () => {
+  const rule = cardsCss.match(/\.badge--auto-merge \{[^}]*\}/)?.[0] ?? '';
+  assert.ok(rule.includes('var(--'), 'no rule for the label');
+  assert.doesNotMatch(rule, /--ci-pass|--ci-fail|--mark-approved/);
+});
+
 test('the short name leaves out the author, the text and the reviewers', () => {
   const label = render('pr:acme/rocket#108').getAttribute('aria-label');
   for (const part of ['me-user', 'Spacing', 'alex', 'sam', '+30']) assert.ok(!label.includes(part), part);
