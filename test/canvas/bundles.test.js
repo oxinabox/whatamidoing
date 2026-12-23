@@ -33,7 +33,7 @@ function open(storage = memoryStorage()) {
     },
     createLinks: (svg, { onFollow }) => {
       seen.follow = onFollow;
-      return { update: (o) => { seen.rects = o.rects; } };
+      return { update: (o) => { seen.rects = o.rects; seen.links = o.links; } };
     },
     createBlobs: () => ({ update() {} }),
     storage,
@@ -88,13 +88,28 @@ test('a bundle of two tickets and three PRs is one piece: tickets on the left, P
   assert.ok(Math.abs(centre(['T1', 'T2']) - centre(['P1', 'P2', 'P3'])) < 0.01, 'the two columns are centred on each other');
 });
 
-test('a pair is one bundle: a ticket beside its PR, with no line in the bundle', () => {
+test('a pair is one bundle: a ticket beside its PR, and no line is drawn between them', () => {
   const view = open();
-  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }], [link('T1', 'P1')]));
+  view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
   assert.equal(view.cards.children.length, 1);
   const bundle = bundleOf(view.cards, 'T1');
   assert.equal(bundle.offsetWidth, 240 + GAP + 240);
   assert.equal(view.seen.rects.get('P1').x - view.seen.rects.get('T1').x, 240 + GAP);
+  assert.deepEqual(view.seen.links, [], 'the renderer gets no link for the pair');
+});
+
+test('a stack link between two PRs in one bundle reaches the renderer, from one card to the other', () => {
+  const view = open();
+  view.show(boardOf(
+    [card('T1', 'ticket'), card('P1', 'pr'), card('P2', 'pr')],
+    [{ id: 'T1', tickets: ['T1'], prs: ['P1', 'P2'] }],
+    [link('P1', 'P2')],
+  ));
+  const [drawn] = view.seen.links;
+  assert.deepEqual(view.seen.links.map((l) => l.id), ['stack:P1->P2']);
+  assert.equal(drawn.source, 'P1');
+  assert.equal(drawn.target, 'P2');
+  assert.ok(view.seen.rects.get('P2').y > view.seen.rects.get('P1').y, 'the target sits under the source, so the line runs down the column');
 });
 
 test('a bundle of one card is just its card: one column, one cell', () => {
@@ -137,6 +152,9 @@ test('a link ends at the card it belongs to, which has its own rectangle inside 
   assert.notDeepEqual(r.get('P1'), r.get('T1'), 'the PR has its own rectangle, not the bundle');
   assert.equal(r.get('P1').x, r.get('T1').x + 240 + GAP);
   assert.equal(r.get('P2').width, 240);
+  assert.deepEqual(view.seen.links.map((l) => l.id), ['stack:P1->P2'], 'the renderer gets the link');
+  const [drawn] = view.seen.links;
+  assert.ok(r.has(drawn.source) && r.has(drawn.target), 'both ends are drawn at their cards');
 });
 
 test('a card added to a bundle on refresh joins its column, and the bundle keeps its place', () => {
