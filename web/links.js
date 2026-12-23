@@ -30,9 +30,9 @@ export function nearestSide(rect, [px, py]) {
 }
 
 // Cubic curve between the nearest sides of two cards. Control points leave each side along its normal,
-// so the line leaves square. Two cards on one spot give a small loop, never NaN.
-export function linkCurve(from, to, bow = 0) {
-  if (bow) return loopCurve(from, to, bow);
+// so the line leaves square. Two cards on one spot give a small loop, never NaN. A loop is { bow, side } (below).
+export function linkCurve(from, to, loop) {
+  if (loop) return loopCurve(from, to, loop);
   const a = nearestSide(from, centre(to));
   const b = nearestSide(to, centre(from));
   const gap = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
@@ -44,9 +44,10 @@ export function linkCurve(from, to, bow = 0) {
   return { d, mid };
 }
 
-// A stack link between two PRs of one bundle loops out to the right of the bundle's PR column, instead of between the
-// cards. A loop bows `loopBow(cards between its ends)` past the column, so a loop over more cards bows further and the
-// loops nest. The bundle leaves `loopRoom(widest bow)` on the right for them and their labels.
+// A stack link between two PRs of one bundle loops out to the right of the bundle's PR column, and a blocked-by link
+// between two of its tickets loops out to the left of the ticket column, instead of between the cards. A loop bows
+// `loopBow(cards between its ends)` past the column, so a loop over more cards bows further and the loops nest. The
+// bundle leaves `loopRoom(widest bow)` on that side for them and their labels.
 export const LOOP_BOW = 56;
 export const LOOP_STEP = 80;
 const LOOP_AIR = 24; // room past a loop's reach, for its label
@@ -54,14 +55,16 @@ export const LOOP_ROOM = LOOP_BOW + LOOP_AIR;
 export const loopBow = (between) => LOOP_BOW + LOOP_STEP * between;
 export const loopRoom = (bow) => bow + LOOP_AIR;
 
-// The loop: leaves the right edge of the source and enters the right edge of the target, both on the column edge, at
-// each card's row (`row`, when the rect is a frame that spans its column).
-function loopCurve(from, to, bow) {
-  const a = [from.x + from.width, from.row ?? from.y + from.height / 2];
-  const b = [to.x + to.width, to.row ?? to.y + to.height / 2];
-  const loopX = Math.max(a[0], b[0]);
+// The loop: leaves the column's edge on its side of the source and enters the same edge of the target, each at its
+// card's row (`row`, when the rect is a frame that spans its column). The two sides are the same curve mirrored.
+function loopCurve(from, to, { bow, side }) {
+  const s = side === 'left' ? -1 : 1;
+  const edge = (r) => (s > 0 ? r.x + r.width : r.x);
+  const a = [edge(from), from.row ?? from.y + from.height / 2];
+  const b = [edge(to), to.row ?? to.y + to.height / 2];
+  const loopX = s > 0 ? Math.max(a[0], b[0]) : Math.min(a[0], b[0]);
   // Control points at 4/3 of the bow put the curve's middle exactly `bow` past the column.
-  const c = loopX + (bow * 4) / 3;
+  const c = loopX + s * (bow * 4) / 3;
   const d = `M${f(a[0])} ${f(a[1])} C${f(c)} ${f(a[1])} ${f(c)} ${f(b[1])} ${f(b[0])} ${f(b[1])}`;
   return { d, mid: [(a[0] + 6 * c + b[0]) / 8, (a[1] + b[1]) / 2] };
 }

@@ -183,8 +183,23 @@ test('a stack link between two PRs of one bundle loops out past their column, an
     [{ id: 'T1', tickets: ['T1'], prs: ['P1', 'P2'] }],
     [link('P1', 'P2')],
   ));
-  assert.equal(view.seen.links[0].loop, LOOP_BOW, 'the renderer is told how far the link loops');
+  assert.deepEqual(view.seen.links[0].loop, { bow: LOOP_BOW, side: 'right' }, 'the renderer is told how far the link loops, and on which side');
   assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 240 + 2 * FRAME.side + LOOP_ROOM, 'the bundle is its columns plus the loop\'s room');
+});
+
+test('a blocked-by link between two tickets of one bundle loops out on the left of the ticket column, with room kept for it', () => {
+  const view = open();
+  view.show(boardOf(
+    [card('T1', 'ticket'), card('T2', 'ticket'), card('P1', 'pr')],
+    [{ id: 'T1', tickets: ['T1', 'T2'], prs: ['P1'] }],
+    [{ id: 'blocked-by:T2->T1', source: 'T2', target: 'T1', kind: 'blocked-by' }],
+  ));
+  const [drawn] = view.seen.links;
+  assert.deepEqual(drawn.loop, { bow: LOOP_BOW, side: 'left' }, 'it loops out to the left, past the tickets');
+  const origin = topLeft(bundleOf(view.cards, 'T1'));
+  const r = view.seen.rects;
+  assert.equal(r.get('T1').x - origin.x, LOOP_ROOM, 'the ticket column starts after the loop\'s room');
+  assert.equal(bundleOf(view.cards, 'T1').offsetWidth, LOOP_ROOM + 240 + 240 + 2 * FRAME.side, 'the bundle is its columns, the frame and the room');
 });
 
 test('a loop over more cards bows further, and the bundle leaves room for the widest', () => {
@@ -194,7 +209,7 @@ test('a loop over more cards bows further, and the bundle leaves room for the wi
     [{ id: 'T1', tickets: ['T1'], prs: ['P201', 'P202', 'P203'] }],
     [link('P202', 'P201'), link('P203', 'P201')],
   ));
-  const bow = Object.fromEntries(view.seen.links.map((l) => [l.id, l.loop]));
+  const bow = Object.fromEntries(view.seen.links.map((l) => [l.id, l.loop?.bow]));
   assert.equal(bow['stack:P202->P201'], loopBow(0), 'over no card between, the usual bow');
   assert.equal(bow['stack:P203->P201'], loopBow(1), 'over 202, one card between, a bow further out');
   assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 240 + 2 * FRAME.side + loopRoom(loopBow(1)), 'the bundle leaves room for the widest loop');

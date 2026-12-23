@@ -868,15 +868,29 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       }));
       if (redrawn || columns.flat().map((c) => c.id).join() !== before) arrange(item, columns);
     }
-    const prsOf = new Map(board.bundles.map((b) => [b.id, new Set(b.prs)]));
+    // A link between two cards of one column loops out past that column: a stack link past the PRs, on the right, and a
+    // blocked-by link past the tickets, on the left. The bundle keeps room on that side for its widest loop.
+    const columnsOf = new Map(board.bundles.map((b) => [b.id, { tickets: new Set(b.tickets), prs: new Set(b.prs) }]));
     links = board.links.filter((l) => cards.has(l.source) && cards.has(l.target)).map((l) => {
       const item = cards.get(l.source).item;
-      const prs = prsOf.get(item.id);
-      return l.kind === 'stack' && prs?.has(l.source) && prs.has(l.target) ? { ...l, loop: loopBow(cardsBetween(item, l)) } : l;
+      const column = l.kind === 'stack' ? 'prs' : l.kind === 'blocked-by' ? 'tickets' : null;
+      const cells = column && columnsOf.get(item.id)[column];
+      if (!cells?.has(l.source) || !cells.has(l.target)) return l;
+      return { ...l, loop: { bow: loopBow(cardsBetween(item, l)), side: column === 'prs' ? 'right' : 'left' } };
     });
-    const widest = new Map();
-    for (const l of links) if (l.loop) widest.set(cards.get(l.source).item, Math.max(widest.get(cards.get(l.source).item) ?? 0, l.loop));
-    for (const item of items.values()) item.element.style.paddingRight = widest.has(item) ? `${loopRoom(widest.get(item))}px` : '';
+    const room = new Map(); // item -> the widest bow on each side
+    for (const l of links) {
+      if (!l.loop) continue;
+      const item = cards.get(l.source).item;
+      const sides = room.get(item) ?? { left: 0, right: 0 };
+      sides[l.loop.side] = Math.max(sides[l.loop.side], l.loop.bow);
+      room.set(item, sides);
+    }
+    for (const item of items.values()) {
+      const sides = room.get(item);
+      item.element.style.paddingLeft = sides?.left ? `${loopRoom(sides.left)}px` : '';
+      item.element.style.paddingRight = sides?.right ? `${loopRoom(sides.right)}px` : '';
+    }
     // The layout pulls bundles together by the links between them. A link inside one bundle has nothing to pull.
     const bundleLinks = links
       .map((l) => ({ source: cards.get(l.source).item.id, target: cards.get(l.target).item.id }))

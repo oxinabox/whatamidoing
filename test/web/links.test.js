@@ -75,7 +75,7 @@ test('a link leaves the facing side of one card and enters the facing side of th
 test('a stack link inside one bundle leaves and enters the right edges and bows out to the right of the column', () => {
   const from = rect(0, 0, 240, 100);
   const to = rect(0, 150, 240, 100);
-  const { d, mid } = linkCurve(from, to, LOOP_BOW);
+  const { d, mid } = linkCurve(from, to, { bow: LOOP_BOW, side: 'right' });
   const pts = sample(d);
   const xs = pts.map(([x]) => x);
   assert.deepEqual(pts[0], [240, 50], 'leaves the right edge of the source');
@@ -83,6 +83,21 @@ test('a stack link inside one bundle leaves and enters the right edges and bows 
   assert.ok(Math.min(...xs) >= 240 - 0.5, 'never goes back over the column');
   assert.ok(Math.abs(Math.max(...xs) - (240 + LOOP_BOW)) < 1, 'bows out to LOOP_BOW past the column');
   assert.ok(Math.abs(mid[0] - (240 + LOOP_BOW)) < 1 && Math.abs(mid[1] - 125) < 1, 'the label sits at the middle of the curve');
+});
+
+test('a blocked-by loop inside the ticket column leaves the left edge and bows out to the left, mirrored from a stack loop', () => {
+  // Both rects are a frame spanning their column (200 wide, 300 tall), with the cards' rows inside it.
+  const from = { ...rect(100, 0, 200, 300), row: 50 };
+  const to = { ...rect(100, 0, 200, 300), row: 250 };
+  const left = linkCurve(from, to, { bow: LOOP_BOW, side: 'left' });
+  const right = linkCurve(from, to, { bow: LOOP_BOW, side: 'right' });
+  const pts = sample(left.d);
+  assert.deepEqual(pts[0], [100, 50], 'leaves the left edge, at the source\'s row');
+  assert.deepEqual(pts[100], [100, 250], 'enters the left edge, at the target\'s row');
+  assert.ok(Math.min(...pts.map(([x]) => x)) < 100 - LOOP_BOW + 1, 'bows out to LOOP_BOW past the left edge');
+  assert.ok(Math.max(...pts.map(([x]) => x)) <= 100 + 0.5, 'never goes back over the column');
+  assert.ok(Math.abs(left.mid[0] - (100 - LOOP_BOW)) < 1, 'the label sits LOOP_BOW past the left edge');
+  assert.ok(Math.abs(right.mid[0] - (300 + LOOP_BOW)) < 1, 'the right loop is the mirror, past the right edge');
 });
 
 test('a bundle keeps its widest loop\'s reach plus 24 px: three PRs leave 160 px, not twice the reach', () => {
@@ -93,8 +108,8 @@ test('a bundle keeps its widest loop\'s reach plus 24 px: three PRs leave 160 px
 
 test('three cards in a column: the loop over two cards bows further, and the loop under it stays clickable', () => {
   const cards = { P201: rect(0, 0, 240, 120), P202: rect(0, 132, 240, 120), P203: rect(0, 264, 240, 120) };
-  const inner = linkCurve(cards.P202, cards.P201, loopBow(0));
-  const outer = linkCurve(cards.P203, cards.P201, loopBow(1));
+  const inner = linkCurve(cards.P202, cards.P201, { bow: loopBow(0), side: 'right' });
+  const outer = linkCurve(cards.P203, cards.P201, { bow: loopBow(1), side: 'right' });
   // Held at zoom 1, where the hit stroke is HIT_PX / 2 = 12 px on screen and 12 world units. At zoom 0.1 the stroke is 120
   // world units wide, so the inner loop lies within the outer one's stroke: nobody picks one out there, and this test
   // makes no claim about it.

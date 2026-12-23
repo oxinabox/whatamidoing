@@ -141,7 +141,9 @@ export function bundleLayoutNodes(board) {
     const columns = [b.tickets, b.prs].filter((ids) => ids.length).map((ids) => ids.map((id) => byId.get(id)));
     const framed = columns.length === 2;
     const loops = board.links.some((l) => l.kind === 'stack' && b.prs.includes(l.source) && b.prs.includes(l.target));
-    const width = columns.reduce((sum, col) => sum + Math.max(...col.map((n) => n.width)), 0) + (framed ? 2 * FRAME.side : 0) + (loops ? LOOP_ROOM : 0);
+    const leftLoops = board.links.some((l) => l.kind === 'blocked-by' && b.tickets.includes(l.source) && b.tickets.includes(l.target));
+    const width = columns.reduce((sum, col) => sum + Math.max(...col.map((n) => n.width)), 0) + (framed ? 2 * FRAME.side : 0)
+      + (loops ? LOOP_ROOM : 0) + (leftLoops ? LOOP_ROOM : 0);
     const height = Math.max(...columns.map((col) => col.reduce((sum, n) => sum + n.height, 0) + (framed ? 10 : 12) * (col.length - 1)))
       + (framed ? FRAME.top + FRAME.bottom : 0);
     const first = byId.get(b.tickets[0] ?? b.prs[0]);
