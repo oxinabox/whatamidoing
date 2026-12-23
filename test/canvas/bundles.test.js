@@ -82,7 +82,7 @@ test('a bundle of two tickets and three PRs is one piece: tickets on the left, P
   assert.deepEqual(columnsOf(bundle)[0].children.map((c) => c.firstChild.textContent), ['T1', 'T2']);
   assert.deepEqual(columnsOf(bundle)[1].children.map((c) => c.firstChild.textContent), ['P1', 'P2', 'P3']);
   const r = view.seen.rects;
-  assert.ok(r.get('T1').x + r.get('T1').width + GAP === r.get('P1').x, 'the PRs sit one gap to the right of the tickets');
+  assert.ok(r.get('P1').x === r.get('T1').x + r.get('T1').width - 2 * FRAME.side, 'the two frames overlap by their sides, so no gap shows between the columns');
   assert.ok(r.get('T2').x === r.get('T1').x, 'tickets share a column');
   assert.ok(r.get('P3').x === r.get('P1').x, 'PRs share a column');
   const centre = (ids) => ids.reduce((s, id) => s + r.get(id).y + r.get(id).height / 2, 0) / ids.length;
@@ -104,12 +104,14 @@ test('two columns are one framed piece: they touch, and the frame lies inside th
   view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
   const bundle = bundleOf(view.cards, 'T1');
   const r = view.seen.rects;
-  assert.equal(r.get('P1').x, r.get('T1').x + 240, 'the PR column starts where the ticket column ends');
+  assert.equal(r.get('P1').x, r.get('T1').x + 240, 'the PR frame starts 14 px inside the ticket frame\'s right edge');
   const origin = topLeft(bundle);
-  assert.equal(r.get('T1').x - origin.x, FRAME.side, 'the frame\'s left edge is the bundle\'s');
-  assert.equal(origin.x + bundle.offsetWidth - (r.get('P1').x + 240), FRAME.side, 'and its right edge');
-  assert.equal(r.get('T1').y - origin.y, FRAME.top, 'its top edge');
-  assert.equal(origin.y + bundle.offsetHeight - (r.get('T1').y + 100), FRAME.bottom, 'its bottom, deeper for the cards\' own edge');
+  const t = r.get('T1'), p = r.get('P1');
+  assert.equal(t.x - origin.x, 0, 'the frame\'s left edge is the bundle\'s');
+  assert.equal(origin.x + bundle.offsetWidth - (p.x + p.width), 0, 'and its right edge');
+  assert.equal(t.y - origin.y, 0, 'its top edge');
+  assert.equal(origin.y + bundle.offsetHeight - (t.y + t.height), 0, 'and its bottom, so the frame fills the bundle\'s size');
+  assert.equal(t.height, 100 + FRAME.top + FRAME.bottom, 'a card\'s height, with the frame\'s top and foot');
 });
 
 test('a stack link between two PRs in one bundle reaches the renderer, from one card to the other', () => {
@@ -123,7 +125,7 @@ test('a stack link between two PRs in one bundle reaches the renderer, from one 
   assert.deepEqual(view.seen.links.map((l) => l.id), ['stack:P1->P2']);
   assert.equal(drawn.source, 'P1');
   assert.equal(drawn.target, 'P2');
-  assert.ok(view.seen.rects.get('P2').y > view.seen.rects.get('P1').y, 'the target sits under the source, so the line runs down the column');
+  assert.ok(view.seen.rects.get('P2').row > view.seen.rects.get('P1').row, 'the target sits under the source, so the line runs down the column');
 });
 
 test('a bundle of one card is just its card: one column, one cell', () => {
@@ -155,7 +157,7 @@ test('dragging a card drags its whole bundle, whichever card it is', () => {
   assert.equal(view.seen.rects.get('P1').y - again.p.y, 60, 'and the PR went down with it');
 });
 
-test('a link ends at the card it belongs to, which has its own rectangle inside the bundle', () => {
+test('a link ends on the frame of its card\'s column, at the card\'s row, so its arrowhead shows', () => {
   const view = open();
   view.show(boardOf(
     [card('T1', 'ticket'), card('P1', 'pr'), card('P2', 'pr')],
@@ -163,9 +165,12 @@ test('a link ends at the card it belongs to, which has its own rectangle inside 
     [link('P1', 'P2')],
   ));
   const r = view.seen.rects;
-  assert.notDeepEqual(r.get('P1'), r.get('T1'), 'the PR has its own rectangle, not the bundle');
-  assert.equal(r.get('P1').x, r.get('T1').x + 240 + GAP);
-  assert.equal(r.get('P2').width, 240);
+  const origin = topLeft(bundleOf(view.cards, 'T1'));
+  assert.equal(r.get('T1').x, origin.x, 'the ticket\'s frame starts at the bundle\'s edge');
+  assert.equal(r.get('P1').x, origin.x + 240, 'the PR\'s frame starts where the ticket column ends');
+  assert.equal(r.get('P1').width, 240 + 2 * FRAME.side, 'it is the whole PR column with its frame');
+  assert.equal(r.get('P1').row - r.get('P1').y, FRAME.top + 50, 'its row is the card\'s middle, inside the frame');
+  assert.equal(r.get('P2').width, 240, 'a bundle of one card has no frame: its own rectangle');
   assert.deepEqual(view.seen.links.map((l) => l.id), ['stack:P1->P2'], 'the renderer gets the link');
   const [drawn] = view.seen.links;
   assert.ok(r.has(drawn.source) && r.has(drawn.target), 'both ends are drawn at their cards');
@@ -215,7 +220,7 @@ test('a card added to a bundle on refresh joins its column, and the bundle keeps
   assert.equal(view.cards.children.length, 1, 'still one bundle');
   assert.ok(sameCentre(centreOf(bundle), before), 'the bundle is still centred where it was');
   assert.equal(columnsOf(bundle)[1].children.length, 2, 'the PR column holds both PRs');
-  assert.ok(view.seen.rects.get('P2').y > view.seen.rects.get('P1').y, 'the new PR is under the first');
+  assert.ok(view.seen.rects.get('P2').row > view.seen.rects.get('P1').row, 'the new PR is under the first');
 });
 
 test('focus stays on a card in a bundle through a refresh that rebuilds it', () => {

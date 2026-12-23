@@ -58,7 +58,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // person sees, focuses and links to: it lives in its bundle's element, and its place there is read when the bundle
   // is measured.
   const items = new Map(); // bundle id -> { id, node, element, columns: [[card]], pose }
-  const cards = new Map(); // card id -> { id, data, element, cell, item, dx, dy, width, height, stopSig }
+  const cards = new Map(); // card id -> { id, data, element, cell, item, dx, dy, width, height, frame, stopSig }
   let groups = [], links = [];
   let sources = null; // the board's account of its sources; null before the first board
   let builtAt; // when the board on the screen was built
@@ -117,6 +117,12 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   const cardRect = (card) => {
     const r = rectOf(card.item.node);
     return { x: r.x + card.dx, y: r.y + card.dy, width: card.width, height: card.height };
+  };
+  // Where a link ends: the frame of the card's column, so the line meets the outline and its arrowhead shows. `row` is
+  // the card's middle, where a loop leaves. A card with no frame ends at its own rectangle.
+  const linkRect = (card) => {
+    const r = rectOf(card.item.node);
+    return { x: r.x + card.frame.dx, y: r.y + card.frame.dy, width: card.frame.width, height: card.frame.height, row: r.y + card.dy + card.height / 2 };
   };
   const rectOfCard = (id) => (cards.has(id) ? cardRect(cards.get(id)) : null);
   const screenOf = (r) => ({ x: r.x * view.k + view.x, y: r.y * view.k + view.y, width: r.width * view.k, height: r.height * view.k });
@@ -181,7 +187,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       nodes.push(node);
       const pose = `translate(${node.x - node.width / 2}px, ${node.y - node.height / 2}px)`;
       if (item.pose !== pose) { item.pose = pose; element.style.transform = pose; }
-      for (const card of cardsOf(item)) rects.set(card.id, cardRect(card));
+      for (const card of cardsOf(item)) rects.set(card.id, linkRect(card));
     }
     if (revealing) {
       revealing = false;
@@ -762,7 +768,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     stops.className = 'link-stops';
     const element = renderCard(data);
     cell.append(element, stops);
-    return { id: data.id, data, element, cell, item: null, dx: 0, dy: 0, width: 0, height: 0, stopSig: '' };
+    return { id: data.id, data, element, cell, item: null, dx: 0, dy: 0, width: 0, height: 0, frame: null, stopSig: '' };
   }
   // A card whose data changed gets a new element. The one focused keeps the focus.
   function replaceCard(card, data) {
@@ -884,6 +890,10 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         card.dy = column.offsetTop + card.cell.offsetTop;
         card.width = card.element.offsetWidth;
         card.height = card.element.offsetHeight;
+        // The frame round a two-column bundle's column, which links end on. A bundle of one column has none.
+        card.frame = item.columns.length === 2
+          ? { dx: column.offsetLeft - FRAME.side, dy: column.offsetTop - FRAME.top, width: column.offsetWidth + 2 * FRAME.side, height: column.offsetHeight + FRAME.top + FRAME.bottom }
+          : { dx: card.dx, dy: card.dy, width: card.width, height: card.height };
         syncStops(card);
       }
     }

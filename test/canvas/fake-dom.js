@@ -26,7 +26,7 @@ function bundleLayout(bundle) {
   const at = new Map();
   let left = parseFloat(bundle.style.paddingLeft) || 0;
   for (const c of columns) {
-    cols.set(c.column, { left: left + c.margin.left, top: (height - outer(c)) / 2 + c.margin.top });
+    cols.set(c.column, { left: left + c.margin.left, top: (height - outer(c)) / 2 + c.margin.top, width: c.width, height: c.height });
     let top = 0;
     for (const cell of c.cells) {
       at.set(cell, { top });
@@ -142,12 +142,14 @@ class FakeElement extends FakeTarget {
   get offsetWidth() {
     if (this.size) return this.size.width;
     if (this.classList.contains('canvas-bundle')) return bundleLayout(this).width;
+    if (this.classList.contains('canvas-column')) return bundleLayout(this.parentNode)?.cols.get(this)?.width ?? 0;
     return this.firstChild?.offsetWidth ?? 0;
   }
 
   get offsetHeight() {
     if (this.size) return this.size.height;
     if (this.classList.contains('canvas-bundle')) return bundleLayout(this).height;
+    if (this.classList.contains('canvas-column')) return bundleLayout(this.parentNode)?.cols.get(this)?.height ?? 0;
     return this.firstChild?.offsetHeight ?? 0;
   }
 

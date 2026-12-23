@@ -54,10 +54,11 @@ export const LOOP_ROOM = LOOP_BOW + LOOP_AIR;
 export const loopBow = (between) => LOOP_BOW + LOOP_STEP * between;
 export const loopRoom = (bow) => bow + LOOP_AIR;
 
-// The loop: leaves the right edge of the source and enters the right edge of the target, both on the column edge.
+// The loop: leaves the right edge of the source and enters the right edge of the target, both on the column edge, at
+// each card's row (`row`, when the rect is a frame that spans its column).
 function loopCurve(from, to, bow) {
-  const a = [from.x + from.width, from.y + from.height / 2];
-  const b = [to.x + to.width, to.y + to.height / 2];
+  const a = [from.x + from.width, from.row ?? from.y + from.height / 2];
+  const b = [to.x + to.width, to.row ?? to.y + to.height / 2];
   const loopX = Math.max(a[0], b[0]);
   // Control points at 4/3 of the bow put the curve's middle exactly `bow` past the column.
   const c = loopX + (bow * 4) / 3;
