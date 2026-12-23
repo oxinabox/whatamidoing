@@ -11,7 +11,6 @@ const GROUPS = [
   { id: 'my-done', title: 'My Done' },
 ];
 const GROUP_ORDER = new Map(GROUPS.map((g, i) => [g.id, i]));
-// Extra nodes (group null) come after every group.
 const groupRank = (n) => (n.group === null ? GROUPS.length : GROUP_ORDER.get(n.group));
 
 const prIdOf = (pr) => `pr:${pr.repository.nameWithOwner}#${pr.number}`;
@@ -21,16 +20,14 @@ const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const byId = (a, b) => compareIds(a.id, b.id);
 const link = (kind, source, target, extra) => ({ id: `${kind}:${source}->${target}`, source, target, kind, ...extra });
 
-// Encodes each part of a branch name, so # and ? stay in the name, and keeps the slashes.
+// Each part is encoded so # and ? stay in the name, and the slashes stay.
 const encodeRef = (name) => name.split('/').map(encodeURIComponent).join('/');
 
-// A PR with the turn the board shows: `turn`, `approved` and `reviews`.
 const withTurn = (pr) => ({ ...pr, ...prTurn(pr) });
 
 const isMine = (issue, viewerId) => !!issue.assignee && issue.assignee.id === viewerId;
 const blockersOf = (issue) => issue.inverseRelations.nodes.filter((rel) => rel.type === 'blocks');
 
-// Where a node sits: its group and subgroup, and whether it is only context.
 const groupedPlace = (choice) => ({ ...choice, extra: false });
 const CONTEXT_PLACE = { group: null, subgroup: null, extra: true };
 
@@ -123,14 +120,12 @@ function branchNode(branch, place) {
   };
 }
 
-// A source's line on the page. `notice` is there only when the source has something to say.
 const sourceLine = (snapshot, error) => ({
   fetchedAt: snapshot ? snapshot.fetchedAt : null,
   error: error ?? null,
   ...(snapshot?.notice === undefined ? {} : { notice: snapshot.notice }),
 });
 
-// A map from each id to the ids linked to it, in both directions.
 function neighboursOf(pairs) {
   const neighbours = new Map();
   const add = (from, to) => neighbours.set(from, [...(neighbours.get(from) ?? []), to]);
@@ -141,7 +136,6 @@ function neighboursOf(pairs) {
   return neighbours;
 }
 
-// Every id reachable from the seeds, the seeds included.
 function reachable(seeds, neighbours) {
   const reached = new Set(seeds);
   const queue = [...seeds];
@@ -156,7 +150,6 @@ function reachable(seeds, neighbours) {
   return reached;
 }
 
-// Splits the ids into components: sets of ids linked directly or through each other.
 function connectedComponents(ids, neighbours) {
   const seen = new Set();
   const components = [];
@@ -169,7 +162,6 @@ function connectedComponents(ids, neighbours) {
   return components;
 }
 
-// Step 1: a bundle is the tickets and PRs joined through ticket attachments, and each branch on its own.
 function makeBundles(viewer, cycle, prs, branches) {
   const prByUrl = new Map(prs.map((pr) => [pr.url, pr]));
   const ticketById = new Map(cycle.map((issue) => [ticketId(issue.identifier), issue]));
@@ -202,7 +194,6 @@ function makeBundles(viewer, cycle, prs, branches) {
   return [...joinedBundles, ...branchBundles];
 }
 
-// Each ticket, PR and branch id, mapped to the bundle it is in.
 function bundleIndex(bundles) {
   const index = new Map();
   for (const bundle of bundles) {
@@ -213,18 +204,16 @@ function bundleIndex(bundles) {
   return index;
 }
 
-// Step 2: each bundle takes the group the chart gives it. A bundle with no group is not placed yet.
 function chooseGroups(bundles) {
-  const placed = new Map();
+  const groups = new Map();
   for (const bundle of bundles) {
     const choice = chooseGroup(bundle);
-    if (choice) placed.set(bundle.id, groupedPlace(choice));
+    if (choice) groups.set(bundle.id, groupedPlace(choice));
   }
-  return placed;
+  return groups;
 }
 
-// The best-known state of a blocker: its cycle ticket if it is in the cycle, else the first relation from the cycle
-// that says finished, else the first relation. Returns the ticket record that holds that state.
+// The cycle ticket is fresher than any relation to it. A blocker that any relation says is finished counts as finished.
 function bestKnownBlockerState(cycle, cycleById) {
   const relationOf = new Map();
   for (const issue of cycle) {
@@ -237,22 +226,18 @@ function bestKnownBlockerState(cycle, cycleById) {
   return (id) => cycleById.get(id) ?? relationOf.get(id);
 }
 
-// Step 3: context. Three rules, each one step from the grouped bundles. Each rule reads only the grouped bundles and
-// the lookups, never other context, so context never brings in more context. Each rule returns what it adds, and
-// buildBoard places them.
+function outOfCycleBundle(issue, viewer) {
+  return { id: ticketId(issue.identifier), viewer, tickets: [issue], prs: [], branches: [], outOfCycle: true };
+}
 
-// Rule 1: the rest of the stacks of the grouped PRs, branches included. Returns bundle ids.
 function restOfTheStacks(grouped, stackLinks, bundleOf) {
   const stackNeighbours = neighboursOf(stackLinks.map((stack) => [stack.source, stack.target]));
   const groupedPrIds = grouped.flatMap((bundle) => bundle.prs.map(prIdOf));
-  return [...reachable(groupedPrIds, stackNeighbours)].map((id) => bundleOf.get(id).id);
+  return [...reachable(groupedPrIds, stackNeighbours)].map((id) => bundleOf.get(id));
 }
 
-// Rule 2: the unfinished blockers of the unfinished grouped tickets, in or out of the cycle.
-// Returns the bundle ids of the blockers in the cycle, and the blockers outside it by id, since they have no bundle of their own.
-function unfinishedBlockers(grouped, { cycleById, bestKnownStateOf, bundleOf }) {
-  const bundleIds = [];
-  const outOfCycle = new Map();
+function unfinishedBlockers(grouped, { viewer, cycleById, bestKnownStateOf, bundleOf }) {
+  const found = [];
   for (const bundle of grouped) {
     for (const issue of bundle.tickets) {
       if (isFinished(issue)) continue;
@@ -260,43 +245,48 @@ function unfinishedBlockers(grouped, { cycleById, bestKnownStateOf, bundleOf }) 
         const target = ticketId(rel.issue.identifier);
         const blocker = bestKnownStateOf(target);
         if (isFinished(blocker)) continue;
-        if (cycleById.has(target)) bundleIds.push(bundleOf.get(target).id);
-        else outOfCycle.set(target, blocker);
+        found.push(cycleById.has(target) ? bundleOf.get(target) : outOfCycleBundle(blocker, viewer));
       }
     }
   }
-  return { bundleIds, outOfCycle };
+  return found;
 }
 
-// Rule 3: the unfinished tickets of this cycle that an unfinished grouped ticket blocks, whoever they belong to. Returns bundle ids.
-function ticketsBlockedByGrouped(cycle, { cycleById, groupedIds, bundleOf }) {
-  const bundleIds = [];
+function ticketsBlockedByGrouped(cycle, { cycleById, groups, bundleOf }) {
+  const found = [];
   for (const issue of cycle) {
     if (isFinished(issue)) continue;
     const blockedByGrouped = blockersOf(issue).some((rel) => {
       const blocker = cycleById.get(ticketId(rel.issue.identifier));
-      return !!blocker && !isFinished(blocker) && groupedIds.has(bundleOf.get(ticketId(blocker.identifier)).id);
+      return !!blocker && !isFinished(blocker) && groups.has(bundleOf.get(ticketId(blocker.identifier)).id);
     });
-    if (blockedByGrouped) bundleIds.push(bundleOf.get(ticketId(issue.identifier)).id);
+    if (blockedByGrouped) found.push(bundleOf.get(ticketId(issue.identifier)));
   }
-  return bundleIds;
+  return found;
 }
 
-// Step 4a: a node for everything placed.
-function buildNodes({ bundles, placed, outOfCycle, viewer }) {
+function showBundles(grouped, groups, context) {
+  const shown = new Map();
+  for (const bundle of grouped) shown.set(bundle.id, { bundle, place: groups.get(bundle.id) });
+  for (const bundle of context) {
+    if (!shown.has(bundle.id)) shown.set(bundle.id, { bundle, place: CONTEXT_PLACE });
+  }
+  return [...shown.values()];
+}
+
+function buildNodes(shown, viewer) {
   const nodes = new Map();
-  for (const bundle of bundles) {
-    const place = placed.get(bundle.id);
-    if (!place) continue;
-    for (const issue of bundle.tickets) nodes.set(ticketId(issue.identifier), ticketNode(issue, place, viewer.id));
+  for (const { bundle, place } of shown) {
+    for (const issue of bundle.tickets) {
+      const node = bundle.outOfCycle ? outOfCycleNode(issue, place) : ticketNode(issue, place, viewer.id);
+      nodes.set(node.id, node);
+    }
     for (const pr of bundle.prs) nodes.set(prIdOf(pr), prNode(pr, place, viewer.login));
     for (const branch of bundle.branches) nodes.set(branchIdOf(branch), branchNode(branch, place));
   }
-  for (const [id, issue] of outOfCycle) nodes.set(id, outOfCycleNode(issue, CONTEXT_PLACE));
   return nodes;
 }
 
-// Step 4b: a stack link when both ends are shown, and a blocked-by link from each shown unfinished ticket to each shown blocker.
 function buildLinks({ cycle, nodes, stackLinks, bestKnownStateOf }) {
   const links = new Map();
   for (const stack of stackLinks) {
@@ -314,9 +304,8 @@ function buildLinks({ cycle, nodes, stackLinks, bestKnownStateOf }) {
   return links;
 }
 
-// Step 5: the shown bundles for the page. Tickets go by id. PRs and branches go by the average position of their
-// tickets, then by id, so a PR sits level with the tickets it is attached to. Sorted by bundle id.
-function shownBundles({ bundles, placed, outOfCycle }) {
+// A PR sits level with the tickets it is attached to, so PRs go by the average position of their tickets.
+function shownBundles(shown) {
   const byPosition = (a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : byId(a, b));
   const columnsOf = (bundle) => {
     const averagePosition = (pr) => {
@@ -333,9 +322,7 @@ function shownBundles({ bundles, placed, outOfCycle }) {
       prs: prColumn.map((entry) => entry.id),
     };
   };
-  const joined = bundles.filter((bundle) => placed.has(bundle.id)).map(columnsOf);
-  const blockers = [...outOfCycle.keys()].map((id) => ({ id, tickets: [id], prs: [] }));
-  return [...joined, ...blockers].sort(byId);
+  return shown.map(({ bundle }) => columnsOf(bundle)).sort(byId);
 }
 
 export function buildBoard({ github, linear, errors, now }) {
@@ -352,20 +339,18 @@ export function buildBoard({ github, linear, errors, now }) {
 
   const bundles = makeBundles(viewer, cycle, prs, branches);
   const bundleOf = bundleIndex(bundles);
-  const placed = chooseGroups(bundles);
+  const groups = chooseGroups(bundles);
+  const grouped = bundles.filter((bundle) => groups.has(bundle.id));
 
-  // Step 3: context. Each rule returns what it adds, and the context is placed here, unless a bundle already has a group.
-  const grouped = bundles.filter((bundle) => placed.has(bundle.id));
-  const groupedIds = new Set(grouped.map((bundle) => bundle.id));
-  const stackIds = restOfTheStacks(grouped, stackLinks, bundleOf);
-  const blockers = unfinishedBlockers(grouped, { cycleById, bestKnownStateOf, bundleOf });
-  const blockedIds = ticketsBlockedByGrouped(cycle, { cycleById, groupedIds, bundleOf });
-  for (const id of [...stackIds, ...blockers.bundleIds, ...blockedIds]) {
-    if (!placed.has(id)) placed.set(id, CONTEXT_PLACE);
-  }
-  const outOfCycle = blockers.outOfCycle;
+  // Context reads only the grouped bundles, so context never brings in more context.
+  const context = [
+    ...restOfTheStacks(grouped, stackLinks, bundleOf),
+    ...unfinishedBlockers(grouped, { viewer, cycleById, bestKnownStateOf, bundleOf }),
+    ...ticketsBlockedByGrouped(cycle, { cycleById, groups, bundleOf }),
+  ];
+  const shown = showBundles(grouped, groups, context);
 
-  const nodes = buildNodes({ bundles, placed, outOfCycle, viewer });
+  const nodes = buildNodes(shown, viewer);
   const links = buildLinks({ cycle, nodes, stackLinks, bestKnownStateOf });
 
   return {
@@ -375,7 +360,7 @@ export function buildBoard({ github, linear, errors, now }) {
       linear: sourceLine(linear, errors.linear),
     },
     groups: GROUPS,
-    bundles: shownBundles({ bundles, placed, outOfCycle }),
+    bundles: shownBundles(shown),
     nodes: [...nodes.values()].sort((a, b) => groupRank(a) - groupRank(b) || byId(a, b)),
     links: [...links.values()].sort(byId),
   };

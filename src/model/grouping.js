@@ -52,17 +52,14 @@ function isReadyToMerge(pr) {
   return pr.turn === 'ready' || pr.turn === 'ci-pending';
 }
 
-// A review by a bot is not a person's review.
 const isBotReview = (review) => review.isBot;
 
-// A comment by a bot is not a person's comment.
 const isBotComment = (comment) => comment.__typename === 'Bot';
 
 function hasPersonReview(pr) {
   return pr.reviews.some((review) => !isBotReview(review));
 }
 
-// The people who reviewed or commented on the PR, except its author.
 function reviewedOrCommentedBy(pr) {
   const authorLogin = pr.author ? pr.author.login : null;
   const reviewers = pr.reviews.filter((review) => !isBotReview(review)).map((review) => review.login);
@@ -107,7 +104,6 @@ function anyTicketInReview(bundle) {
   return bundle.tickets.some(isInReview);
 }
 
-// The waiting PRs attached to an In Review ticket. These are the PRs the Could review questions ask about.
 function waitingPrsOnInReviewTickets(bundle) {
   return bundle.prs.filter((pr) => isWaitingForReviewer(pr)
     && bundle.tickets.some((ticket) => isInReview(ticket) && isAttachedTo(ticket, pr)));
