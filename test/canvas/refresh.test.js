@@ -37,7 +37,7 @@ function open(board, places = null, storage = memoryStorage(), { run = true } = 
     storage,
     reduced: true,
   });
-  const world = root.children[0].children.find((c) => c.className === 'canvas-cards');
+  const world = root.children[0].children.find((c) => c.className === 'canvas-bundles');
   const view = { canvas, storage, root, shown: board };
   view.show = (next) => { view.shown = next; canvas.show(next); env.runFrames(); };
   // Each card's centre as the page draws it.

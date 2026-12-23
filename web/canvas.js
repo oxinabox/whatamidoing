@@ -77,9 +77,9 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // Stacking, bottom to top: blobs, links, blob titles, bundles, then the front copies of active links.
   const blobLayer = svgLayer(), lineLayer = svgLayer(), titleLayer = svgLayer(), frontLayer = svgLayer();
   frontLayer.classList.add('canvas-front');
-  const cardsLayer = document.createElement('div');
-  cardsLayer.className = 'canvas-cards';
-  world.append(blobLayer, lineLayer, titleLayer, cardsLayer, frontLayer);
+  const bundlesLayer = document.createElement('div');
+  bundlesLayer.className = 'canvas-bundles';
+  world.append(blobLayer, lineLayer, titleLayer, bundlesLayer, frontLayer);
   const controls = document.createElement('div');
   controls.className = 'canvas-controls';
   const bar = document.createElement('div');
@@ -106,7 +106,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const r = rectOf(card.item.node);
     return { x: r.x + card.dx, y: r.y + card.dy, width: card.width, height: card.height };
   };
-  const nodeRect = (id) => (cards.has(id) ? cardRect(cards.get(id)) : null);
+  const rectOfCard = (id) => (cards.has(id) ? cardRect(cards.get(id)) : null);
   const screenOf = (r) => ({ x: r.x * view.k + view.x, y: r.y * view.k + view.y, width: r.width * view.k, height: r.height * view.k });
   const onScreen = (r) => {
     const s = screenOf(r), w = size();
@@ -396,7 +396,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // centred at that zoom. Back returns to where the press started.
   // From a card's own link (`from` is that card's id), the far end is the other card, even when both are on screen.
   function followLink(link, from = null) {
-    const a = nodeRect(link.source), b = nodeRect(link.target);
+    const a = rectOfCard(link.source), b = rectOfCard(link.target);
     if (!a || !b) return;
     const s = size();
     const both = frameBoth(a, b, s, MIN_FOLLOW_K);
@@ -477,7 +477,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // Card press: a plain click is left for the card's own link. Past SLOP it is a drag of the card's bundle: the bundle
   // follows the pointer, and at the edge the view pans with it, so the card stays under the pointer. A pointer cancel
   // or a removed bundle ends the drag where the bundle is.
-  function cardGesture(e, item) {
+  function bundleGesture(e, item) {
     const n = item.node, id = e.pointerId;
     const grab = toWorld(e.clientX, e.clientY);
     let off; // from the pointer to the bundle, taken when the drag begins: a refresh may move the bundle under the press
@@ -616,7 +616,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const panning = e.button === 1 || spaceDown;
     const item = panning ? null : bundleOf(e.target);
     const blob = panning || item ? null : e.target.closest?.('[data-blob]');
-    if (item) gesture = cardGesture(e, item);
+    if (item) gesture = bundleGesture(e, item);
     else if (blob) gesture = blobGesture(e, blob.getAttribute('data-blob'));
     else gesture = panGesture(e);
   });
@@ -723,7 +723,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     element.className = 'canvas-bundle';
     element.dataset.bundle = bundle.id;
     if (placing) element.classList.add('placing'); // hidden like the others until the first placing is done
-    cardsLayer.append(element);
+    bundlesLayer.append(element);
     const node = {
       id: bundle.id, group: bundle.group, subgroup: bundle.subgroup, width: 0, height: 0, x: 0, y: 0, pinned: false, tether: 0,
     };

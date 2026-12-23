@@ -48,7 +48,7 @@ function makeCanvas(storage, { reduced = false, reserved } = {}) {
     reserved,
   });
   const world = root.children[0];
-  const cards = world.children.find((c) => c.className === 'canvas-cards');
+  const cards = world.children.find((c) => c.className === 'canvas-bundles');
   return { canvas, root, seen, world, cards, controls: root.children[1] };
 }
 

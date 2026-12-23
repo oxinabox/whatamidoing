@@ -29,7 +29,7 @@ async function start(scenario) {
   // A card is a cell in a column of its bundle.
   const cards = () => {
     const [world] = root.children;
-    const bundles = world.children.find((c) => c.className === 'canvas-cards').children;
+    const bundles = world.children.find((c) => c.className === 'canvas-bundles').children;
     return bundles.flatMap((b) => b.children.flatMap((column) => column.children)).length;
   };
   return { theme, cards };

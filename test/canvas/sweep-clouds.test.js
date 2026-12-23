@@ -53,8 +53,8 @@ test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
       const start = new Map(nodes.map((n) => [n, { x: n.x, y: n.y }]));
       // What is not held, piece by piece. Inside the held cloud's own body, each subgroup and loose card is its own.
       const others = piecesOf(nodes, groups, new Set(layout.away())).flatMap((p) => {
-        const rest = p.cards.filter((n) => !members.includes(n));
-        return rest.length === p.cards.length ? [rest] : Object.values(Object.groupBy(rest, (n) => n.subgroup ?? n.id));
+        const rest = p.bundles.filter((n) => !members.includes(n));
+        return rest.length === p.bundles.length ? [rest] : Object.values(Object.groupBy(rest, (n) => n.subgroup ?? n.id));
       });
       pieces = Math.max(pieces, others.length + 1);
       const [dx, dy] = DIRS[k % DIRS.length];

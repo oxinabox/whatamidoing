@@ -138,7 +138,7 @@ export function mount(env, storage, board) {
     env.flush((t += 16));
     longest = Math.max(longest, performance.now() - t0);
   }
-  const cards = root.children[0].children.find((c) => c.className === 'canvas-cards');
+  const cards = root.children[0].children.find((c) => c.className === 'canvas-bundles');
   // Each bundle's centre, as the page draws it: its element's place and size.
   const at = new Map();
   for (const s of cards.children) {

@@ -39,7 +39,7 @@ function open(storage = memoryStorage()) {
     storage,
     reduced: true,
   });
-  const cards = root.children[0].children.find((c) => c.className === 'canvas-cards');
+  const cards = root.children[0].children.find((c) => c.className === 'canvas-bundles');
   const show = (board) => { canvas.show(board); env.runFrames(); };
   return { canvas, root, cards, seen, storage, show };
 }

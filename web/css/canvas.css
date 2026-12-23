@@ -50,7 +50,7 @@
 .canvas-cell { position: relative; pointer-events: auto; }
 /* A focused card's link buttons hang into the gap below it, so the card comes above its neighbour. */
 .canvas-cell:focus-within { z-index: 1; }
-.canvas-cards {
+.canvas-bundles {
   position: absolute;
   left: 0;
   top: 0;

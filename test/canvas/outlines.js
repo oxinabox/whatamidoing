@@ -30,7 +30,7 @@ export function realOutlines(nodes, groups, away = new Set()) {
     const poly = outlinePolygon(s.d);
     const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
     return {
-      id: b.id, parent: b.parent, cards: b.rects.length, poly,
+      id: b.id, parent: b.parent, bundles: b.rects.length, poly,
       box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
     };
   });
@@ -88,7 +88,7 @@ export function drawnGap(a, b) {
 // The pairs of blobs whose real outlines cross. A group and its own subgroup may nest; nothing else may touch. A cloud
 // of one card may cross any other: it goes with its card, so it is not checked, unless `min` is 1.
 export function crossingPairs(nodes, groups, away = new Set(), min = 2) {
-  const list = realOutlines(nodes, groups, away).filter((b) => b.cards >= min);
+  const list = realOutlines(nodes, groups, away).filter((b) => b.bundles >= min);
   const out = [];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i], b = list[j];
