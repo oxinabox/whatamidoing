@@ -7,7 +7,7 @@ import {
   homeOf, placeNew, rectOf, savedOf, takeNext, unionOf,
 } from './layout.js';
 import { createMinimap } from './minimap.js';
-import { linkName } from './links.js';
+import { linkName, loopBow, loopRoom } from './links.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const MIN_FOLLOW_K = 0.9; // a followed link ends at this zoom or more, so the titles stay readable
@@ -750,6 +750,12 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     card.data = data;
   }
   // Puts a bundle's cards in its columns: the tickets on the left and the PRs on the right, with no column for none.
+  // The cards of the bundle's PR column between a loop's two ends.
+  function cardsBetween(item, l) {
+    const list = item.columns.find((col) => col.some((c) => c.id === l.source));
+    return Math.abs(list.findIndex((c) => c.id === l.source) - list.findIndex((c) => c.id === l.target)) - 1;
+  }
+
   function arrange(item, columns) {
     item.columns = columns;
     item.element.replaceChildren(...columns.map((list) => {
@@ -836,11 +842,13 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     }
     const prsOf = new Map(board.bundles.map((b) => [b.id, new Set(b.prs)]));
     links = board.links.filter((l) => cards.has(l.source) && cards.has(l.target)).map((l) => {
-      const prs = prsOf.get(cards.get(l.source).item.id);
-      return l.kind === 'stack' && prs?.has(l.source) && prs.has(l.target) ? { ...l, loop: true } : l;
+      const item = cards.get(l.source).item;
+      const prs = prsOf.get(item.id);
+      return l.kind === 'stack' && prs?.has(l.source) && prs.has(l.target) ? { ...l, loop: loopBow(cardsBetween(item, l)) } : l;
     });
-    const looped = new Set(links.filter((l) => l.loop).map((l) => cards.get(l.source).item));
-    for (const item of items.values()) item.element.classList.toggle('has-loop', looped.has(item));
+    const widest = new Map();
+    for (const l of links) if (l.loop) widest.set(cards.get(l.source).item, Math.max(widest.get(cards.get(l.source).item) ?? 0, l.loop));
+    for (const item of items.values()) item.element.style.paddingRight = widest.has(item) ? `${loopRoom(widest.get(item))}px` : '';
     // The layout pulls bundles together by the links between them. A link inside one bundle has nothing to pull.
     const bundleLinks = links
       .map((l) => ({ source: cards.get(l.source).item.id, target: cards.get(l.target).item.id }))

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
-import { nearestSide, linkCurve, nameOf, linkName, lineStyle, createLinks, LOOP_BOW } from '../../web/links.js';
+import { nearestSide, linkCurve, nameOf, linkName, lineStyle, createLinks, LOOP_BOW, loopBow } from '../../web/links.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 // The points of a path "M x y C x1 y1 x2 y2 x3 y3", sampled along its length.
@@ -75,7 +75,7 @@ test('a link leaves the facing side of one card and enters the facing side of th
 test('a stack link inside one bundle leaves and enters the right edges and bows out to the right of the column', () => {
   const from = rect(0, 0, 240, 100);
   const to = rect(0, 150, 240, 100);
-  const { d, mid } = linkCurve(from, to, true);
+  const { d, mid } = linkCurve(from, to, LOOP_BOW);
   const pts = sample(d);
   const xs = pts.map(([x]) => x);
   assert.deepEqual(pts[0], [240, 50], 'leaves the right edge of the source');
@@ -83,6 +83,16 @@ test('a stack link inside one bundle leaves and enters the right edges and bows 
   assert.ok(Math.min(...xs) >= 240 - 0.5, 'never goes back over the column');
   assert.ok(Math.abs(Math.max(...xs) - (240 + LOOP_BOW)) < 1, 'bows out to LOOP_BOW past the column');
   assert.ok(Math.abs(mid[0] - (240 + LOOP_BOW)) < 1 && Math.abs(mid[1] - 125) < 1, 'the label sits at the middle of the curve');
+});
+
+test('three cards in a column: the loop over two cards bows further, and the loop under it stays clickable', () => {
+  const cards = { P201: rect(0, 0, 240, 120), P202: rect(0, 132, 240, 120), P203: rect(0, 264, 240, 120) };
+  const inner = linkCurve(cards.P202, cards.P201, loopBow(0));
+  const outer = linkCurve(cards.P203, cards.P201, loopBow(1));
+  const CLICK_HALF = 12; // half of the hit stroke, HIT_PX / 2 in web/links.js
+  const near = (p, pts) => Math.min(...pts.map(([x, y]) => Math.hypot(x - p[0], y - p[1])));
+  assert.ok(near(inner.mid, sample(outer.d)) > CLICK_HALF, 'the inner loop\'s widest point is not under the outer loop');
+  assert.ok(near(outer.mid, sample(inner.d)) > CLICK_HALF, 'the outer loop\'s widest point is not under the inner loop');
 });
 
 test('two cards on one spot give a finite loop out of the top side', () => {

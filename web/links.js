@@ -31,8 +31,8 @@ export function nearestSide(rect, [px, py]) {
 
 // Cubic curve between the nearest sides of two cards. Control points leave each side along its normal,
 // so the line leaves square. Two cards on one spot give a small loop, never NaN.
-export function linkCurve(from, to, loop = false) {
-  if (loop) return loopCurve(from, to);
+export function linkCurve(from, to, bow = 0) {
+  if (bow) return loopCurve(from, to, bow);
   const a = nearestSide(from, centre(to));
   const b = nearestSide(to, centre(from));
   const gap = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
@@ -45,17 +45,21 @@ export function linkCurve(from, to, loop = false) {
 }
 
 // A stack link between two PRs of one bundle loops out to the right of the bundle's PR column, instead of between the
-// cards. It bows LOOP_BOW past the column, and its bundle leaves LOOP_ROOM on the right for it and the label.
+// cards. A loop bows `loopBow(cards between its ends)` past the column, so a loop over more cards bows further and the
+// loops nest. The bundle leaves `loopRoom(widest bow)` on the right for them and their labels.
 export const LOOP_BOW = 56;
-export const LOOP_ROOM = 112;
+export const LOOP_STEP = 80;
+export const LOOP_ROOM = 2 * LOOP_BOW;
+export const loopBow = (between) => LOOP_BOW + LOOP_STEP * between;
+export const loopRoom = (bow) => 2 * bow;
 
 // The loop: leaves the right edge of the source and enters the right edge of the target, both on the column edge.
-function loopCurve(from, to) {
+function loopCurve(from, to, bow) {
   const a = [from.x + from.width, from.y + from.height / 2];
   const b = [to.x + to.width, to.y + to.height / 2];
   const loopX = Math.max(a[0], b[0]);
-  // Control points at 4/3 of the bow put the curve's middle exactly LOOP_BOW past the column.
-  const c = loopX + (LOOP_BOW * 4) / 3;
+  // Control points at 4/3 of the bow put the curve's middle exactly `bow` past the column.
+  const c = loopX + (bow * 4) / 3;
   const d = `M${f(a[0])} ${f(a[1])} C${f(c)} ${f(a[1])} ${f(c)} ${f(b[1])} ${f(b[0])} ${f(b[1])}`;
   return { d, mid: [(a[0] + 6 * c + b[0]) / 8, (a[1] + b[1]) / 2] };
 }
@@ -246,7 +250,7 @@ export function createLinks(svg, { onFollow, front: above }) {
       syncClone(entry, false);
       return;
     }
-    const { d, mid } = linkCurve(from, to, link.loop === true);
+    const { d, mid } = linkCurve(from, to, link.loop);
     const ls = lineStyle(link, scale);
     setLine(entry.line, d, ls);
     entry.halo.setAttribute('d', d);

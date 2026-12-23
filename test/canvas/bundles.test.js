@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas } from '../../web/canvas.js';
-import { LOOP_ROOM } from '../../web/links.js';
+import { LOOP_BOW, LOOP_ROOM, loopBow, loopRoom } from '../../web/links.js';
 import { memoryStorage } from './sweep-helpers.js';
 
 const env = installDom();
@@ -165,8 +165,21 @@ test('a stack link between two PRs of one bundle loops out past their column, an
     [{ id: 'T1', tickets: ['T1'], prs: ['P1', 'P2'] }],
     [link('P1', 'P2')],
   ));
-  assert.equal(view.seen.links[0].loop, true, 'the renderer is told the link loops');
+  assert.equal(view.seen.links[0].loop, LOOP_BOW, 'the renderer is told how far the link loops');
   assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 16 + 240 + LOOP_ROOM, 'the bundle is its columns plus the loop\'s room');
+});
+
+test('a loop over more cards bows further, and the bundle leaves room for the widest', () => {
+  const view = open();
+  view.show(boardOf(
+    [card('T1', 'ticket'), card('P201', 'pr'), card('P202', 'pr'), card('P203', 'pr')],
+    [{ id: 'T1', tickets: ['T1'], prs: ['P201', 'P202', 'P203'] }],
+    [link('P202', 'P201'), link('P203', 'P201')],
+  ));
+  const bow = Object.fromEntries(view.seen.links.map((l) => [l.id, l.loop]));
+  assert.equal(bow['stack:P202->P201'], loopBow(0), 'over no card between, the usual bow');
+  assert.equal(bow['stack:P203->P201'], loopBow(1), 'over 202, one card between, a bow further out');
+  assert.equal(bundleOf(view.cards, 'T1').offsetWidth, 240 + 16 + 240 + loopRoom(loopBow(1)), 'the bundle leaves room for the widest loop');
 });
 
 test('a stack link between two bundles does not loop', () => {
