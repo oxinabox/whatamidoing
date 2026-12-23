@@ -58,3 +58,49 @@ test('a refresh that grows a bundle in another cluster clears the crossing a dro
   const shown = mount(env, storage, grown);
   assert.deepEqual([...drawnOverlaps(drawnNodes(grown, shown), GROUPS, new Set())], [], 'after the refresh nothing crosses');
 });
+
+// Saved records that hold a crossing, and a refresh that removes a bundle: the crossing must go, whatever is left.
+const ONE_CARD_CROSSING = ['G/S1|G/S2'];
+test('a refresh that only removes a bundle clears a crossing the saved records hold', () => {
+  const board = boardOf(CARDS);
+  const storage = memoryStorage();
+  savePlaces(storage, board, PLACES);
+  const before = mount(env, storage, board);
+  assert.deepEqual([...drawnOverlaps(drawnNodes(board, before), GROUPS, new Set())], ONE_CARD_CROSSING, 'the crossing is there before');
+
+  // `h` goes: group H has no card left, and no group changed size.
+  const less = boardOf(CARDS.filter((n) => n.id !== 'h'));
+  const shown = mount(env, storage, less);
+  assert.deepEqual([...drawnOverlaps(drawnNodes(less, shown), GROUPS, new Set())], [], 'after the removal nothing crosses');
+});
+
+test('a refresh that removes one bundle of a group that stays clears the crossing in that group', () => {
+  // `e` is a third card in G with no subgroup, far from the crossing. G keeps a, b and c, and so does H.
+  const cards = [...CARDS, card('e', 'G', null)];
+  const places = { ...PLACES, e: [-600, 0] };
+  const board = boardOf(cards);
+  const storage = memoryStorage();
+  savePlaces(storage, board, places);
+  const before = mount(env, storage, board);
+  assert.deepEqual([...drawnOverlaps(drawnNodes(board, before), GROUPS, new Set())], ONE_CARD_CROSSING, 'the crossing is there before');
+
+  const less = boardOf(cards.filter((n) => n.id !== 'e'));
+  const shown = mount(env, storage, less);
+  assert.deepEqual([...drawnOverlaps(drawnNodes(less, shown), GROUPS, new Set())], [], 'after the removal nothing crosses');
+});
+
+// Two groups that cross in the saved records, and a card in a third group that grows. The two groups did not change, so
+// the refresh must still clear the crossing between them.
+test('a refresh that grows a card in a third group clears a crossing between two other groups', () => {
+  const THREE = [...GROUPS, { id: 'K', title: 'K' }];
+  const two = [card('a', 'G', null), card('b', 'H', null), card('k', 'K', null)];
+  const board = { ...boardOf(two), groups: THREE };
+  const storage = memoryStorage();
+  savePlaces(storage, board, { a: [0, 0], b: [330, 0], k: [2000, 0] });
+  const before = mount(env, storage, board);
+  assert.deepEqual([...drawnOverlaps(drawnNodes(board, before), THREE, new Set())], ['G|H'], 'the groups cross before');
+
+  const grown = { ...boardOf([two[0], two[1], card('k', 'K', null, { height: 170 })]), groups: THREE };
+  const shown = mount(env, storage, grown);
+  assert.deepEqual([...drawnOverlaps(drawnNodes(grown, shown), THREE, new Set())], [], 'after the growth nothing crosses');
+});
