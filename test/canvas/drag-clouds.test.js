@@ -210,3 +210,43 @@ test('a soft pull moves only the linked card in the held card\'s subgroup, not a
   settle(layout);
   assert.equal(C.x, 800, `after the release, C is at ${C.x}`);
 });
+
+// Found in review: a card dragged with three links to loose cards of one group ends differently for each order of the links.
+// Every order must end in the same places.
+test('the order of a dragged card\'s three links does not change where the drop leaves the cards', () => {
+  const links = [['D', 'A'], ['D', 'B'], ['D', 'C']].map(([s, t]) => ({ id: `${s}${t}`, source: s, target: t, kind: 'blocked-by', resolved: false }));
+  const permutations = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
+  const endings = permutations(links).map((order) => {
+    const nodes = [card('D', null, -2000, 0), card('A', 'G', 0, 0), card('B', 'G', 250, 0), card('C', 'G', 650, 0)];
+    const layout = createLayout({ reduced: true });
+    layout.setGraph(nodes, order, [{ id: 'G', title: 'G' }]);
+    settle(layout);
+    const [D] = nodes;
+    layout.hold(D);
+    layout.move(D, -700, 0);
+    settle(layout);
+    layout.release(D);
+    settle(layout);
+    return nodes.map((m) => `${m.id} ${m.x.toFixed(3)},${m.y.toFixed(3)}`).join(' | ');
+  });
+  for (const e of endings) assert.equal(e, endings[0], `an order of the links ends at ${e}, not ${endings[0]}`);
+});
+
+// Found in review, as it was written: D linked to A and B, two loose cards of G; the two orders of the links end differently.
+test('the order of two links from a dragged card to two loose cards of one group does not change the drop', () => {
+  const links = [['D', 'A'], ['D', 'B']].map(([s, t]) => ({ id: `${s}${t}`, source: s, target: t, kind: 'blocked-by', resolved: false }));
+  const endings = [links, [...links].reverse()].map((order) => {
+    const nodes = [card('D', null, -2000, 0), card('A', 'G', 0, 0), card('B', 'G', 250, 0), card('C', 'G', 650, 0)];
+    const layout = createLayout({ reduced: true });
+    layout.setGraph(nodes, order, [{ id: 'G', title: 'G' }]);
+    settle(layout);
+    const [D] = nodes;
+    layout.hold(D);
+    layout.move(D, -700, 0);
+    settle(layout);
+    layout.release(D);
+    settle(layout);
+    return nodes.map((m) => `${m.id} ${m.x.toFixed(3)},${m.y.toFixed(3)}`).join(' | ');
+  });
+  assert.equal(endings[1], endings[0], `the other order ends at ${endings[1]}`);
+});

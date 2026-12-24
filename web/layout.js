@@ -890,36 +890,42 @@ function placeDrag(nodes, groups, starts, n, target, follow) {
   const at = new Map(starts);
   at.set(n, target);
   const dx = target.x - starts.get(n).x, dy = target.y - starts.get(n).y;
+  // The pulled bundles once each, in id order: the same drop whatever order the links came in.
+  const pulled = [...new Set(follow)].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   // A pulled bundle takes its subgroup along, so the subgroup is not split; but in the held bundle's own subgroup only the
   // pulled bundle moves, and the others there are placed round it like any other card.
-  for (const f of follow) {
+  for (const f of pulled) {
     const ownSub = f.group === n.group && f.subgroup != null && f.subgroup === n.subgroup;
     const members = f.subgroup == null || ownSub ? [f] : nodes.filter((m) => m.group === f.group && m.subgroup === f.subgroup);
     for (const m of members) if (m !== n) at.set(m, { x: starts.get(m).x + FOLLOW * dx, y: starts.get(m).y + FOLLOW * dy });
   }
-  // A part is a subgroup's bundles, or a loose bundle alone. For each held bundle h: its own part, and n's part when n is in
-  // the same body, stay where they are; the parts round them are placed apart from them.
+  // A part is a subgroup's bundles, or a loose bundle alone. The held bundles of one body (n and the pulled ones) are solved
+  // together, so the order they come in does not matter: their parts stay where they are, and the parts round them are placed
+  // apart from them.
   const partOf = (m, body) => (m.subgroup == null ? [m] : body.filter((k) => k.subgroup === m.subgroup));
   const shapeOfPart = (P) => (P[0].subgroup == null ? shapeOf(P, at, 0, false, true) : shapeOf(P, at, SUB_PAD, true));
-  for (const h of [n, ...follow]) {
-    if (h.group == null) continue;
-    const body = nodes.filter((m) => m.group === h.group);
-    const parts = [partOf(h, body)];
-    if (n.group === h.group && !parts[0].includes(n)) parts.push(partOf(n, body));
-    const held = parts.flat();
-    // Inside h's subgroup, its other bundles are placed apart round h (and round n, when n is in that subgroup too).
-    if (h.subgroup != null) {
-      const stay = parts[0].filter((m) => m === h || m === n);
-      placeApart(stay.map((m) => shapeOf([m], at, 0, false, true)),
-        parts[0].filter((m) => !stay.includes(m)).map((m) => shapeOf([m], at, 0, false, true)), at);
+  const held = [n, ...pulled];
+  for (const g of new Set(held.filter((h) => h.group != null).map((h) => h.group))) {
+    const body = nodes.filter((m) => m.group === g);
+    const heldHere = held.filter((h) => h.group === g);
+    const parts = [];
+    for (const h of heldHere) {
+      if (!parts.some((Q) => Q.includes(h))) parts.push(partOf(h, body));
     }
-    const inner = body.filter((m) => !held.includes(m));
+    // Inside a held subgroup, its other bundles are placed apart round the held ones there.
+    for (const P of parts) {
+      if (P[0].subgroup == null) continue;
+      const stay = P.filter((m) => heldHere.includes(m));
+      placeApart(stay.map((m) => shapeOf([m], at, 0, false, true)),
+        P.filter((m) => !stay.includes(m)).map((m) => shapeOf([m], at, 0, false, true)), at);
+    }
+    const inner = body.filter((m) => !parts.flat().includes(m));
     placeApart(parts.map(shapeOfPart), [
       ...subgroupsOf(inner).map((s) => shapeOf(inner.filter((m) => m.subgroup === s), at, SUB_PAD, true)),
       ...inner.filter((m) => m.subgroup == null).map((m) => shapeOf([m], at, 0, false, true)),
     ], at);
   }
-  placePieces(nodes, groups, at, [n], follow);
+  placePieces(nodes, groups, at, [n], pulled);
   takeBackNeedless(nodes, groups, starts, at, n);
   return at;
 }
