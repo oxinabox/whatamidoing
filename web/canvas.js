@@ -374,7 +374,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   }
   function scheduleSave() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(persist, 300);
+    saveTimer = setTimeout(() => { saveTimer = 0; persist(); }, 300);
   }
   // A save still waiting for its pause is written when the page is hidden: a link to the other view leaves at once, so
   // the timer would never fire. persist still applies its own guards, so a drag in progress is not saved.
