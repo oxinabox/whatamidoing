@@ -528,3 +528,50 @@ test('codex 2 P2: a card that grows pushes a subgroup as a whole: its two member
   const gap = drawnGap(flatOutline('A', rectOfCard(nodes[0])), cloudS);
   assert.ok(gap >= BLOB_GAP, `A is ${gap.toFixed(2)} px from the drawn cloud of S, not ${BLOB_GAP}`);
 });
+
+// Codex round 3, P2 (input order): the places a refresh gives must not depend on the order the bundles come in.
+test('codex 3 order: a refresh gives the same places whichever order the bundles come in', () => {
+  const refreshed = (reversed) => {
+    const nodes = [cardAt('A', 'S', 0, 0), cardAt('B', 'S', 300, 27.25), cardAt('C', null, 150, 500), cardAt('D', null, 1500, 0)];
+    const layout = createLayout({ reduced: true });
+    layout.setGraph(nodes, [], groups('G'));
+    layout.separate();
+    rest(layout);
+    const c = nodes[2];
+    layout.hold(c);
+    layout.move(c, 150, 100);
+    rest(layout);
+    layout.release(c);
+    rest(layout);
+    nodes[3].height = 120;
+    layout.setGraph(reversed ? [...nodes].reverse() : nodes, [], groups('G'));
+    layout.separate();
+    rest(layout);
+    return nodes;
+  };
+  const forward = refreshed(false), backward = refreshed(true);
+  for (const [i, n] of forward.entries()) {
+    const m = backward[i];
+    assert.ok(Math.hypot(n.x - m.x, n.y - m.y) < 0.5, `${n.id} is at ${n.x.toFixed(2)}, ${n.y.toFixed(2)} in one order and ${m.x.toFixed(2)}, ${m.y.toFixed(2)} in the other`);
+  }
+});
+
+// Codex round 3, P2 (shrink): a card that only shrinks is not placed first, so the card under a growing one moves no further than it must.
+test('codex 3 shrink: a card that shrinks beside a growing one does not send the card under the grown one far away', () => {
+  const top = { id: 'top', group: 'G', subgroup: null, x: 0, y: 0, width: 240, height: 100, pinned: false };
+  const under = { id: 'under', group: 'G', subgroup: null, x: 0, y: 130, width: 240, height: 100, pinned: false };
+  const last = { id: 'last', group: 'G', subgroup: null, x: 0, y: 260, width: 240, height: 120, pinned: false };
+  const nodes = [top, under, last];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('G'));
+  layout.separate();
+  rest(layout);
+  top.height = 220;
+  last.height = 100;
+  layout.setGraph(nodes, [], groups('G'));
+  layout.separate();
+  rest(layout);
+  assert.ok(under.y - 50 >= top.y + 110 + PUSH_AIR, `under is not PUSH_AIR clear of the grown top: ${under.y}`);
+  assert.ok(under.y - 130 <= 60, `under moved too far: from 130 to ${under.y.toFixed(2)}`);
+  assert.ok(last.y - 260 <= 60, `last moved too far: from 260 to ${last.y.toFixed(2)}`);
+});

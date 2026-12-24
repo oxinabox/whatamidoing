@@ -84,7 +84,7 @@ function boardOf(rand) {
 }
 
 test('random boards: no drop leaves cards or a cloud too close, moves a bundle it need not, depends on link order, or is moved by a refresh', () => {
-  const faults = { pointer: [], card: [], cloud: [], cross: [], needless: [], order: [], refresh: [], grow: [], split: [] };
+  const faults = { pointer: [], card: [], cloud: [], cross: [], needless: [], order: [], refresh: [], grow: [], split: [], inputOrder: [] };
   let drops = 0;
   for (let seed = 1; seed <= 3; seed++) {
     const rand = mulberry32(seed);
@@ -145,28 +145,55 @@ test('random boards: no drop leaves cards or a cloud too close, moves a bundle i
             break;
           }
         }
-        // A card grows in a refresh, as when a bundle gains a column, on a layout that has seen the board. The grown board keeps
-        // the air and the crossings it had, and a subgroup that holds no grown card moves only as a whole.
+        // Some cards grow and some shrink in one refresh, as when bundles gain or lose a column, on a layout that has seen the board.
+        // The new board keeps the air and the crossings it had, a subgroup with no changed card moves only as a whole, and the
+        // places do not depend on the order the bundles come in.
         const live = createLayout({ reduced: true });
         live.setGraph(nodes, links, GROUPS);
         live.separate();
         settle(live);
         const liveBefore = positionsOf(nodes);
+        const sizesBefore = new Map(nodes.map((m) => [m.id, { width: m.width, height: m.height }]));
         const closeBefore = closeKeys(nodes, liveBefore), crossBefore = crossed(liveBefore);
-        const grew = nodes[Math.floor(rand() * nodes.length)];
-        grew.width += 40 * (1 + Math.floor(rand() * 6));
-        live.setGraph(nodes, links, GROUPS);
-        live.separate();
-        settle(live);
-        const grown = positionsOf(nodes);
-        for (const k of closeKeys(nodes, grown)) if (!closeBefore.has(k)) faults.grow.push(`${tag} grows ${grew.id} to ${grew.width} px: ${k}`);
-        for (const k of crossed(grown)) if (!crossBefore.has(k)) faults.grow.push(`${tag} grows ${grew.id}: new crossing ${k}`);
+        const changes = new Map();
+        for (let k = 0, count = 1 + Math.floor(rand() * 3); k < count; k++) {
+          const m = nodes[Math.floor(rand() * nodes.length)];
+          const dim = rand() < 0.5 ? 'width' : 'height';
+          const step = rand() < 0.6 ? 40 * (1 + Math.floor(rand() * 3)) : -20 * (1 + Math.floor(rand() * 2));
+          changes.set(m.id, { ...changes.get(m.id), ...sizesBefore.get(m.id), [dim]: sizesBefore.get(m.id)[dim] + step });
+        }
+        // The refresh from the board as it was, with the bundles in `order`: the sizes change, and the places are refreshed.
+        const refreshIn = (order) => {
+          for (const m of nodes) { m.x = liveBefore.get(m.id).x; m.y = liveBefore.get(m.id).y; Object.assign(m, sizesBefore.get(m.id)); }
+          const fresh = createLayout({ reduced: true });
+          fresh.setGraph(order, links, GROUPS);
+          fresh.separate();
+          settle(fresh);
+          for (const m of nodes) Object.assign(m, changes.get(m.id) ?? {});
+          fresh.setGraph(order, links, GROUPS);
+          fresh.separate();
+          settle(fresh);
+          return positionsOf(nodes);
+        };
+        const grown = refreshIn(nodes);
+        const reversed = refreshIn([...nodes].reverse());
+        const resized = [...changes.keys()].join(',');
+        for (const m of nodes) {
+          const p = grown.get(m.id), q = reversed.get(m.id);
+          if (Math.hypot(p.x - q.x, p.y - q.y) > MOVE) {
+            faults.inputOrder.push(`${tag} resizes ${resized}: ${m.id} is at ${p.x.toFixed(2)},${p.y.toFixed(2)} in one order and ${q.x.toFixed(2)},${q.y.toFixed(2)} in the other`);
+            break;
+          }
+        }
+        for (const m of nodes) { m.x = grown.get(m.id).x; m.y = grown.get(m.id).y; }
+        for (const k of closeKeys(nodes, grown)) if (!closeBefore.has(k)) faults.grow.push(`${tag} resizes ${resized}: ${k}`);
+        for (const k of crossed(grown)) if (!crossBefore.has(k)) faults.grow.push(`${tag} resizes ${resized}: new crossing ${k}`);
         const subs = new Set(nodes.filter((m) => m.group && m.subgroup != null).map((m) => `${m.group}/${m.subgroup}`));
         for (const key of subs) {
           const members = nodes.filter((m) => `${m.group}/${m.subgroup}` === key);
-          if (members.includes(grew)) continue;
+          if (members.some((m) => changes.has(m.id))) continue;
           const moves = members.map((m) => [grown.get(m.id).x - liveBefore.get(m.id).x, grown.get(m.id).y - liveBefore.get(m.id).y]);
-          if (moves.some(([x, y]) => Math.hypot(x - moves[0][0], y - moves[0][1]) > MOVE)) faults.split.push(`${tag} grows ${grew.id}: ${key} moved apart`);
+          if (moves.some(([x, y]) => Math.hypot(x - moves[0][0], y - moves[0][1]) > MOVE)) faults.split.push(`${tag} resizes ${resized}: ${key} moved apart`);
         }
       }
     }

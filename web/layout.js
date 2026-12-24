@@ -587,10 +587,10 @@ const outlineOf = (p) => `${p.pad}|${p.bundles.map((n) => [n.id, n.x, n.y, n.wid
 // ones lying on a grown bundle, then the rest, the tallest first, then by id. A piece lying on a grown bundle is placed before the
 // rest, so it takes the nearest free spot while the pieces round it are still free: they then move only as far as they need.
 function orderPieces(pieces) {
-  const grown = pieces.flatMap((p) => p.bundles.filter((n) => n.resized));
+  const grown = pieces.flatMap((p) => p.bundles.filter((n) => n.grew));
   const keyed = pieces.map((p) => {
     const lies = grown.length > 0 && p.bundles.some((n) => grown.some((m) => m !== n && overlaps(m, n)));
-    const grows = p.bundles.some((n) => n.resized);
+    const grows = p.bundles.some((n) => n.grew);
     return {
       p,
       id: p.bundles.map((n) => n.id).sort()[0],
@@ -682,8 +682,10 @@ const shapes = new Map();
 const round3 = (v) => Math.round(v * 1000) / 1000;
 function shapeOfRects(rects, pad) {
   if (!pad) return solidOf(rects, 0);
-  const [o] = rects;
-  const rel = rects.map((r) => ({ x: round3(r.x - o.x), y: round3(r.y - o.y), width: r.width, height: r.height }));
+  // Sorted by their own places, so the anchor is the same whatever order the bundles came in (the rectangles have no ids here).
+  const sorted = [...rects].sort((a, b) => a.x - b.x || a.y - b.y || a.width - b.width || a.height - b.height);
+  const [o] = sorted;
+  const rel = sorted.map((r) => ({ x: round3(r.x - o.x), y: round3(r.y - o.y), width: r.width, height: r.height }));
   const key = `${pad}|${rel.map((r) => `${r.x},${r.y},${r.width},${r.height}`).join(';')}`;
   if (!shapes.has(key)) {
     if (shapes.size > 5000) shapes.clear(); // shortcut: a plain cap on the memory, not a least-used one
@@ -1084,8 +1086,9 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       links = nextLinks;
       groups = nextGroups;
       for (const n of nodes) {
-        n.resized = sizes.has(n.id) && (sizes.get(n.id).width !== n.width || sizes.get(n.id).height !== n.height);
-        if (n.resized) n.changed = true;
+        const was = sizes.get(n.id);
+        n.grew = was !== undefined && (n.width > was.width || n.height > was.height); // bigger in a dimension: placed first (orderPieces)
+        if (was && (was.width !== n.width || was.height !== n.height)) n.changed = true;
       }
       sizes = new Map(nodes.map((n) => [n.id, { width: n.width, height: n.height, group: n.group, subgroup: n.subgroup }]));
       // A cloud whose drawn outline differs from before the refresh is changed, whatever the reason: its bundles are placed again.
