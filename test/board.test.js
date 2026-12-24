@@ -57,6 +57,15 @@ test('a blocker outside the cycle has no assignee field at all, so nobody is nam
   assert.equal(built.nodes.find((n) => n.id === 'ticket:ROCK-110').assignee, null);
 });
 
+test("a ticket's estimate goes through to its node in both views: a number, 0, or null when Linear has none", () => {
+  const built = buildBoardViews({ github, linear, errors: { github: null, linear: null }, now: NOW });
+  for (const view of ['me', 'team']) {
+    assert.equal(nodeNamed(built.views[view], 'ticket:ROCK-102').estimate, 8, view);
+    assert.equal(nodeNamed(built.views[view], 'ticket:ROCK-133').estimate, 0, view);
+    assert.equal(nodeNamed(built.views[view], 'ticket:ROCK-110').estimate, null, view);
+  }
+});
+
 test('a blocker outside the cycle is built from its relation, with the null fields', () => {
   const changed = JSON.parse(JSON.stringify(linear));
   const blocker = {

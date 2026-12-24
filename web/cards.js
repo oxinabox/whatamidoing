@@ -69,6 +69,9 @@ const approvedText = (node) => {
   return by.length ? `Approved by ${by.join(', ')}` : 'Approved';
 };
 const labelNames = (list) => list.map((label) => label.name).join(', ');
+// A ticket's points: Linear's estimate. 0 is an estimate too, so only a missing one (not a number) gives no badge.
+const hasPoints = (node) => typeof node.estimate === 'number';
+const pointsText = (n) => `${n} ${n === 1 ? 'point' : 'points'}`;
 
 // The CI tooltip: the state, then the failed names, then the running names, then the passed and skipped counts. A list
 // shows 5 names and how many more there are, from the full count (the list holds at most 20). Zero parts are left out.
@@ -146,7 +149,7 @@ function cardName(node) {
     const turn = (TURNS[node.turn] ?? { text: node.turn }).text;
     return `PR ${shortRepo(node.repo)} #${node.number}, ${node.title}. ${turn}. ${node.approved ? 'Approved. ' : ''}${ci}.${node.conflicts ? ' Merge conflict.' : ''}${node.autoMerge ? ' Auto-merge on.' : ''}`;
   }
-  if (node.kind === 'ticket') return `Ticket ${node.identifier}, ${node.title}. ${node.status}.`;
+  if (node.kind === 'ticket') return `Ticket ${node.identifier}, ${node.title}. ${node.status}.${hasPoints(node) ? ` ${pointsText(node.estimate)}.` : ''}`;
   const state = node.alreadyMerged ? 'Already merged' : 'No PR';
   return `Branch ${shortRepo(node.repo)} ${node.title}. ${state}. ${ci}.`;
 }
@@ -310,6 +313,12 @@ function fillTicket(card, node) {
   if (node.mine) card.dataset.mine = '';
   const top = head('Ticket', null, node.identifier);
   top.append(el('span', 'status', node.status));
+  if (hasPoints(node)) {
+    // The badge is aria-hidden: the card's name says the same words.
+    const points = tipped(el('span', 'points', String(node.estimate)), [pointsText(node.estimate)]);
+    points.setAttribute('aria-hidden', 'true');
+    top.append(points);
+  }
 
   // null means nobody. A missing field means we do not know: then the card leaves the assignee out entirely.
   const meta = el('span', 'card-meta');

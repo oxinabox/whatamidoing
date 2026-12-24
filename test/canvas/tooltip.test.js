@@ -15,7 +15,7 @@ const CARD = { width: 200, height: 110 };
 // key (a card id for a state, 'reviewer' and 'comments' for those), so a test can place and hover any of them.
 function setup({ lines = {}, width = 1440, height = 900 } = {}) {
   env = installDom();
-  const L = { a: ['Approved by alex'], b: ['CI passing'], reviewer: ['alex: Approved'], comments: ['2 comments'], ...lines };
+  const L = { a: ['Approved by alex'], b: ['CI passing'], reviewer: ['alex: Approved'], comments: ['2 comments'], points: ['3 points'], ...lines };
   const root = env.newRoot(width, height);
   const host = env.document.createElement('div'); // the page's body: the root and the tooltip beside it
   host.append(root);
@@ -32,7 +32,7 @@ function setup({ lines = {}, width = 1440, height = 900 } = {}) {
     card.className = 'card';
     card.size = { ...CARD };
     if (data.id === 'a') card.append(iconOf('state', 'a'), iconOf('reviewer', 'reviewer'), iconOf('comments', 'comments'));
-    else card.append(iconOf('state', data.id));
+    else card.append(iconOf('state', data.id), iconOf('points', 'points'));
     return card;
   };
   const storage = { getItem: () => null, setItem() {} };
@@ -235,6 +235,14 @@ test('a reviewer or a comment count opens the tooltip with its own line, as a st
     assert.deepEqual(linesOf(tip), [line], key);
     leave(root, icons[key]);
   }
+});
+
+test('hovering a points badge opens the tooltip with its words, as a reviewer or a comment count does', () => {
+  const { root, icons, tip } = setup();
+  place(icons.points, 600, 400);
+  hover(root, icons.points);
+  assert.equal(isOpen(tip), true);
+  assert.deepEqual(linesOf(tip), ['3 points']);
 });
 
 test('a press that starts a drag keeps the tooltip shut until release, and a lost release ends the drag', () => {

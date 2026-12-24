@@ -95,6 +95,35 @@
   white-space: nowrap;
 }
 
+/* A ticket's points: a round badge at the right end of the first row, the pills' height and outline, in the card's own
+   colours. It grows sideways for two digits and for 0.5, and never wraps or shrinks. */
+.points {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  margin-left: auto;
+  margin-right: -6px; /* 6px from the face's right edge, not 12px: the first row needs the room */
+  padding: 0 4px;
+  border: 2px solid currentColor;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Ticket cards' first row only (PR cards keep theirs): the gaps, the pills' side padding, the TICKET letter spacing, and
+   the id and status font size are as tight as the row needs for a 9-character id, "In Progress" and a one-digit badge
+   on a 240 px card. */
+.card[data-kind="ticket"] .card-head { column-gap: 4px; }
+.card[data-kind="ticket"] .kind,
+.card[data-kind="ticket"] .status { padding: 0 3px; }
+.card[data-kind="ticket"] .kind { letter-spacing: 0; }
+.card[data-kind="ticket"] .keep,
+.card[data-kind="ticket"] .status { font-size: 10.5px; }
+
 .card-turn { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; line-height: 1.2; }
 .card-turn .icon { width: 18px; height: 18px; }
 

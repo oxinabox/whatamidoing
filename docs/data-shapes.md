@@ -210,10 +210,11 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `assignee` | string or null | yes | Assignee's name. Null means nobody. A blocker outside the cycle has no `assignee` field at all, because its assignee is not known. |
 | `mine` | bool | no | Assignee is the viewer. In the me view only: always false in the team view. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
+| `estimate` | number or null | yes | Linear's estimate, the points. 0 is an estimate. Null when Linear has none. A blocker outside the cycle has no `estimate` field at all, because its estimate is not known. |
 | `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. Labels hidden by `config.json` are left out, and no group is kept. |
 | `description` | string or null | yes | Null only for a blocker outside the cycle. |
 
-A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. It has no `assignee` field, its `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
+A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. It has no `assignee` field, its `avatarUrl` and `description` are null, `mine` is false, `priority` is null, `labels` is `[]` and it has no `estimate` field.
 
 `branch` nodes add:
 

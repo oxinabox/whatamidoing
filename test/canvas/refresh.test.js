@@ -1024,3 +1024,33 @@ test('a drag keeps each cloud\'s scallops while its edge wavers, and the drop dr
   const fresh = open(boardOf(nodes), null, storage, { draw: true });
   assert.deepEqual(drawnPaths(view.root), drawnPaths(fresh.root));
 });
+
+// A ticket's card shows its estimate, so a refresh that changes only the estimate must redraw the card.
+test('a refresh that changes only a ticket\'s estimate redraws its badge', () => {
+  const root = env.newRoot();
+  const canvas = createCanvas({
+    root,
+    renderCard: (data) => {
+      const el = env.document.createElement('a');
+      el.className = 'card';
+      el.size = { width: data.width, height: data.height };
+      el.textContent = `${data.id} ${data.estimate}`;
+      return el;
+    },
+    createLinks: () => ({ update() {} }),
+    createBlobs: () => ({ update() {} }),
+    storage: memoryStorage(),
+    reduced: true,
+  });
+  const ticket = (estimate) => ({ ...card('ROCK-1', 'my-in-review', 120), kind: 'ticket', estimate });
+  const text = () => {
+    const world = root.children[0].children.find((c) => c.className === 'canvas-bundles');
+    return cardIn(world.children.find((s) => s.dataset.bundle === 'ROCK-1')).textContent;
+  };
+  canvas.show(boardOf([ticket(8)]));
+  env.runFrames();
+  assert.equal(text(), 'ROCK-1 8');
+  canvas.show(boardOf([ticket(13)]));
+  env.runFrames();
+  assert.equal(text(), 'ROCK-1 13');
+});
