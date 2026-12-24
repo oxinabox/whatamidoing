@@ -283,6 +283,112 @@ test('a base branch that moves on is worked out again, for its new tip', async (
   }
 });
 
+test('a new head that resolves a conflict drops that file: the head moving changes the answer', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const service = serviceFor(root, s);
+    const [before] = await service.filesOf([itemOf(s)]);
+    assert.deepEqual(before, ['a.txt', 'e.txt', 'r.txt']);
+    await git(s.remote, 'checkout', '-q', 'feature');
+    await writeFile(join(s.remote, 'a.txt'), 'main\n');
+    await git(s.remote, 'commit', '-q', '-am', 'take main for a');
+    const head = await git(s.remote, 'rev-parse', 'HEAD');
+    await git(s.remote, 'update-ref', 'refs/pull/1/head', head);
+    const [after] = await service.filesOf([itemOf(s, { headSha: head })]);
+    assert.deepEqual(after, ['e.txt', 'r.txt']);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a file the PR renamed, with its edit on the other side on another line, is not listed under its old name', async () => {
+  const root = await tempRoot();
+  try {
+    const remote = join(root, 'remote');
+    await mkdir(remote);
+    await git(remote, 'init', '-q', '-b', 'main');
+    // Ten lines, so git sees the renamed file as the same file: a short one is too different to be detected.
+    const lines = (first, last) => `${[first, ...'bcdefghi'.split(''), last].join('\n')}\n`;
+    await writeFile(join(remote, 'a.txt'), 'one\n');
+    await writeFile(join(remote, 'r.txt'), lines('one', 'ten'));
+    await git(remote, 'add', '-A');
+    await git(remote, 'commit', '-q', '-m', 'base');
+    await git(remote, 'checkout', '-q', '-b', 'feature');
+    await git(remote, 'mv', 'r.txt', 's.txt');
+    await writeFile(join(remote, 's.txt'), lines('one', 'ten feature'));
+    await writeFile(join(remote, 'a.txt'), 'feature\n');
+    await git(remote, 'add', '-A');
+    await git(remote, 'commit', '-q', '-m', 'rename and edit the last line');
+    const headSha = await git(remote, 'rev-parse', 'HEAD');
+    await git(remote, 'update-ref', 'refs/pull/1/head', headSha);
+    await git(remote, 'checkout', '-q', 'main');
+    await writeFile(join(remote, 'r.txt'), lines('one main', 'ten'));
+    await writeFile(join(remote, 'a.txt'), 'main\n');
+    await git(remote, 'add', '-A');
+    await git(remote, 'commit', '-q', '-m', 'edit the first line, and a');
+    const baseSha = await git(remote, 'rev-parse', 'HEAD');
+    const service = serviceFor(root, { remote });
+    const [files] = await service.filesOf([{ repo: 'acme/rocket', number: 1, baseSha, headSha }]);
+    assert.deepEqual(files, ['a.txt']);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('file names with spaces, quotes and accents come out exactly as they are', async () => {
+  const root = await tempRoot();
+  try {
+    const remote = join(root, 'remote');
+    await mkdir(remote);
+    await git(remote, 'init', '-q', '-b', 'main');
+    const odd = 'sp ace "q" é.txt';
+    await writeFile(join(remote, odd), 'one\n');
+    await git(remote, 'add', '-A');
+    await git(remote, 'commit', '-q', '-m', 'base');
+    await git(remote, 'checkout', '-q', '-b', 'feature');
+    await writeFile(join(remote, odd), 'feature\n');
+    await git(remote, 'commit', '-q', '-am', 'feature');
+    const headSha = await git(remote, 'rev-parse', 'HEAD');
+    await git(remote, 'update-ref', 'refs/pull/1/head', headSha);
+    await git(remote, 'checkout', '-q', 'main');
+    await writeFile(join(remote, odd), 'main\n');
+    await git(remote, 'commit', '-q', '-am', 'main');
+    const baseSha = await git(remote, 'rev-parse', 'HEAD');
+    const service = serviceFor(root, { remote });
+    const [files] = await service.filesOf([{ repo: 'acme/rocket', number: 1, baseSha, headSha }]);
+    assert.deepEqual(files, [odd]);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('two PRs of one repo never run git on its clone at the same time', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const wrapper = await gitWrapper(root, { match: 'merge-tree', instead: 'sleep 0.2' });
+    const service = serviceFor(root, s, { gitCommand: wrapper.path });
+    const headSha = await newHeadOn(s);
+    await Promise.all([service.filesOf([itemOf(s)]), service.filesOf([itemOf(s, { headSha, number: 2 })])]);
+    const calls = (await wrapper.calls()).map((c) => ({ ...c, dir: /--git-dir (\S+)/.exec(c.args)?.[1] })).filter((c) => c.dir);
+    assert.ok(calls.filter((c) => c.args.includes('merge-tree')).length === 2, 'both merges ran');
+    for (const a of calls) {
+      for (const b of calls) {
+        if (a === b || a.dir !== b.dir) continue;
+        const overlap = a.start < (b.end ?? Infinity) && b.start < (a.end ?? Infinity);
+        assert.equal(overlap, false, `git on ${a.dir} overlapped: ${a.args} / ${b.args}`);
+      }
+    }
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('a base branch deleted on the remote does not stop a PR whose commits are still there', async () => {
   const root = await tempRoot();
   try {
