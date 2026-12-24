@@ -709,7 +709,7 @@ function placeInOrder(pieces, outlines = true) {
     const { bundles, pad } = piece;
     const rects = bundles.map(rectOf); // where the piece is now
     // A hull is made only when asked for: most pieces are only compared by their drawn outlines.
-    const solid = once(() => (pad ? drawnShape(rects, pad) : rectShape(rects[0])));
+    const solid = once(() => (pad ? shapeOfRects(rects, pad) : rectShape(rects[0]))); // the same shape a drop placed it with
     const drawn = pad ? drawnOutline(rects, pad) : null; // only asked of pieces that did not move
     const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
     // A loose card dropped inside a group's cloud was dropped into that group: any cloud of the group may cover it.

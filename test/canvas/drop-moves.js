@@ -91,8 +91,12 @@ export function dropMoves(snap, nodes, groups, n, covered = new Set()) {
     // The dropped bundle's own subgroup, when it covers a mate, may make room from mate to mate: it then counts as one cloud.
     const ownStepped = covered.size > 0 && c.kind !== 'body' && c.name === `${n.group}/${n.subgroup}` && vs.some(movedAt);
     if (whole || ownStepped) { for (const m of ms) wholeOf.add(m.id); wholeClouds.push(c); }
-    // Any other subgroup moves as a whole: its bundles moving apart from one another is a split, a fault.
-    else if (c.kind !== 'body' && vs.some(movedAt)) faults.push(`${c.name} split: its bundles moved apart`);
+    // Any other subgroup moves as a whole: its bundles moving apart from one another is a split, a fault. In the dropped
+    // bundle's own subgroup, a linked card may follow the soft pull (FOLLOW of the drop's move) apart from it: that is no split.
+    else if (c.kind !== 'body' && vs.some(movedAt)
+      && !(c.name === `${n.group}/${n.subgroup}` && vs.every((v) => !movedAt(v) || sameVector(v, dropMove) || sameVector(v, [dropMove[0] * FOLLOW, dropMove[1] * FOLLOW], 1)))) {
+      faults.push(`${c.name} split: its bundles moved apart`);
+    }
   }
   const alone = moved.filter((m) => !wholeOf.has(m.id)).length;
   const clouds = wholeClouds.filter((c) => !(c.kind === 'sub' && wholeClouds.some((o) => o.kind === 'body' && o.group === c.group))).length;
