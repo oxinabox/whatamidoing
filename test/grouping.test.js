@@ -261,26 +261,26 @@ test('team arrow: no ticket in the cycle and no open PR: not on the board', () =
 });
 
 test('team arrow: in progress or to do, and a PR back with its author: team-in-progress', () => {
-  const t = ticket({ assignee: sam, state: inProgress, prs: [pr({ turn: 'author' })] });
+  const t = ticket({ state: inProgress, prs: [pr({ turn: 'author' })] }); // unassigned: the PR alone decides
   assert.deepEqual(teamOf(withPrs(t)), { group: 'team-in-progress', subgroup: null });
-  const ci = ticket({ assignee: sam, state: inProgress, prs: [pr({ turn: 'ci-failing' })] });
+  const ci = ticket({ state: inProgress, prs: [pr({ turn: 'ci-failing' })] });
   assert.deepEqual(teamOf(withPrs(ci)), { group: 'team-in-progress', subgroup: null });
 });
 
 test('team arrow: no PR back with its author, and an approved PR: team-in-progress', () => {
   for (const turn of ['ready', 'ci-pending']) {
-    const t = ticket({ assignee: sam, state: inProgress, prs: [pr({ turn })] });
+    const t = ticket({ state: inProgress, prs: [pr({ turn })] });
     assert.deepEqual(teamOf(withPrs(t)), { group: 'team-in-progress', subgroup: null });
   }
 });
 
 test('team arrow: nothing ready to merge, and a draft PR: team-in-progress', () => {
-  const t = ticket({ assignee: sam, state: inProgress, prs: [pr({ turn: 'draft' })] });
+  const t = ticket({ state: inProgress, prs: [pr({ turn: 'draft' })] });
   assert.deepEqual(teamOf(withPrs(t)), { group: 'team-in-progress', subgroup: null });
 });
 
 test('team arrow: nothing ready to merge, and a started ticket with no PR: team-in-progress', () => {
-  const t = ticket({ assignee: sam, state: inProgress });
+  const t = ticket({ state: inProgress });
   assert.deepEqual(teamOf(bundle({ tickets: [t] })), { group: 'team-in-progress', subgroup: null });
 });
 

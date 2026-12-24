@@ -112,8 +112,8 @@ for (const variant of Object.keys(CASES)) {
       settle(s.layout);
       s.layout.release(s.card);
       settle(s.layout);
-      const off = s.nodes.filter((m) => m !== s.card && moved(m, s.start) > 0.5).map((m) => `${m.id} moved ${moved(m, s.start).toFixed(1)} px`);
-      assert.deepEqual(off, [], 'every card is back where it started');
+      const off = s.nodes.filter((m) => moved(m, s.start) > 0.5).map((m) => `${m.id} moved ${moved(m, s.start).toFixed(1)} px`);
+      assert.deepEqual(off, [], 'every card, the dragged one too, is back where it started');
     });
   }
 }
