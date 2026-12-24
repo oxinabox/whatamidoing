@@ -890,9 +890,11 @@ function placeDrag(nodes, groups, starts, n, target, follow) {
   const at = new Map(starts);
   at.set(n, target);
   const dx = target.x - starts.get(n).x, dy = target.y - starts.get(n).y;
-  // A pulled bundle takes its subgroup along, so the subgroup is not split.
+  // A pulled bundle takes its subgroup along, so the subgroup is not split; but in the held bundle's own subgroup only the
+  // pulled bundle moves, and the others there are placed round it like any other card.
   for (const f of follow) {
-    const members = f.subgroup == null ? [f] : nodes.filter((m) => m.group === f.group && m.subgroup === f.subgroup);
+    const ownSub = f.group === n.group && f.subgroup != null && f.subgroup === n.subgroup;
+    const members = f.subgroup == null || ownSub ? [f] : nodes.filter((m) => m.group === f.group && m.subgroup === f.subgroup);
     for (const m of members) if (m !== n) at.set(m, { x: starts.get(m).x + FOLLOW * dx, y: starts.get(m).y + FOLLOW * dy });
   }
   // A part is a subgroup's bundles, or a loose bundle alone. For each held bundle h: its own part, and n's part when n is in

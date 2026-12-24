@@ -192,3 +192,21 @@ test('a bare card 33 px clear of a group cloud stays where it is across a drop a
   settle(reloaded);
   assert.deepEqual(nodes.map((m) => ({ x: m.x, y: m.y })), nodes.map((m) => before.get(m.id)), 'a refresh moved a card');
 });
+
+// Found in review: A and B are linked, in subgroup S with C, which is pinned and clear of everything. Dragging A pulls B, and
+// only B: the soft pull is for linked cards, so C stays where it was pinned.
+test('a soft pull moves only the linked card in the held card\'s subgroup, not a pinned card beside it', () => {
+  const nodes = [card('A', 'G', 0, 0, { subgroup: 'S' }), card('B', 'G', 400, 0, { subgroup: 'S' }), card('C', 'G', 800, 0, { subgroup: 'S', pinned: true })];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [{ id: 'A>B', source: 'A', target: 'B', kind: 'blocked-by', resolved: false }], [{ id: 'G', title: 'G' }]);
+  settle(layout);
+  const [A, B, C] = nodes;
+  layout.hold(A);
+  layout.move(A, -200, 0);
+  settle(layout);
+  assert.ok(Math.abs(B.x - 320) < 1 || Math.abs(layout.placeOf(B).x - 320) < 1, `B is at ${layout.placeOf(B).x}, not pulled 80 px`);
+  assert.equal(layout.placeOf(C).x, 800, `C, pinned and unlinked, moved to ${layout.placeOf(C).x}`);
+  layout.release(A);
+  settle(layout);
+  assert.equal(C.x, 800, `after the release, C is at ${C.x}`);
+});
