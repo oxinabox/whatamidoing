@@ -140,23 +140,27 @@
 }
 
 .badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.badge {
+/* A round icon on its own colour, so it reads on every card colour. Its tooltip is the canvas's one tooltip. */
+.state {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 0 6px;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
   border: 2px solid currentColor;
-  border-radius: var(--radius);
-  font-size: 11px;
-  font-weight: 800;
-  white-space: nowrap;
+  border-radius: 50%;
 }
-.badge .icon { width: 10px; height: 10px; stroke-width: 3; }
-.badge--approved { background: var(--mark-approved-bg); color: var(--mark-approved-ink); }
-.badge--ci-pass { background: var(--ci-pass-bg); color: var(--ci-pass-ink); }
-.badge--ci-fail { background: var(--ci-fail-bg); color: var(--ci-fail-ink); }
-.badge--ci-run { background: var(--ci-run-bg); color: var(--ci-run-ink); }
-.badge--ci-none { background: var(--ci-none-bg); color: var(--ci-none-ink); }
+.state .icon { width: 16px; height: 16px; }
+.state--approved { background: var(--mark-approved-bg); color: var(--mark-approved-ink); }
+.state--ci-pass { background: var(--ci-pass-bg); color: var(--ci-pass-ink); }
+.state--ci-fail { background: var(--ci-fail-bg); color: var(--ci-fail-ink); }
+.state--ci-run { background: var(--ci-run-bg); color: var(--ci-run-ink); }
+/* Neutral grey, the no-CI pair: auto-merge is not a CI result, so it takes neither the green nor the red. */
+.state--auto-merge { background: var(--ci-none-bg); color: var(--ci-none-ink); }
+.state--merged { background: var(--merged-bg); color: var(--merged-ink); }
+.icon--filled { fill: currentColor; stroke: none; }
 
 /* Badges and reviewers share a row; reviewers wrap onto more rows when there are many. */
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
@@ -174,7 +178,6 @@
 
 /* Avatars sit side by side with a gap wider than a mark's overhang, so no mark is covered. */
 .reviewers { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; padding: 0 4px 4px 0; }
-.reviewer { position: relative; }
 
 .avatar {
   position: relative;
@@ -196,6 +199,8 @@
 .avatar--bot { width: 16px; height: 16px; font-size: 7px; }
 .avatar--none { background: none; border-style: dashed; }
 
+/* The mark hangs off its own reviewer, so it sits on that reviewer's picture, not the card's corner. */
+.reviewer { position: relative; }
 .mark {
   position: absolute;
   right: -4px;
@@ -209,12 +214,25 @@
   border-radius: var(--radius);
   color: var(--mark-approved-ink);
 }
-.mark .icon { width: 8px; height: 8px; stroke-width: 3.4; }
+.mark .icon { width: 10px; height: 10px; }
 .mark--approved { background: var(--mark-approved-bg); }
 .mark--changes { background: var(--mark-changes); }
 .mark--commented { background: var(--mark-commented); }
 
-/* Reviewer names and verdicts, shown as text while the card is hovered or focused. */
+/* The look of every tooltip: the reviewers' list on a card, and the canvas's one tooltip. */
+.reviewer-list,
+.card-tip {
+  border: var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-bg);
+  box-shadow: var(--panel-shadow);
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Every reviewer's name and verdict, shown as text while the card has keyboard focus. */
 .reviewer-list {
   display: none;
   position: absolute;
@@ -226,26 +244,31 @@
   gap: 2px;
   margin-top: 6px;
   padding: 8px 10px;
-  border: var(--border);
-  border-radius: var(--radius);
-  background: var(--panel-bg);
-  box-shadow: var(--panel-shadow);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 700;
 }
-/* Invisible strip over the gap, so moving the pointer to the list does not drop the hover. */
-.reviewer-list::before {
-  content: '';
-  position: absolute;
-  top: -6px;
-  left: 0;
-  right: 0;
-  height: 6px;
-}
-.card:hover .reviewer-list,
 .card:focus-visible .reviewer-list { display: flex; }
 .reviewer-line { min-width: 0; overflow-wrap: anywhere; }
+/* The list shows only for keyboard focus, and never takes the pointer. While the one tooltip is open it steps aside. */
+.reviewer-list { pointer-events: none; }
+.canvas-root.tip-open .reviewer-list { display: none; }
+
+/* The canvas's one tooltip. It is a child of the canvas root, not of the zoomed world: above the cards, their frames,
+   the links and the controls, at its normal size at every zoom. canvas.js places it inside the window and shows it
+   only over an icon; it never takes the pointer. */
+.card-tip {
+  display: none;
+  position: fixed; /* beside the canvas root, which is its own stacking context: see canvas.js */
+  z-index: 20;
+  width: max-content;
+  max-width: min(260px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  overflow: hidden;
+  padding: 6px 8px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.card-tip.open { display: block; }
+.card-tip-line { display: block; }
 
 /* The description for screen readers: read out, never shown. */
 .sr-only {

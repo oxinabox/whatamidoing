@@ -49,16 +49,18 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 | `--card-ticket-ink` | colour | text on a ticket card |
 | `--card-mine-bg` | colour | background of a ticket card assigned to the viewer |
 | `--card-mine-ink` | colour | text on a ticket card assigned to the viewer |
-| `--ci-pass-bg` | colour | background of the CI badge for passing checks: a green badge with a tick |
-| `--ci-pass-ink` | colour | the tick on the CI badge for passing checks |
-| `--ci-fail-bg` | colour | background of the CI badge for failing checks |
-| `--ci-fail-ink` | colour | text of the CI badge for failing checks |
-| `--ci-run-bg` | colour | background of the CI badge for running checks |
-| `--ci-run-ink` | colour | text of the CI badge for running checks |
-| `--ci-none-bg` | colour | background of the CI badge for a PR with no CI |
-| `--ci-none-ink` | colour | text of the CI badge for a PR with no CI |
-| `--mark-approved-bg` | colour | background of the review mark for an approval: a green badge with a tick |
-| `--mark-approved-ink` | colour | the tick on the review mark for an approval |
+| `--ci-pass-bg` | colour | background of the round icon for passing checks: a green circle with a check |
+| `--ci-pass-ink` | colour | the check on the round icon for passing checks |
+| `--ci-fail-bg` | colour | background of the round icon for failing checks: a red circle with an x |
+| `--ci-fail-ink` | colour | the x on the round icon for failing checks |
+| `--ci-run-bg` | colour | background of the round icon for running checks: a yellow circle with a dot |
+| `--ci-run-ink` | colour | the dot on the round icon for running checks |
+| `--ci-none-bg` | colour | background of the round icon for auto-merge on a PR: neutral grey, not CI |
+| `--ci-none-ink` | colour | the git-merge icon on the round icon for auto-merge on a PR |
+| `--merged-bg` | colour | background of the round icon for a branch whose PR is already merged: purple |
+| `--merged-ink` | colour | the git-merge icon on the merged-branch round icon |
+| `--mark-approved-bg` | colour | background of the review mark for an approval, and of the Approved round icon on a PR card: green |
+| `--mark-approved-ink` | colour | the check on the review mark for an approval, and on the Approved round icon |
 | `--mark-changes` | colour | the review mark for requested changes |
 | `--mark-commented` | colour | the review mark for a comment |
 | `--link-blocked-by` | colour | a blocked-by link line whose blocker is unfinished |
@@ -75,6 +77,6 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 ## Hue rules
 
 - `reviewer` and `author` are far apart in hue: blue and orange.
-- Green cards are for `ready` only. Small badges may be green: the passing-CI badge and the approved-review mark each show a green badge with a tick.
+- Green cards are for `ready` only. Small icons may be green: the Approved and passing-CI round icons and the approved-review mark each show a green circle with a check. Approved and passing CI differ in shape (a circle around the check or not), so they do not rely on colour.
 - Branches and drafts are grey.
 - Every text colour must reach a contrast ratio of 4.5:1 against the background it sits on, in both schemes.

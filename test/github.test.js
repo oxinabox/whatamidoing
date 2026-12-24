@@ -31,6 +31,7 @@ const toNode = (pr) => ({
   comments: { totalCount: pr.comments.totalCount, pageInfo: NO_MORE, nodes: pr.commentAuthors.map((author) => ({ author })) },
   labels: pr.labels,
   repository: pr.repository,
+  autoMergeRequest: pr.autoMerge ? { enabledAt: '2026-12-20T10:05:00Z' } : null,
   commits: { nodes: [{ commit: { statusCheckRollup: pr.ci === null ? null : { state: pr.ci } } }] },
   timelineItems: { pageInfo: NO_MORE, nodes: pr.timelineItems.nodes },
   stack: pr.stack && {
@@ -59,7 +60,7 @@ function takePage(queues, id, cursor) {
 // The PR fields the fake gives only when the query's selection names them, so a query that leaves one out gets none.
 // Fields not listed here (commits, timelineItems, stack) are always given.
 const ASKABLE = ['id', 'state', 'number', 'title', 'url', 'bodyText', 'isDraft', 'createdAt', 'updatedAt', 'additions',
-  'deletions', 'baseRefName', 'headRefName', 'isCrossRepository', 'author', 'comments', 'labels', 'repository'];
+  'deletions', 'baseRefName', 'headRefName', 'isCrossRepository', 'author', 'comments', 'labels', 'repository', 'autoMergeRequest'];
 const project = (node, selection) => Object.fromEntries(Object.entries(node)
   .filter(([k]) => !ASKABLE.includes(k) || new RegExp(`\\b${k}\\b`).test(selection)));
 
@@ -497,6 +498,15 @@ test('CI states map to SUCCESS, FAILURE, PENDING or null', async () => {
   const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
 
   assert.deepEqual(prs.map((p) => p.ci), ['SUCCESS', 'FAILURE', 'FAILURE', 'PENDING', 'PENDING', null]);
+});
+
+test('auto-merge is on when GitHub has a request for the PR, and off when it has none', async () => {
+  const api = fakeGithub({ nodes: fixture.prs.map(toNode) });
+
+  const { prs } = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+
+  assert.equal(prs.find((p) => p.number === 102).autoMerge, true);
+  assert.equal(prs.find((p) => p.number === 101).autoMerge, false);
 });
 
 test('the body is cut to 240 characters', async () => {

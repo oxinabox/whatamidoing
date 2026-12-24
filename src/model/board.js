@@ -95,6 +95,7 @@ function prNode(pr, place, viewerLogin) {
     deletions: pr.deletions,
     updatedAt: pr.updatedAt,
     ci: pr.ci,
+    autoMerge: pr.autoMerge,
     approved: pr.approved,
     turn: pr.turn,
     reviews: pr.reviews,

@@ -729,3 +729,50 @@ test('redraw re-reads the reserved rectangle, so a pill that changed size moves 
   const y = Number(/translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(hint.style.transform)[2]);
   assert.ok(y >= pill.height || y + 24 <= pill.y, `hint at y ${y} clears the rectangle after redraw`);
 });
+
+// A move that reports the buttons held: a mouse with none held after a lost release, or a touch or pen still in contact (1).
+const held = (id, x, y, buttons, t = 10) => env.window.dispatchEvent(new FakeEvent('pointermove', { pointerId: id, buttons, clientX: x, clientY: y, timeStamp: t }));
+
+test('a card drag whose release was lost ends at the place it was last held, and a held button keeps it going', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0] } });
+  const { canvas, root, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g')]));
+  env.runFrames();
+  down(root, bundleOf(cards, 'a'), 0, 450);
+  held(1, 90, 450, 1);
+  env.runFrames();
+  assert.deepEqual(topLeft(bundleOf(cards, 'a')), { x: 90 - CARD.width / 2, y: 450 - CARD.height / 2 }, 'a held button drags it');
+  held(1, 300, 450, 0, 30);
+  assert.equal(root.classList.contains('dragging'), false, 'the drag ended');
+  env.runFrames();
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 3), [90, 450, true], 'saved where it was last held, not where the lost move was');
+  held(1, 400, 450, 1, 40);
+  env.runFrames();
+  assert.deepEqual(topLeft(bundleOf(cards, 'a')), { x: 90 - CARD.width / 2, y: 450 - CARD.height / 2 }, 'a move after the drag ended moves nothing');
+});
+
+test('a cloud drag whose release was lost ends at its last held place', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0], b: [220, 450, false, 0] } });
+  const { canvas, root } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  root.dispatchEvent(new FakeEvent('pointerdown', { pointerId: 1, button: 0, clientX: 0, clientY: 450, timeStamp: 0, target: blobEl('g') }));
+  held(1, 190, 450, 1, 20);
+  held(1, 300, 450, 0, 30);
+  assert.equal(root.classList.contains('dragging'), false, 'the drag ended');
+  env.runFrames();
+  const s = saved({ map: storage.map }).nodes;
+  assert.deepEqual([s.a[0], s.b[0]], [190, 410], 'both cards stay at the last held place');
+});
+
+test('a pan whose release was lost stops panning', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0] } });
+  const { canvas, root, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g')]));
+  env.runFrames();
+  root.dispatchEvent(new FakeEvent('pointerdown', { pointerId: 2, button: 1, clientX: 100, clientY: 100, timeStamp: 0, target: cardIn(bundleOf(cards, 'a')) }));
+  held(2, 160, 130, 1);
+  assert.equal(root.classList.contains('panning'), true, 'panning while held');
+  held(2, 300, 300, 0, 20);
+  assert.equal(root.classList.contains('panning'), false, 'the pan ended');
+});

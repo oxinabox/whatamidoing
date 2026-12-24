@@ -11,8 +11,18 @@ const ICONS = {
   eye: ['M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z', 'M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z'],
   pencil: ['M4 20l4-1L19 8l-3-3L5 16z'],
   file: ['M6 3h8l4 4v14H6z', 'M14 3v4h4'],
-  bang: ['M12 6v8', 'M12 17.5v.5'],
   bubble: ['M4 5h16v11H9l-5 4z'],
+};
+
+// Octicons, filled, 16 px. Path data from @primer/octicons 19.44.0, copied from its build data; its MIT licence is in licenses/octicons.txt.
+const OCTICONS = {
+  'check-circle': ['M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm1.5 0a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm10.28-1.72-4.5 4.5a.75.75 0 0 1-1.06 0l-2-2a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l1.47 1.47 3.97-3.97a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042Z'],
+  check: ['M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z'],
+  x: ['M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z'],
+  'dot-fill': ['M8 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z'],
+  'git-merge': ['M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z'],
+  'file-diff': ['M1 1.75C1 .784 1.784 0 2.75 0h7.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16H2.75A1.75 1.75 0 0 1 1 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V4.664a.25.25 0 0 0-.073-.177l-2.914-2.914a.25.25 0 0 0-.177-.073ZM8 3.25a.75.75 0 0 1 .75.75v1.5h1.5a.75.75 0 0 1 0 1.5h-1.5v1.5a.75.75 0 0 1-1.5 0V7h-1.5a.75.75 0 0 1 0-1.5h1.5V4A.75.75 0 0 1 8 3.25Zm-3 8a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1-.75-.75Z'],
+  comment: ['M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z'],
 };
 
 export const TURNS = {
@@ -24,17 +34,18 @@ export const TURNS = {
   draft: { text: 'Draft', icon: 'file' },
 };
 
+// The text is what a screen reader hears and the tooltip shows. No CI has no icon, as on GitHub.
 const CI = {
-  SUCCESS: { text: 'CI passing', cls: 'ci-pass', icon: 'tick' },
-  FAILURE: { text: 'CI failing', cls: 'ci-fail', icon: 'cross' },
-  PENDING: { text: 'CI running', cls: 'ci-run', icon: 'clock' },
-  none: { text: 'No CI', cls: 'ci-none', icon: null },
+  SUCCESS: { text: 'CI passing', cls: 'ci-pass', icon: 'check' },
+  FAILURE: { text: 'CI failing', cls: 'ci-fail', icon: 'x' },
+  PENDING: { text: 'CI running', cls: 'ci-run', icon: 'dot-fill' },
+  none: { text: 'No CI', cls: null, icon: null },
 };
 
 const VERDICTS = {
-  approved: { text: 'Approved', cls: 'approved', icon: 'tick' },
-  changes: { text: 'Changes requested', cls: 'changes', icon: 'bang' },
-  commented: { text: 'Commented', cls: 'commented', icon: 'bubble' },
+  approved: { text: 'Approved', cls: 'approved', icon: 'check' },
+  changes: { text: 'Changes requested', cls: 'changes', icon: 'file-diff' },
+  commented: { text: 'Commented', cls: 'commented', icon: 'comment' },
 };
 
 export function safeUrl(value) {
@@ -50,6 +61,11 @@ export function initials(name) {
 const ciOf = (ci) => CI[ci] ?? CI.none;
 const shortRepo = (repo) => String(repo ?? '').split('/').pop();
 const reviewText = (review) => `${review.login}: ${(VERDICTS[review.verdict] ?? VERDICTS.commented).text}`;
+// Who approved, in review order, for the Approved tooltip. Just "Approved" when nobody is listed.
+const approvedText = (node) => {
+  const by = node.reviews.filter((review) => review.verdict === 'approved').map((review) => review.login);
+  return by.length ? `Approved by ${by.join(', ')}` : 'Approved';
+};
 const labelNames = (list) => list.map((label) => label.name).join(', ');
 
 // What a screen reader hears first: kind, number, title, turn, CI and approval.
@@ -57,7 +73,7 @@ function cardName(node) {
   const ci = ciOf(node.ci).text;
   if (node.kind === 'pr') {
     const turn = (TURNS[node.turn] ?? { text: node.turn }).text;
-    return `PR ${shortRepo(node.repo)} #${node.number}, ${node.title}. ${turn}. ${node.approved ? 'Approved. ' : ''}${ci}.`;
+    return `PR ${shortRepo(node.repo)} #${node.number}, ${node.title}. ${turn}. ${node.approved ? 'Approved. ' : ''}${ci}.${node.autoMerge ? ' Auto-merge on.' : ''}`;
   }
   if (node.kind === 'ticket') return `Ticket ${node.identifier}, ${node.title}. ${node.status}.`;
   const state = node.alreadyMerged ? 'Already merged' : 'No PR';
@@ -98,12 +114,15 @@ function el(tag, className, text) {
   return node;
 }
 
+// Octicons are filled on a 16 grid; the other icons are stroked on a 24 grid.
 function icon(name) {
+  const filled = name in OCTICONS;
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', filled ? 'icon icon--filled' : 'icon');
+  svg.setAttribute('viewBox', filled ? '0 0 16 16' : '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
-  for (const d of ICONS[name]) {
+  svg.setAttribute('data-icon', name);
+  for (const d of filled ? OCTICONS[name] : ICONS[name]) {
     const path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', d);
     svg.append(path);
@@ -111,10 +130,18 @@ function icon(name) {
   return svg;
 }
 
-function badge(cls, text, iconName) {
-  const span = el('span', `badge badge--${cls}`);
-  if (iconName) span.append(icon(iconName));
-  span.append(el('span', null, text));
+// An icon's tooltip lines travel on the icon as JSON in data-tip. The canvas shows them in its one tooltip, so a card
+// draws none of its own. The icon is aria-hidden: the card's name and description say the same for a screen reader.
+function tipped(node, lines) {
+  node.setAttribute('data-tip', JSON.stringify(lines));
+  return node;
+}
+
+// A round icon for one state, with its tooltip lines. A screen reader gets the card's name instead, so this is hidden.
+function stateIcon(cls, iconName, lines) {
+  const span = tipped(el('span', `state state--${cls}`), lines);
+  span.setAttribute('aria-hidden', 'true');
+  span.append(icon(iconName));
   return span;
 }
 
@@ -153,12 +180,13 @@ function labels(list) {
   return row;
 }
 
-// Every reviewer gets an avatar and a mark. The names and verdicts show as text on hover and focus.
+// Every reviewer gets an avatar and a mark. Hovering one shows only that person's line. The keyboard focus shows
+// every name and verdict in a list.
 function reviewers(list) {
   const row = el('span', 'reviewers');
   for (const review of list) {
     const verdict = VERDICTS[review.verdict] ?? VERDICTS.commented;
-    const who = el('span', 'reviewer');
+    const who = tipped(el('span', 'reviewer'), [reviewText(review)]);
     who.append(avatar(review.login, review.avatarUrl, review.isBot ? 'avatar--bot' : ''));
     const mark = el('span', `mark mark--${verdict.cls}`);
     mark.setAttribute('aria-hidden', 'true');
@@ -187,15 +215,16 @@ function fillPr(card, node) {
   meta.append(avatar(node.author, node.avatarUrl), el('span', 'login', node.author ?? 'ghost'));
   if (node.labels.length) meta.append(labels(node.labels));
   const stats = el('span', 'stats');
-  const comments = el('span', 'comments');
+  const comments = tipped(el('span', 'comments'), [node.comments === 1 ? '1 comment' : `${node.comments} comments`]);
   comments.append(icon('bubble'), el('span', null, String(node.comments)));
   stats.append(el('span', null, `+${node.additions}`), el('span', null, `\u2212${node.deletions}`), comments);
   meta.append(stats);
 
   const badges = el('span', 'badges');
-  if (node.approved) badges.append(badge('approved', 'Approved', 'tick'));
+  if (node.approved) badges.append(stateIcon('approved', 'check-circle', [approvedText(node)]));
   const ci = ciOf(node.ci);
-  badges.append(badge(ci.cls, ci.text, ci.icon));
+  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, [ci.text]));
+  if (node.autoMerge) badges.append(stateIcon('auto-merge', 'git-merge', ['Auto-merge is on']));
 
   const foot = el('span', 'card-foot');
   foot.append(badges, reviewers(node.reviews));
@@ -229,11 +258,11 @@ function fillBranch(card, node) {
   if (node.alreadyMerged) card.dataset.merged = '';
   const meta = el('span', 'card-meta');
   meta.append(avatar(node.author, node.avatarUrl), el('span', 'login', node.author));
-  meta.append(el('span', 'pill', node.alreadyMerged ? 'Already merged' : 'No PR'));
+  meta.append(node.alreadyMerged ? stateIcon('merged', 'git-merge', ['Already merged']) : el('span', 'pill', 'No PR'));
 
   const ci = ciOf(node.ci);
   const badges = el('span', 'badges');
-  badges.append(badge(ci.cls, ci.text, ci.icon));
+  if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, [ci.text]));
   card.append(head('Branch', shortRepo(node.repo), null, node.repo), el('span', 'card-title mono', node.title), meta, badges);
 }
 
