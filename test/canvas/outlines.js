@@ -87,6 +87,11 @@ const toSegment = (p, a, b) => {
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1)));
   return Math.hypot(p[0] - a[0] - t * x, p[1] - a[1] - t * y);
 };
+// Whether two outlines' coarse boxes are further apart than their errors: then their curves are apart too, so no gap is 0.
+export function apartBoxes(a, b) {
+  const reach = a.err + b.err;
+  return a.box.x1 + reach < b.box.x0 || b.box.x1 + reach < a.box.x0 || a.box.y1 + reach < b.box.y0 || b.box.y1 + reach < a.box.y0;
+}
 // The gap between two drawn outlines, on their curves: 0 when they cross or one holds the other.
 export function drawnGap(a, b) {
   const [A, B] = [curveOf(a), curveOf(b)];

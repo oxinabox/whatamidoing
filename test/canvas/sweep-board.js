@@ -2,8 +2,8 @@
 // cards, 18 links, cards 240 wide (or `width`) and 100 to 190 high. The same seed always gives the same board.
 // The checks here measure what the person sees: outline polygons from blobs.js's own blobShape, and
 // strict card overlap, not the layout's internal spacing.
-import { blobsFor, separation, solidOf } from '../../web/layout.js';
-import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
+import { blobsFor } from '../../web/layout.js';
+import { apartBoxes, drawnGap, outlineOf, realOutlines } from './outlines.js';
 import { LOOP_ROOM } from '../../web/links.js';
 import { FRAME } from '../../web/canvas.js';
 
@@ -201,12 +201,15 @@ export function worstRows(nodes) {
 
 export { crossingPairs, realOutlines } from './outlines.js';
 
-// The cards with no group that touch a cloud. A card with no group floats outside every cloud.
+// The cards with no group that touch a cloud, as drawn: a card floats outside every cloud, so none may cross or hold one
+// (drawnGap 0). A card 17 px outside a cloud's drawn outline is not inside it, though its solid shape would say so.
 export function floatingInClouds(nodes, groups, away = new Set()) {
-  const clouds = blobsFor(nodes, groups, away).filter((b) => b.rects.length)
-    .map((b) => solidOf(b.rects, b.parent === null ? GROUP_PAD : SUB_PAD));
+  const outs = realOutlines(nodes, groups, away);
   return nodes.filter((n) => n.group == null)
-    .filter((n) => clouds.some((c) => separation(solidOf([rectOfNode(n)], 0), c, 0) !== null))
+    .filter((n) => {
+      const card = outlineOf(`card ${n.id}`, null, [rectOfNode(n)], 0);
+      return outs.some((o) => !apartBoxes(card, o) && drawnGap(card, o) === 0);
+    })
     .map((n) => n.id);
 }
 // The groups that have cards but no cloud: a group whose cards are all tethered off its outline has lost its cloud.

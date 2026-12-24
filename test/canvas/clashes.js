@@ -3,7 +3,7 @@
 // little cloud is named 'little <bundle id>'.
 import { NO_TETHER } from '../../web/layout.js';
 import { SUB_PAD } from '../../web/blobs.js';
-import { crossingPairs, drawnGap, outlineOf, realOutlines } from './outlines.js';
+import { apartBoxes, crossingPairs, drawnGap, outlineOf, realOutlines } from './outlines.js';
 import { overlappingPairs, rectOfNode } from './sweep-board.js';
 
 // The little cloud a tethered bundle draws round its card: the same outline armPath draws.
@@ -19,17 +19,12 @@ export function cloudClashes(nodes, groups, away) {
   const clouds = realOutlines(nodes, groups, away);
   littles.forEach((l, i) => {
     for (const o of [...clouds, ...littles.slice(i + 1)]) {
-      // Coarse boxes further apart than their errors have curves further apart too: no gap of 0, so no curves are compared.
-      if (apart(l, o)) continue;
+      if (apartBoxes(l, o)) continue;
       if (drawnGap(l, o) === 0) out.push(`${l.id}|${o.id}`);
     }
   });
   return out;
 }
-const apart = (a, b) => {
-  const reach = a.err + b.err;
-  return a.box.x1 + reach < b.box.x0 || b.box.x1 + reach < a.box.x0 || a.box.y1 + reach < b.box.y0 || b.box.y1 + reach < a.box.y0;
-};
 
 // Everything that touches as drawn: clouds crossing and cards overlapping.
 export function touchingNow(nodes, groups, away) {
