@@ -207,9 +207,9 @@ test('a half-made clone, left by a stop, is made again', async () => {
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    await mkdir(join(root, 'data', 'acme__rocket.git.partial'), { recursive: true });
-    await writeFile(join(root, 'data', 'acme__rocket.git.partial', 'junk'), 'x');
-    await mkdir(join(root, 'data', 'acme__rocket.git'), { recursive: true });
+    await mkdir(join(root, 'data', 'conflicts', 'acme', 'rocket.git.partial'), { recursive: true });
+    await writeFile(join(root, 'data', 'conflicts', 'acme', 'rocket.git.partial', 'junk'), 'x');
+    await mkdir(join(root, 'data', 'conflicts', 'acme', 'rocket.git'), { recursive: true });
     const service = serviceFor(root, s);
     const [files] = await service.filesOf([itemOf(s)]);
     assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
@@ -416,7 +416,7 @@ test('a clone not used for 30 days is removed, and a recently used one stays', a
     const service = serviceFor(root, s, { now: () => t0 });
     await service.filesOf([itemOf(s)]);
     await service.close();
-    const dir = join(root, 'data', 'acme__rocket.git');
+    const dir = join(root, 'data', 'conflicts', 'acme', 'rocket.git');
     await service.sweep(t0 + 29 * DAY);
     assert.ok((await stat(dir)).isDirectory());
     await service.sweep(t0 + 31 * DAY);
@@ -520,6 +520,163 @@ test('a git call that runs past its time limit is stopped with the processes it 
     const pid = await pidWrittenTo(pidFile);
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(await alive(pid), false, 'the process git started is still running after the time limit');
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+const present = (path) => stat(path).then(() => true, () => false);
+const CLONE = (root) => join(root, 'data', 'conflicts', 'acme', 'rocket.git');
+const MARKER = (root) => join(CLONE(root), 'last-used');
+
+test('the sweep removes only old clones in its own layout, and the answers are kept beside them', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const t0 = Date.parse('2026-12-01T10:00:00Z');
+    const service = serviceFor(root, s, { now: () => t0 });
+    await service.filesOf([itemOf(s)]);
+    const stray = join(root, 'data', 'conflicts', 'stray.git');
+    const outside = join(root, 'data', 'other.git');
+    for (const dir of [stray, outside]) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'last-used'), new Date(t0 - 40 * DAY).toISOString());
+    }
+    await service.sweep(t0 + 31 * DAY);
+    assert.equal(await present(CLONE(root)), false, 'our old clone was kept');
+    assert.equal(await present(stray), true, 'a folder outside the layout was removed');
+    assert.equal(await present(outside), true, 'a folder outside our folder was removed');
+    assert.equal(await present(join(root, 'data', 'conflicts', 'answers.json')), true, 'the answers are not in the folder');
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('two calls at once on a new service, with saved answers, both see the answers and run no git', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const first = serviceFor(root, s);
+    await first.filesOf([itemOf(s)]);
+    await first.close();
+    const wrapper = await gitWrapper(root);
+    const second = serviceFor(root, s, { gitCommand: wrapper.path });
+    const [a, b] = await Promise.all([second.filesOf([itemOf(s)]), second.filesOf([itemOf(s)])]);
+    assert.deepEqual(a, [['a.txt', 'e.txt', 'r.txt']]);
+    assert.deepEqual(b, [['a.txt', 'e.txt', 'r.txt']]);
+    assert.deepEqual(await workCalls(wrapper), []);
+    await second.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('answers saved by an older version, in the data folder itself, are not read', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const old = { entries: { [`acme/rocket ${s.baseSha} ${s.headSha}`]: { files: ['bogus.txt'], seen: Date.now() } } };
+    await mkdir(join(root, 'data'), { recursive: true });
+    await writeFile(join(root, 'data', 'conflict-files.json'), JSON.stringify(old));
+    const service = serviceFor(root, s);
+    const [files] = await service.filesOf([itemOf(s)]);
+    assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a sweep does not remove a clone a job is using, even when its marker looks old', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const t0 = Date.parse('2026-12-01T10:00:00Z');
+    let clock = t0;
+    const wrapper = await gitWrapper(root, { match: 'merge-tree', instead: 'sleep 0.5' });
+    const service = serviceFor(root, s, { gitCommand: wrapper.path, now: () => clock });
+    await service.filesOf([itemOf(s)]); // makes the clone, marked t0
+    const headSha = await newHeadOn(s);
+    const busy = service.filesOf([itemOf(s, { headSha })]);
+    while (!(await wrapper.calls()).some((c) => c.args.includes('merge-tree') && c.end === null)) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    clock = t0 + 31 * DAY; // the job will mark the clone at this time when it succeeds
+    const swept = service.sweep(t0 + 31 * DAY);
+    const [files] = await busy;
+    await swept;
+    assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
+    assert.equal(await present(CLONE(root)), true, 'the sweep removed a clone in use');
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// A new commit on the feature branch, as a new head for the same PR.
+async function newHeadOn(s) {
+  await git(s.remote, 'checkout', '-q', 'feature');
+  await writeFile(join(s.remote, `n${Date.now()}.txt`), 'more\n');
+  await git(s.remote, 'add', '-A');
+  await git(s.remote, 'commit', '-q', '-m', 'more');
+  const head = await git(s.remote, 'rev-parse', 'HEAD');
+  await git(s.remote, 'update-ref', 'refs/pull/1/head', head);
+  return head;
+}
+
+test('a fetch that fails does not count as a use of the clone', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const t0 = Date.parse('2026-12-01T10:00:00Z');
+    let clock = t0;
+    const service = serviceFor(root, s, { now: () => clock });
+    await service.filesOf([itemOf(s)]);
+    clock = t0 + 60 * 60 * 1000;
+    const [files] = await service.filesOf([itemOf(s, { headSha: '1234567890123456789012345678901234567890' })]);
+    assert.equal(files, null);
+    assert.equal(await readFile(MARKER(root), 'utf8'), new Date(t0).toISOString());
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a clone with no success for a day is made again when it is asked for', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const t0 = Date.parse('2026-12-01T10:00:00Z');
+    let clock = t0;
+    const service = serviceFor(root, s, { now: () => clock });
+    await service.filesOf([itemOf(s)]);
+    await writeFile(join(CLONE(root), 'sentinel'), 'x');
+    clock = t0 + 25 * 60 * 60 * 1000;
+    const headSha = await newHeadOn(s);
+    const [files] = await service.filesOf([itemOf(s, { headSha })]);
+    assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
+    assert.equal(await present(join(CLONE(root), 'sentinel')), false, 'the clone was not made again');
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a clone made by hand, with no success marker, is kept and counted as made now', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const t0 = Date.parse('2026-12-01T10:00:00Z');
+    await mkdir(join(root, 'data', 'conflicts', 'acme'), { recursive: true });
+    await run('git', ['init', '--bare', '-q', CLONE(root)], { env: GIT_ENV });
+    await writeFile(join(CLONE(root), 'sentinel'), 'x');
+    const service = serviceFor(root, s, { now: () => t0 });
+    const [files] = await service.filesOf([itemOf(s)]);
+    assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
+    assert.equal(await present(join(CLONE(root), 'sentinel')), true, 'the hand-made clone was made again');
+    assert.equal(await readFile(MARKER(root), 'utf8'), new Date(t0).toISOString());
     await service.close();
   } finally {
     await rm(root, { recursive: true, force: true });

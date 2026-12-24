@@ -7,7 +7,7 @@ import { Buffer } from 'node:buffer';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const MIN_GIT = { major: 2, minor: 41 }; // git --attr-source, which the merges need, arrived in 2.41
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000; // a clone or an answer not used for this long is removed
@@ -15,7 +15,9 @@ const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 const GIT_TIMEOUT_MS = 120_000; // one git call: a stalled one is stopped, not waited for
 const KILL_AFTER_MS = 5000; // a stopped git that has not gone after this long is killed outright
 const MAX_OUTPUT = 256 * 1024 * 1024; // more than this from one git call is not held: the call is stopped
-const RESULTS = 'conflict-files.json';
+const STALE_MS = 24 * 60 * 60 * 1000; // a clone with no success this long is made again when it is asked for
+const CONFLICTS = 'conflicts'; // our folder under dataDir: clones at conflicts/<owner>/<name>.git, answers beside them
+const ANSWERS = 'answers.json';
 const OWNER_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\/[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -25,7 +27,10 @@ const validItem = (item) => OWNER_NAME.test(item.repo) && Number.isInteger(item.
 const refspecsOf = (item) => [`+${item.baseSha}:refs/cw/${item.number}/base`, `+${item.headSha}:refs/cw/${item.number}/head`];
 
 const keyOf = (item) => `${item.repo} ${item.baseSha} ${item.headSha}`;
-const cloneDirOf = (dataDir, repo) => join(dataDir, `${repo.replace('/', '__')}.git`);
+const cloneDirOf = (dataDir, repo) => {
+  const [owner, name] = repo.split('/');
+  return join(dataDir, CONFLICTS, owner, `${name}.git`);
+};
 
 // "git version 2.43.0" -> [2, 43]; null when it does not say.
 function versionOf(text) {
@@ -151,20 +156,20 @@ export function createConflictFiles({
   // Answers kept in memory and in dataDir. Only a worked-out answer is kept; a failure is asked again next time.
   let results = null;
   let saving = Promise.resolve();
-  async function loadResults() {
-    if (results !== null) return;
-    results = new Map();
-    try {
-      const saved = JSON.parse(await readFile(join(dataDir, RESULTS), 'utf8'));
-      for (const [key, value] of Object.entries(saved.entries ?? {})) results.set(key, value);
-    } catch {
-      // No file yet, or one that cannot be read: the answers are worked out again.
-    }
+  const answersPath = join(dataDir, CONFLICTS, ANSWERS);
+  // One load for all callers: the map is filled before anyone can see it.
+  let loading = null;
+  function loadResults() {
+    loading ??= readFile(answersPath, 'utf8')
+      .then((text) => new Map(Object.entries(JSON.parse(text).entries ?? {})))
+      .catch(() => new Map()) // no file yet, or one that cannot be read: the answers are worked out again
+      .then((loaded) => { results = loaded; });
+    return loading;
   }
   function save() {
     saving = saving.then(async () => {
-      await mkdir(dataDir, { recursive: true });
-      const path = join(dataDir, RESULTS);
+      await mkdir(join(dataDir, CONFLICTS), { recursive: true });
+      const path = answersPath;
       await writeFile(`${path}.tmp`, JSON.stringify({ entries: Object.fromEntries(results) }));
       await rename(`${path}.tmp`, path);
     }).catch(() => {}); // a save that fails loses only the saved answers
@@ -181,19 +186,29 @@ export function createConflictFiles({
     return next;
   }
 
+  // The success marker: the time of the last fetch and merge that worked, or of the clone's making.
   async function touch(dir) {
     await writeFile(join(dir, 'last-used'), new Date(now()).toISOString());
   }
+  // A clone with no marker (one made by hand) counts as made now, so it is kept until it goes unused.
+  async function lastUsed(dir) {
+    const text = await readFile(join(dir, 'last-used'), 'utf8').catch(() => null);
+    if (text !== null) return Date.parse(text);
+    await touch(dir);
+    return now();
+  }
 
   // A clone is made under a .partial name and renamed when whole, so a stop in between leaves nothing that looks made.
+  // A clone with no success for a day is made again, without checking it.
   async function ensureClone(repo) {
     const dir = cloneDirOf(dataDir, repo);
-    if (await exists(join(dir, 'HEAD'))) return dir;
+    if (await exists(join(dir, 'HEAD')) && now() - (await lastUsed(dir)) < STALE_MS) return dir;
     await rm(dir, { recursive: true, force: true });
     await rm(`${dir}.partial`, { recursive: true, force: true });
-    await mkdir(dataDir, { recursive: true });
+    await mkdir(dirname(dir), { recursive: true });
     const made = await git(['init', '--bare', '--quiet', `${dir}.partial`]);
     if (made.status !== 0) throw new Error('could not make the clone');
+    await touch(`${dir}.partial`);
     await rename(`${dir}.partial`, dir);
     return dir;
   }
@@ -238,29 +253,41 @@ export function createConflictFiles({
     try {
       await onClone(repo, async () => {
         const dir = await ensureClone(repo);
-        await touch(dir);
         const there = await fetchItems(dir, remoteOf(repo), items);
+        let worked = false;
         for (const item of items) {
-          finish(item, there.has(item) ? await mergeFiles(dir, item) : null);
+          const files = there.has(item) ? await mergeFiles(dir, item) : null;
+          if (files !== null) worked = true;
+          finish(item, files);
         }
+        if (worked) await touch(dir);
       });
     } catch {
       for (const item of items) finish(item, null);
     }
   }
 
-  async function sweep(at = now()) {
-    await loadResults();
-    const names = await readdir(dataDir).catch(() => []);
-    for (const name of names) {
-      if (name.endsWith('.git.partial')) {
-        await rm(join(dataDir, name), { recursive: true, force: true });
-      } else if (name.endsWith('.git')) {
-        const dir = join(dataDir, name);
-        const used = await readFile(join(dir, 'last-used'), 'utf8').then((text) => Date.parse(text), async () => (await stat(dir)).mtimeMs);
-        if (at - used > KEEP_MS) await rm(dir, { recursive: true, force: true });
+  // Only our layout is looked at: conflicts/<owner>/<name>.git and its .partial. Each is checked and removed under its
+  // repo's lock, so no job is using a clone when it goes, and the age is read again inside the lock.
+  async function sweepClones(at) {
+    const root = join(dataDir, CONFLICTS);
+    for (const owner of await readdir(root).catch(() => [])) {
+      if (!/^[A-Za-z0-9._-]+$/.test(owner) || owner.endsWith('.git')) continue;
+      const names = await readdir(join(root, owner)).catch(() => []);
+      const repos = new Set(names.map((name) => /^([A-Za-z0-9._-]+)\.git(\.partial)?$/.exec(name)).filter(Boolean).map((m) => `${owner}/${m[1]}`));
+      for (const repo of repos) {
+        await onClone(repo, async () => {
+          const dir = cloneDirOf(dataDir, repo);
+          await rm(`${dir}.partial`, { recursive: true, force: true });
+          if (await exists(dir) && at - (await lastUsed(dir)) > KEEP_MS) await rm(dir, { recursive: true, force: true });
+        }).catch(() => {});
       }
     }
+  }
+
+  async function sweep(at = now()) {
+    await loadResults();
+    await sweepClones(at);
     let pruned = false;
     for (const [key, value] of results) {
       if (at - value.seen > KEEP_MS) {
@@ -279,7 +306,7 @@ export function createConflictFiles({
     if (closed || !(await gitAvailable())) return null;
     if (lastSweep === null || now() - lastSweep > SWEEP_EVERY_MS) {
       lastSweep = now();
-      await sweep().catch(() => {});
+      sweep().catch(() => {}); // not waited for: a clone in use makes the sweep wait for its job
     }
     const byRepo = new Map();
     const waits = [];
