@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
+import { setTimeout } from 'node:timers';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -471,6 +472,73 @@ test('a merge that dies part way, or prints no tree id, is not an answer: it is 
       assert.equal(await merges(wrapper), 2, `asked again: ${instead}`);
       await service.close();
     }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// Whether a process is still running. A zombie (stopped, not yet collected) counts as gone.
+async function alive(pid) {
+  const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => null);
+  return stat !== null && !/\) [ZX] /.test(stat);
+}
+
+async function pidWrittenTo(file) {
+  for (let i = 0; i < 100; i += 1) {
+    const text = await readFile(file, 'utf8').catch(() => '');
+    if (text.trim()) return Number(text);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('the descendant never started');
+}
+
+test('closing the service stops git and the processes git started', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const pidFile = join(root, 'grandchild.pid');
+    const slow = await fakeGit(root, `if [ "$1" = "--version" ]; then echo "git version 2.43.0"; exit 0; fi\nsleep 300 & echo $! > ${pidFile}\nwait`);
+    const service = serviceFor(root, s, { gitCommand: slow, deadlineMs: 300 });
+    assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
+    const pid = await pidWrittenTo(pidFile);
+    assert.equal(await alive(pid), true);
+    await service.close();
+    assert.equal(await alive(pid), false, 'the process git started is still running');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a git call that runs past its time limit is stopped with the processes it started', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const pidFile = join(root, 'grandchild.pid');
+    const slow = await fakeGit(root, `if [ "$1" = "--version" ]; then echo "git version 2.43.0"; exit 0; fi\nsleep 300 & echo $! > ${pidFile}\nsleep 300`);
+    const service = serviceFor(root, s, { gitCommand: slow, gitTimeoutMs: 500 });
+    assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
+    const pid = await pidWrittenTo(pidFile);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(await alive(pid), false, 'the process git started is still running after the time limit');
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a git that ignores SIGTERM is killed within the grace period when the service closes', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const pidFile = join(root, 'grandchild.pid');
+    const stubborn = await fakeGit(root, `if [ "$1" = "--version" ]; then echo "git version 2.43.0"; exit 0; fi\ntrap '' TERM\nsleep 300 & echo $! > ${pidFile}\nwait`);
+    const service = serviceFor(root, s, { gitCommand: stubborn, deadlineMs: 300, killGraceMs: 300 });
+    assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
+    const pid = await pidWrittenTo(pidFile);
+    const closing = Date.now();
+    await service.close();
+    assert.ok(Date.now() - closing < 3000, 'close waited for a git that ignored SIGTERM for too long');
+    assert.equal(await alive(pid), false, 'the process git started is still running');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

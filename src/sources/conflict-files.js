@@ -2,7 +2,7 @@
 // the PR's head, in one blobless bare clone per repo under dataDir. An answer is kept by repo and commit ids, so a PR whose
 // commits did not change is never asked of git again, and it is kept in dataDir so a restart does not start over.
 // Nothing here fails the refresh: a PR whose files cannot be worked out is null.
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
@@ -13,6 +13,8 @@ const MIN_GIT = { major: 2, minor: 41 }; // git --attr-source, which the merges 
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000; // a clone or an answer not used for this long is removed
 const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 const GIT_TIMEOUT_MS = 120_000; // one git call: a stalled one is stopped, not waited for
+const KILL_AFTER_MS = 5000; // a stopped git that has not gone after this long is killed outright
+const MAX_OUTPUT = 256 * 1024 * 1024; // more than this from one git call is not held: the call is stopped
 const RESULTS = 'conflict-files.json';
 const OWNER_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\/[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -63,6 +65,8 @@ export function createConflictFiles({
   remoteOf = (repo) => `https://github.com/${repo}.git`,
   deadlineMs = 3000,
   parallel = 4,
+  gitTimeoutMs = GIT_TIMEOUT_MS,
+  killGraceMs = KILL_AFTER_MS,
   now = () => Date.now(),
 }) {
   const env = gitEnv(token);
@@ -83,6 +87,24 @@ export function createConflictFiles({
     }
   }
 
+  // Each git call leads its own process group, so the processes it starts can be stopped with it. Only groups we started
+  // are signalled, by the pid of the child we hold.
+  function signalGroup(pid, signal) {
+    if (pid) {
+      try {
+        process.kill(-pid, signal);
+      } catch {
+        // already gone
+      }
+    }
+  }
+  // Stops a git call and everything in its group: TERM, then KILL if it is still there after the grace period.
+  function stopGroup(child, done) {
+    signalGroup(child.pid, 'SIGTERM');
+    const force = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), killGraceMs);
+    done.then(() => clearTimeout(force));
+  }
+
   // One git call, with arguments as an array. Its answer is { status, stdout }, where status is git's exit code, or null
   // when git did not finish: it could not start, was killed, timed out, or printed more than the buffer holds.
   const NOT_RUN = { status: null, stdout: '' };
@@ -91,14 +113,28 @@ export function createConflictFiles({
     return slot(() => {
       if (closed) return NOT_RUN;
       let child = null;
+      let limit = null;
+      // spawn, not execFile: execFile does not pass `detached` on, and the group is what stops git's own children.
       const done = new Promise((resolve) => {
         try {
-          child = execFile(gitCommand, args, { env, timeout: GIT_TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' }, (err, stdout) => {
-            resolve({ status: err ? (Number.isInteger(err.code) ? err.code : null) : 0, stdout: stdout ?? '' });
-          });
+          child = spawn(gitCommand, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
         } catch {
           resolve(NOT_RUN); // the call could not start at all
+          return;
         }
+        let out = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (text) => {
+          out += text;
+          if (out.length > MAX_OUTPUT) stopGroup(child, done); // too much to hold: stopped, and not an answer
+        });
+        child.stderr.resume();
+        child.on('error', () => resolve(NOT_RUN)); // git could not start
+        child.on('close', (code) => {
+          clearTimeout(limit);
+          resolve(Number.isInteger(code) && !(out.length > MAX_OUTPUT) ? { status: code, stdout: out } : NOT_RUN);
+        });
+        limit = setTimeout(() => stopGroup(child, done), gitTimeoutMs);
       });
       if (child) children.set(child, done);
       done.then(() => children.delete(child));
@@ -286,7 +322,7 @@ export function createConflictFiles({
   async function close() {
     closed = true;
     const live = [...children];
-    for (const [child] of live) child.kill('SIGTERM');
+    for (const [child, done] of live) stopGroup(child, done);
     await Promise.all(live.map(([, done]) => done));
     await Promise.all([...pending.values()].map((job) => job.promise));
     await saving;

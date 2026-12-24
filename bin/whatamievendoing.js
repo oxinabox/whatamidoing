@@ -56,6 +56,15 @@ async function main() {
   const { graphql, rest } = createGithubClient({ token, fetch: globalThis.fetch });
   // The clones and saved file lists live in data/, which git ignores.
   const conflictFiles = createConflictFiles({ dataDir: join(root, 'data'), token });
+  // Installed before the first refresh, which may start git: Ctrl+C then stops that git too.
+  let server = null;
+  const stop = async () => {
+    await conflictFiles.close();
+    if (server) await server.close();
+    process.exit(0);
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
   const store = createStore({
     loadGithub: () => fetchGithub({ org, graphql, rest, conflictFiles }),
     loadLinear,
@@ -63,7 +72,7 @@ async function main() {
     intervalMs: refreshMs,
   });
 
-  const server = await startServer({ port, store, webDir }).catch((error) => {
+  server = await startServer({ port, store, webDir }).catch((error) => {
     if (error.code !== 'EADDRINUSE') throw error;
     throw new Error(`Port ${port} is already in use. Pass --port with another number.`);
   });
@@ -79,14 +88,6 @@ async function main() {
     await server.close();
     throw error;
   }
-  // Stops the git this board started, so none keeps running after the board has stopped.
-  const stop = async () => {
-    await conflictFiles.close();
-    await server.close();
-    process.exit(0);
-  };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
 }
 
 main().catch((error) => {
