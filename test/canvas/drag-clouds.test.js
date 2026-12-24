@@ -15,18 +15,18 @@ const card = (id, group, x, y, extra = {}) => ({
 });
 const GROUPS = ['D', 'C', 'F', 'G'].map((id) => ({ id, title: id }));
 const TARGET = { x: 660, y: 0 }; // the pointer goes over group C's cloud
-const FAR = [card('g1', 'G', -3000, 0), card('g2', 'G', -2740, 0)];
+const FAR = () => [card('g1', 'G', -3000, 0), card('g2', 'G', -2740, 0)];
 
 // The dropped bundle 'd', alone in its cloud, and the neighbour clouds the pointer lies over.
 const ALONE = () => [card('d', 'D', -900, 0)];
 const NEIGHBOURS = {
-  'body': [card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0)],
-  'subgroup': [card('c1', 'C', 900, 0, { subgroup: 'p' }), card('c3', 'C', 900, 150, { subgroup: 'p' }), card('c2', 'C', 1300, 0, { subgroup: 'q' })],
+  'body': () => [card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0)],
+  'subgroup': () => [card('c1', 'C', 900, 0, { subgroup: 'p' }), card('c3', 'C', 900, 150, { subgroup: 'p' }), card('c2', 'C', 1300, 0, { subgroup: 'q' })],
 };
 // The pieces of a neighbour that move as one: every card of a piece moves by the same amount.
 const PIECES = { 'body': [['c1', 'c2']], 'subgroup': [['c1', 'c3', 'c2']] };
 
-const boardOf = (neighbour) => [...ALONE(), ...NEIGHBOURS[neighbour], ...FAR];
+const boardOf = (neighbour) => [...ALONE(), ...NEIGHBOURS[neighbour](), ...FAR()];
 const snapOf = (nodes) => new Map(nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
 const placesOf = (layout, nodes) => new Map(nodes.map((n) => [n.id, layout.placeOf(n)]));
 
@@ -89,11 +89,13 @@ for (const neighbour of Object.keys(NEIGHBOURS)) {
 
   test(`a drag over a ${neighbour} cloud ends the same by one move or by fifty`, () => {
     const one = started(neighbour);
+    const startOne = JSON.stringify(one.nodes.map((n) => [n.id, n.x, n.y]));
     one.layout.move(one.d, TARGET.x, TARGET.y);
     settle(one.layout);
     const at = placesOf(one.layout, one.nodes);
 
     const fifty = started(neighbour);
+    assert.equal(JSON.stringify(fifty.nodes.map((n) => [n.id, n.x, n.y])), startOne, 'the two runs do not start from the same places');
     const from = { x: fifty.d.x, y: fifty.d.y };
     const via = { x: 1000, y: -400 }; // out past the cloud, then in to the pointer: the path is not a straight line
     for (let i = 1; i <= 50; i++) {

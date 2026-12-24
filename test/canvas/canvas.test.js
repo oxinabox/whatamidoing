@@ -22,7 +22,11 @@ function renderCard(data) {
 const node = (id, group, extra = {}) => ({
   id, kind: 'pr', title: id, url: `https://example.test/${id}`, group, subgroup: null, extra: false, avatarUrl: null, ...extra,
 });
-const boardOf = (nodes, links = []) => ({ builtAt: '2026-12-22T10:00:00Z', sources: {}, groups: GROUPS, bundles: singles(nodes), nodes, links });
+// Copies of the cards: the layout moves the nodes it is given, and the fixtures above are shared by every test.
+const boardOf = (list, links = []) => {
+  const nodes = list.map((n) => ({ ...n }));
+  return { builtAt: '2026-12-22T10:00:00Z', sources: {}, groups: GROUPS, bundles: singles(nodes), nodes, links };
+};
 const link = (source, target) => ({ id: `blocked-by:${source}->${target}`, source, target, kind: 'blocked-by', resolved: false });
 
 // A saved place written as [x, y, pinned] is completed as a save has it: the home and size of its card.

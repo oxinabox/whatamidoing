@@ -39,7 +39,7 @@ function savePlaces(storage, board, places) {
     board: signatureOf(bundleLayoutNodes(board)),
     nodes: Object.fromEntries(Object.entries(places).map(([id, [x, y]]) => {
       const n = byId.get(id);
-      return [id, [x, y, true, 0, `${n.group ?? ''}/${n.subgroup ?? ''}`, n.width, n.height, false]];
+      return [id, [x, y, true, `${n.group ?? ''}/${n.subgroup ?? ''}`, n.width, n.height]];
     })),
   });
 }
@@ -50,8 +50,12 @@ test('attaching PR #301 to ROCK-110 grows its bundle to 492 x 162, and no two cl
   const { github, linear } = threeTickets();
   const before = build(github, linear, 1);
   const storage = memoryStorage();
-  savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [315, 0], 'ticket:ROCK-110': [575, 260] });
+  const saved = { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [315, 0], 'ticket:ROCK-110': [575, 260] };
+  savePlaces(storage, before, saved);
   const shown = mount(env, storage, before);
+  for (const [id, [x, y]] of Object.entries(saved)) {
+    assert.deepEqual([shown.at.get(id).x, shown.at.get(id).y], [x, y], `${id} is not mounted where it was saved`);
+  }
   assert.deepEqual([...drawnOverlaps(drawnNodes(before, shown), before.groups)], [], 'the board starts with no crossing');
 
   attach(linear, 'ROCK-110', PR_URL);

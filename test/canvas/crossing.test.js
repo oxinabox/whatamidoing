@@ -13,7 +13,11 @@ const TRIO = [{ id: 'my-in-progress', title: 'A' }, { id: 'could-pick-up', title
 const card = (id, group, subgroup = null, extra = {}) => ({
   id, kind: 'ticket', title: id, url: `https://example.test/${id}`, group, subgroup, width: 240, height: 120, ...extra,
 });
-const boardOf = (nodes, groups = GROUPS, bundles = singles(nodes)) => ({ builtAt: '2026-12-22T10:00:00Z', sources: {}, groups, bundles, nodes, links: [] });
+// Copies of the cards: the layout moves the nodes it is given, and the fixtures above are shared by every test.
+const boardOf = (list, groups = GROUPS, bundles = null) => {
+  const nodes = list.map((n) => ({ ...n }));
+  return { builtAt: '2026-12-22T10:00:00Z', sources: {}, groups, bundles: bundles ?? singles(nodes), nodes, links: [] };
+};
 // Group G: `a` alone in subgroup S1, and `b` and `c` in S2. Group H: `h`, with no subgroup.
 const CARDS = [card('a', 'G', 'S1'), card('b', 'G', 'S2'), card('c', 'G', 'S2'), card('h', 'H')];
 const PLACES = { a: [0, 0], b: [300, 0], c: [300, 200], h: [900, 0] };

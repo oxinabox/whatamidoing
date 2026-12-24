@@ -16,7 +16,11 @@ const GROUPS = [{ id: 'my-in-review', title: 'My tasks' }, { id: 'my-other-prs',
 const card = (id, group, height = 120, extra = {}) => ({
   id, kind: 'pr', title: id, url: `https://example.test/${id}`, group, subgroup: null, width: 240, height, ...extra,
 });
-const boardOf = (nodes, groups = GROUPS) => ({ builtAt: '2026-12-22T10:00:00Z', sources: {}, groups, bundles: singles(nodes), nodes, links: [] });
+// Copies of the cards: the layout moves the nodes it is given, and the fixtures above are shared by every test.
+const boardOf = (list, groups = GROUPS) => {
+  const nodes = list.map((n) => ({ ...n }));
+  return { builtAt: '2026-12-22T10:00:00Z', sources: {}, groups, bundles: singles(nodes), nodes, links: [] };
+};
 // The card element in a bundle of one: its only column's only cell.
 const cardIn = (bundle) => bundle.children[0].children[0].firstChild;
 

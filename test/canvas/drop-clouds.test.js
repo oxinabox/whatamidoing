@@ -16,7 +16,7 @@ const card = (id, group, x, y, extra = {}) => ({
 });
 const GROUPS = ['D', 'C', 'F', 'G'].map((id) => ({ id, title: id }));
 const TARGET = { x: 660, y: 0 }; // where the dropped bundle goes: its cloud lands on the neighbour's, 40 px from its cards
-const FAR = [card('g1', 'G', -3000, 0), card('g2', 'G', -2740, 0)]; // nothing touches these: they must not move
+const FAR = () => [card('g1', 'G', -3000, 0), card('g2', 'G', -2740, 0)]; // nothing touches these: they must not move
 const link = (source, target) => ({ id: `${source}>${target}`, source, target, kind: 'blocked-by', resolved: false });
 
 // The dropped bundle 'd', alone in its cloud, with what else is in its group, and where it starts.
@@ -27,8 +27,8 @@ const ALONE = {
 
 // The clouds the drop lands on: group C's body, or a subgroup inside it.
 const NEIGHBOURS = {
-  'body': [card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0)],
-  'subgroup': [card('c1', 'C', 900, 0, { subgroup: 'p' }), card('c3', 'C', 900, 150, { subgroup: 'p' }), card('c2', 'C', 1300, 0, { subgroup: 'q' })],
+  'body': () => [card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0)],
+  'subgroup': () => [card('c1', 'C', 900, 0, { subgroup: 'p' }), card('c3', 'C', 900, 150, { subgroup: 'p' }), card('c2', 'C', 1300, 0, { subgroup: 'q' })],
 };
 // The pieces of each neighbour that must move as one: every card of a piece moves by the same amount.
 const PIECES = {
@@ -63,13 +63,13 @@ function assertDropLeaves(nodes, before, neighbour, label) {
         `${label}: ${piece.join(', ')} did not move as one piece`);
     }
   }
-  for (const f of FAR) assert.deepEqual([nodes.find((m) => m.id === f.id).x, nodes.find((m) => m.id === f.id).y], [f.x, f.y], `${label}: ${f.id} moved`);
+  for (const f of FAR()) { const m = nodes.find((n) => n.id === f.id); assert.deepEqual([m.x, m.y], [before.get(f.id).x, before.get(f.id).y], `${label}: ${f.id} moved`); }
 }
 
 for (const alone of Object.keys(ALONE)) {
   for (const neighbour of Object.keys(NEIGHBOURS)) {
     test(`a bundle alone in its ${alone} cloud, dropped on a ${neighbour} cloud: no clouds touch, and the dropped bundle stays where it was dropped`, () => {
-      const nodes = [...ALONE[alone](), ...NEIGHBOURS[neighbour], ...FAR];
+      const nodes = [...ALONE[alone](), ...NEIGHBOURS[neighbour](), ...FAR()];
       const layout = createLayout({ reduced: true });
       layout.setGraph(nodes, [], GROUPS);
       settle(layout);
@@ -84,7 +84,7 @@ for (const alone of Object.keys(ALONE)) {
 
 test('a bundle alone in its cloud, dropped between two clouds: both move, each as a whole, and no clouds touch', () => {
   const nodes = [
-    card('d', 'D', -900, 0), card('f1', 'F', 380, 0), card('f2', 'F', 80, 0), card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0), ...FAR,
+    card('d', 'D', -900, 0), card('f1', 'F', 380, 0), card('f2', 'F', 80, 0), card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0), ...FAR(),
   ];
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [], GROUPS);
@@ -105,7 +105,7 @@ test('a bundle alone in its cloud, dropped between two clouds: both move, each a
 
 // A drop's places are final at once, and saved so; only the drawing glides there, from where it was on the last drag frame.
 test('a drop glides: the drawing eases to the places during the drag, and a release changes nothing but the pins', () => {
-  const nodes = [card('d', 'D', -900, 0), card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0), ...FAR];
+  const nodes = [card('d', 'D', -900, 0), card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0), ...FAR()];
   const layout = createLayout({ reduced: false });
   layout.setGraph(nodes, [], GROUPS);
   settle(layout);
@@ -130,7 +130,7 @@ test('a drop glides: the drawing eases to the places during the drag, and a rele
 // A lone bundle's drag pulls its linked bundles softly, as before: a linked bundle in another cluster, with no cloud in the
 // way, ends where the pull put it. The drop does not change that.
 test('a linked bundle in another cluster stays where the soft pull put it when a lone bundle is dropped, with no cloud in the way', () => {
-  const nodes = [card('d', 'D', -900, 0), card('f', 'F', -900, 600), ...FAR];
+  const nodes = [card('d', 'D', -900, 0), card('f', 'F', -900, 600), ...FAR()];
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [link('d', 'f')], GROUPS);
   settle(layout);
@@ -144,7 +144,7 @@ test('a linked bundle in another cluster stays where the soft pull put it when a
 // The soft pull can carry a linked bundle's cloud over another cloud: the drop clears that, as it clears any cloud a drop
 // lands on. The dropped bundle stays where it was dropped.
 test('a linked bundle whose cloud the soft pull carries over another cloud: after the drop no clouds touch', () => {
-  const nodes = [card('d', 'D', -900, 0), card('f', 'F', -300, 300), card('x', 'C', 550, 300), ...FAR];
+  const nodes = [card('d', 'D', -900, 0), card('f', 'F', -300, 300), card('x', 'C', 550, 300), ...FAR()];
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [link('d', 'f')], GROUPS);
   settle(layout);
@@ -162,7 +162,7 @@ const bodyOf = (nodes, id) => realOutlines(nodes, GROUPS).find((o) => o.id === i
 const at = (nodes, id) => nodes.find((n) => n.id === id);
 
 test('a bundle dropped 1500 px from its group stays where it was dropped, and its group cloud grows to hold it', () => {
-  const nodes = [card('d', 'D', -900, 0), card('e', 'D', -660, 0), ...FAR];
+  const nodes = [card('d', 'D', -900, 0), card('e', 'D', -660, 0), ...FAR()];
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [], GROUPS);
   settle(layout);
@@ -177,7 +177,7 @@ test('a bundle dropped 1500 px from its group stays where it was dropped, and it
 });
 
 test('a cluster lying between a far-dropped bundle and its group moves out as a whole, and nothing crosses', () => {
-  const nodes = [card('d', 'D', -900, 0), card('f1', 'F', 380, 0), card('f2', 'F', 80, 0), ...FAR];
+  const nodes = [card('d', 'D', -900, 0), card('f1', 'F', 380, 0), card('f2', 'F', 80, 0), ...FAR()];
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [], GROUPS);
   settle(layout);
@@ -192,7 +192,7 @@ test('a cluster lying between a far-dropped bundle and its group moves out as a 
 });
 
 test('a subgroup bundle dropped 1500 px from its group: its subgroup cloud holds it, the cluster in between moves out whole, and nothing crosses', () => {
-  const nodes = [card('e', 'D', -900, 0, { subgroup: 'y' }), card('d', 'D', -900, 300, { subgroup: 'x' }), card('f1', 'F', 380, 0), card('f2', 'F', 80, 0), ...FAR];
+  const nodes = [card('e', 'D', -900, 0, { subgroup: 'y' }), card('d', 'D', -900, 300, { subgroup: 'x' }), card('f1', 'F', 380, 0), card('f2', 'F', 80, 0), ...FAR()];
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [], GROUPS);
   settle(layout);
@@ -209,7 +209,7 @@ test('a subgroup bundle dropped 1500 px from its group: its subgroup cloud holds
 });
 
 test('after a far drop, a reload and a refresh with the same board move nothing', () => {
-  const nodes = [card('d', 'D', -900, 0), card('e', 'D', -660, 0), ...FAR];
+  const nodes = [card('d', 'D', -900, 0), card('e', 'D', -660, 0), ...FAR()];
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [], GROUPS);
   settle(layout);
@@ -228,7 +228,7 @@ test('after a far drop, a reload and a refresh with the same board move nothing'
 });
 
 test('dragging the far bundle back makes its group cloud small again', () => {
-  const nodes = [card('d', 'D', -900, 0), card('e', 'D', -660, 0), ...FAR];
+  const nodes = [card('d', 'D', -900, 0), card('e', 'D', -660, 0), ...FAR()];
   const layout = createLayout({ reduced: true });
   layout.setGraph(nodes, [], GROUPS);
   settle(layout);
