@@ -665,16 +665,21 @@ function rectShape(r) {
 
 // A piece's shape as the drop and the refresh compare it: a cloud's drawn outline, or a float's solidOf (as placeInOrder
 // makes it). Two shapes clash when clash() says so.
-// A drawn shape depends only on its cards and pad, so a cloud a drag does not move keeps its shape from one move to the next.
+// A cloud's drawn shape is worked out from its cards relative to the first one, rounded to 1e-3 px, and then moved to where
+// the cards are. So a cloud that is only moved has the same key, and the result never depends on what the cache holds.
 const shapes = new Map();
+const round3 = (v) => Math.round(v * 1000) / 1000;
 function shapeOfRects(rects, pad) {
   if (!pad) return solidOf(rects, 0);
-  const key = `${pad}|${rects.map((r) => `${r.x},${r.y},${r.width},${r.height}`).join(';')}`;
+  const [o] = rects;
+  const rel = rects.map((r) => ({ x: round3(r.x - o.x), y: round3(r.y - o.y), width: r.width, height: r.height }));
+  const key = `${pad}|${rel.map((r) => `${r.x},${r.y},${r.width},${r.height}`).join(';')}`;
   if (!shapes.has(key)) {
     if (shapes.size > 5000) shapes.clear(); // shortcut: a plain cap on the memory, not a least-used one
-    shapes.set(key, drawnShape(rects, pad));
+    shapes.set(key, drawnShape(rel, pad));
   }
-  return { ...shapes.get(key) }; // a copy: pack moves a solid's x and y, which must not change the cache
+  const s = shapes.get(key);
+  return { ...s, x: s.x + o.x, y: s.y + o.y }; // a copy: pack moves a solid's x and y, which must not change the cache
 }
 
 // The nearest spiral offset `blocked` allows; past the spiral's reach, the offset right of all placed outlines.
@@ -741,16 +746,16 @@ const facing = (a, b) => (a.cloud || b.cloud ? [a.solid, b.solid, 0] : [a.rect, 
 // Closer than the air the two keep from each other.
 export const crowding = (a, b) => {
   const [A, B, gap] = facing(a, b);
-  return Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r + gap && separation(A, B, gap) !== null;
+  if (Math.hypot(A.x - B.x, A.y - B.y) >= A.r + B.r + gap) return false;
+  // Boxes that are `gap` apart on one side are `gap` apart: the costlier separating-axis test is only needed for the rest.
+  const p = relBoxOf(A), q = relBoxOf(B);
+  if (A.x + p.x1 + gap <= B.x + q.x0 || B.x + q.x1 + gap <= A.x + p.x0 || A.y + p.y1 + gap <= B.y + q.y0 || B.y + q.y1 + gap <= A.y + p.y0) return false;
+  return separation(A, B, gap) !== null;
 };
 const movedBy = (p, [dx, dy]) => {
   const move = (s) => s && { ...s, x: s.x + dx, y: s.y + dy };
   return { ...p, solid: move(p.solid), rect: move(p.rect), rects: p.rects?.map((r) => ({ ...r, x: r.x + dx, y: r.y + dy })) };
 };
-// A cloud as touchesOf checks it: its shape, its rectangles and its pad (a float has none: it is one bundle).
-const cloudOf = (kind, group, bundles, pad) => ({ kind, group, bundles, ...pieceOf(bundles.map(rectOf), pad) });
-// A piece before its shape is worked out: its kind, group, bundles, pad and cards' rectangles.
-const spec = (kind, group, bundles, pad) => ({ kind, group, bundles, pad, rects: bundles.map(rectOf) });
 // A piece's shape, as crowding and touching compare it: rectangles that make one cloud (pad > 0), or one bundle (pad 0).
 export function pieceOf(rects, pad) {
   return { cloud: pad > 0, solid: shapeOfRects(rects, pad), rect: pad > 0 ? null : rectShape(rects[0]), rects, pad: pad || null };
@@ -883,23 +888,84 @@ function placeDrag(nodes, groups, starts, n, target, follow) {
     const members = f.subgroup == null ? [f] : nodes.filter((m) => m.group === f.group && m.subgroup === f.subgroup);
     for (const m of members) if (m !== n) at.set(m, { x: starts.get(m).x + FOLLOW * dx, y: starts.get(m).y + FOLLOW * dy });
   }
+  // A part is a subgroup's bundles, or a loose bundle alone. For each held bundle h: its own part, and n's part when n is in
+  // the same body, stay where they are; the parts round them are placed apart from them.
+  const partOf = (m, body) => (m.subgroup == null ? [m] : body.filter((k) => k.subgroup === m.subgroup));
+  const shapeOfPart = (P) => (P[0].subgroup == null ? shapeOf(P, at, 0, false, true) : shapeOf(P, at, SUB_PAD, true));
   for (const h of [n, ...follow]) {
     if (h.group == null) continue;
     const body = nodes.filter((m) => m.group === h.group);
-    const part = h.subgroup == null ? [h] : body.filter((m) => m.subgroup === h.subgroup);
+    const parts = [partOf(h, body)];
+    if (n.group === h.group && !parts[0].includes(n)) parts.push(partOf(n, body));
+    const held = parts.flat();
+    // Inside h's subgroup, its other bundles are placed apart round h (and round n, when n is in that subgroup too).
     if (h.subgroup != null) {
-      placeApart([shapeOf([h], at, 0, false, true)], part.filter((m) => m !== h).map((m) => shapeOf([m], at, 0, false, true)), at);
+      const stay = parts[0].filter((m) => m === h || m === n);
+      placeApart(stay.map((m) => shapeOf([m], at, 0, false, true)),
+        parts[0].filter((m) => !stay.includes(m)).map((m) => shapeOf([m], at, 0, false, true)), at);
     }
-    const rest = body.filter((m) => !part.includes(m));
-    const inner = [
-      ...subgroupsOf(rest).map((s) => shapeOf(rest.filter((m) => m.subgroup === s), at, SUB_PAD, true)),
-      ...rest.filter((m) => m.subgroup == null).map((m) => shapeOf([m], at, 0, false, true)),
-    ];
-    const held = h.subgroup == null ? shapeOf([h], at, 0, false, true) : shapeOf(part, at, SUB_PAD, true);
-    placeApart([held], inner, at);
+    const inner = body.filter((m) => !held.includes(m));
+    placeApart(parts.map(shapeOfPart), [
+      ...subgroupsOf(inner).map((s) => shapeOf(inner.filter((m) => m.subgroup === s), at, SUB_PAD, true)),
+      ...inner.filter((m) => m.subgroup == null).map((m) => shapeOf([m], at, 0, false, true)),
+    ], at);
   }
   placePieces(nodes, groups, at, [n], follow);
+  takeBackNeedless(nodes, groups, starts, at, n);
   return at;
+}
+
+// The pieces of the board at `at`, each with its shape: the bodies, the subgroups inside them, and the cards with no group.
+function piecesAt(nodes, groups, at) {
+  const out = piecesOf(nodes, groups).map((p) => ({ kind: p.kind, group: p.group, bundles: p.bundles, pad: p.pad, cloud: p.kind === 'body' }));
+  for (const g of groups) {
+    for (const s of subgroupsOf(nodes.filter((n) => n.group === g.id))) {
+      out.push({ kind: 'sub', group: g.id, bundles: nodes.filter((m) => m.group === g.id && m.subgroup === s), pad: SUB_PAD, cloud: true });
+    }
+  }
+  for (const p of out) p.shape = shapeOf(p.bundles, at, p.pad, p.cloud);
+  return out;
+}
+
+// A body and its own subgroups lie inside one another: they are not checked against each other.
+const insideEachOther = (c, o) => c.group === o.group && c.group != null && ((c.kind === 'body' && o.kind === 'sub') || (c.kind === 'sub' && o.kind === 'body'));
+
+// Whether putting the bundles `ids` at `back` (the others as in `at`) makes a card overlap another, or a piece with one of them
+// crowd another piece. Only pieces that hold one of `ids` have their shape worked out again; the others keep theirs.
+function touchesAt(nodes, pieces, at, ids) {
+  const box = (m) => ({ x: at.get(m).x, y: at.get(m).y, width: m.width, height: m.height });
+  if (ids.some((a) => nodes.some((b) => b !== a && overlaps(box(a), box(b))))) return true;
+  const moved = pieces.filter((p) => p.bundles.some((b) => ids.includes(b)));
+  const now = new Map(moved.map((p) => [p, shapeOf(p.bundles, at, p.pad, p.cloud)]));
+  const shapeNow = (p) => now.get(p) ?? p.shape;
+  return moved.some((c) => pieces.some((o) => o !== c && !insideEachOther(c, o) && crowding(shapeNow(c), shapeNow(o))));
+}
+
+// Each unit of bundles that moved by one vector (the soft pull's own move excepted) goes back to where it started, when that
+// touches nothing. Only movement is taken away, so no overlap comes back.
+function takeBackNeedless(nodes, groups, starts, at, n) {
+  const pieces = piecesAt(nodes, groups, at);
+  const shift = (m) => ({ x: at.get(m).x - starts.get(m).x, y: at.get(m).y - starts.get(m).y });
+  const drop = shift(n);
+  for (let again = true; again;) {
+    again = false;
+    const units = [];
+    for (const m of nodes) {
+      const v = shift(m);
+      if (m === n || Math.hypot(v.x, v.y) < 0.5) continue;
+      const u = units.find((x) => Math.hypot(x.v.x - v.x, x.v.y - v.y) < 0.5);
+      if (u) u.members.push(m); else units.push({ v, members: [m] });
+    }
+    for (const u of units) {
+      if (Math.hypot(u.v.x - drop.x * FOLLOW, u.v.y - drop.y * FOLLOW) < 1) continue;
+      const back = new Map(at);
+      for (const m of u.members) back.set(m, starts.get(m));
+      if (touchesAt(nodes, pieces, back, u.members)) continue;
+      for (const m of u.members) at.set(m, starts.get(m));
+      for (const p of pieces) if (p.bundles.some((b) => u.members.includes(b))) p.shape = shapeOf(p.bundles, at, p.pad, p.cloud);
+      again = true;
+    }
+  }
 }
 
 // Job B: one bundle moved by hand. Every bundle's place is worked out from where the bundles were when the drag began and
@@ -922,12 +988,7 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
   // Works out the drop's places for the drag's pointer and starts easing towards them. Every frame of a drag shows what a
   // drop right there would give, so a release changes no places.
   function applyMove() {
-    const drawn = snapOf(nodes);
-    const at = placeDrag(nodes, groups, starts, held, target, followers);
-    for (const m of nodes) { m.x = at.get(m).x; m.y = at.get(m).y; }
-    takeBackNeedless(held);
-    goals = snapOf(nodes);
-    for (const m of nodes) { m.x = drawn.get(m).x; m.y = drawn.get(m).y; }
+    goals = placeDrag(nodes, groups, starts, held, target, followers);
     held.x = target.x; held.y = target.y;
     easing = true;
     pending = false;
@@ -959,56 +1020,6 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     for (const [m, s0] of starts) { m.x = s0.x; m.y = s0.y; }
     goals = null;
     easing = false;
-  }
-
-
-  // Last step of a drop: each unit of bundles the drop moved (those that moved by one vector) goes back to where it was before
-  // the drag, if that touches nothing now. Only movement is taken away, so no overlap comes back. The soft pull's move stays.
-  function takeBackNeedless(n) {
-    const drop = { x: n.x - starts.get(n).x, y: n.y - starts.get(n).y };
-    for (let again = true; again;) {
-      again = false;
-      const units = [];
-      for (const m of nodes) {
-        const dx = m.x - starts.get(m).x, dy = m.y - starts.get(m).y;
-        if (m === n || Math.hypot(dx, dy) < 0.5) continue;
-        const u = units.find((x) => Math.hypot(x.dx - dx, x.dy - dy) < 0.5);
-        if (u) u.members.push(m); else units.push({ dx, dy, members: [m] });
-      }
-      for (const u of units) {
-        if (Math.hypot(u.dx - drop.x * FOLLOW, u.dy - drop.y * FOLLOW) < 1) continue;
-        const now = u.members.map((m) => [m, m.x, m.y]);
-        for (const m of u.members) { m.x = starts.get(m).x; m.y = starts.get(m).y; }
-        if (touchesOf(u.members)) for (const [m, x, y] of now) { m.x = x; m.y = y; } else again = true;
-      }
-    }
-  }
-
-  // Whether the bundles `ids` touch now: a card overlapping one of them, or a cloud holding one of them within the air of another
-  // cloud (a body's outline and its own subgroups' excepted).
-  function touchesOf(ids) {
-    if (nodes.some((a) => ids.includes(a) && nodes.some((b) => b !== a && overlaps(a, b)))) return true;
-    // Each piece's drawn shape is worked out once for this check (shapeOfRects keeps the ones it has made).
-    const specs = piecesNow();
-    const nested = (c, o) => c.group === o.group && ((c.kind === 'body' && o.kind === 'sub') || (c.kind === 'sub' && o.kind === 'body'));
-    const drawn = new Map();
-    const outlineOfSpec = (s) => {
-      if (!drawn.has(s)) drawn.set(s, cloudOf(s.kind, s.group, s.bundles, s.pad));
-      return drawn.get(s);
-    };
-    return specs.some((c) => c.bundles.some((b) => ids.includes(b))
-      && specs.some((o) => o !== c && !nested(c, o) && crowding(outlineOfSpec(c), outlineOfSpec(o))));
-  }
-
-  // The pieces of the board as drawn, each with its bundles, pad and cards: bodies, subgroups, cards. No shapes yet.
-  function piecesNow() {
-    const out = piecesOf(nodes, groups).map((p) => spec(p.kind, p.group, p.bundles, p.kind === 'body' ? GROUP_PAD : 0));
-    for (const g of groups) {
-      for (const s of subgroupsOf(nodes.filter((n) => n.group === g.id))) {
-        out.push(spec('sub', g.id, nodes.filter((m) => m.group === g.id && m.subgroup === s), SUB_PAD));
-      }
-    }
-    return out;
   }
 
   // Works out every bundle's place for the cloud drag and starts easing towards it. The held bundles are drawn at the

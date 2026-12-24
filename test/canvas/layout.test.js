@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   blobsFor, createLayout, fitRect, frameBoth, GAP, hintSpots, PUSH_AIR,
-  BLOB_GAP, placeNew, savedOf,
+  BLOB_GAP, placeNew, savedOf, pieceOf,
 } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 import { crossingPairs, floatingInClouds, overlappingPairs } from './sweep-board.js';
@@ -318,6 +318,15 @@ test('a group dragged by its cloud moves exactly with the pointer, and the cloud
   rest(layout);
   assert.deepEqual(crossingPairs([a, b, x], groups('g', 'h')), [], 'the clouds do not cross');
   assert.equal(a.pinned, true, 'the moved cards are saved as placed');
+});
+
+test('a cloud moved by a whole offset has the same outline, moved by that offset', () => {
+  const rects = [{ x: 0, y: 0, width: 200, height: 110 }, { x: 260, y: 40, width: 200, height: 110 }];
+  const a = pieceOf(rects, 44).solid;
+  const b = pieceOf(rects.map((r) => ({ ...r, x: r.x + 1234.5, y: r.y - 77.25 })), 44).solid;
+  assert.ok(Math.abs(b.x - a.x - 1234.5) < 1e-9 && Math.abs(b.y - a.y + 77.25) < 1e-9, 'the centre moved by the offset');
+  assert.deepEqual(b.poly, a.poly, 'the outline is the same');
+  assert.ok(Math.abs(b.r - a.r) < 1e-9);
 });
 
 test('a dropped card that lands back in its group stays where it was dropped, and nothing overlaps', () => {

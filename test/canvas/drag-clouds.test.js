@@ -106,3 +106,28 @@ for (const neighbour of Object.keys(NEIGHBOURS)) {
     sameSpots(at, placesOf(fifty.layout, fifty.nodes), `one move and fifty over a ${neighbour} cloud`);
   });
 }
+
+// Found by a search of random boards: bundle c2 (subgroup r) is dragged; its link pulls c3 (no subgroup) along, and the pull
+// puts c3 where the body's other part, c1 (subgroup p), now lies. The pieces that hold c2 must stay where the drag put them.
+test('a bundle dragged with a pulled neighbour in its body stays at the pointer, and nothing it lands on moves it', () => {
+  const card4 = (id, x, y, subgroup) => card(id, 'G', x, y, { subgroup });
+  const nodes = [card4('c0', 1133.4253297757937, 215.7435947798871, 'r'), card4('c1', 587.6121363750887, 125.33396207091035, 'p'),
+    card4('c2', 897.4363342670899, 219.57726021426618, 'r'), card4('c3', 860.0231668559256, -25.392092438100235, null)];
+  const bodies = [{ id: 'G', title: 'G' }];
+  const target = { x: 657.4363342670899, y: 139.57726021426618 };
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [{ id: 'c2>c3', source: 'c2', target: 'c3', kind: 'blocked-by', resolved: false }, { id: 'c0>c1', source: 'c0', target: 'c1', kind: 'blocked-by', resolved: false }], bodies);
+  settle(layout);
+  const c2 = nodes.find((m) => m.id === 'c2');
+  layout.hold(c2);
+  layout.move(c2, target.x, target.y);
+  settle(layout);
+  assert.deepEqual([layout.placeOf(c2).x, layout.placeOf(c2).y], [target.x, target.y], 'during the drag, c2 is at the pointer');
+  assert.deepEqual(overlappingPairs(nodes), [], 'cards overlap during the drag');
+  assert.deepEqual(cloudClashes(nodes, bodies), [], 'clouds touch during the drag');
+  layout.release(c2);
+  settle(layout);
+  assert.deepEqual([c2.x, c2.y], [target.x, target.y], 'after the release, c2 is where it was dropped');
+  assert.deepEqual(overlappingPairs(nodes), [], 'cards overlap after the release');
+  assert.deepEqual(cloudClashes(nodes, bodies), [], 'clouds touch after the release');
+});
