@@ -66,6 +66,7 @@ function ticketNode(issue, place, isMineTicket) {
     assignee: issue.assignee ? issue.assignee.name : null,
     mine: isMineTicket(issue),
     priority: issue.priorityLabel,
+    estimate: issue.estimate ?? null, // a snapshot saved before estimates existed has none
     labels: issue.labels.nodes,
     description: issue.description,
   };

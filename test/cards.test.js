@@ -358,6 +358,42 @@ test('ticket and branch names and descriptions', () => {
     'Branch rocket feat/done-thing. Already merged. CI passing.');
 });
 
+// A ticket card with its estimate set to `estimate`, the rest as in the fixture.
+const withEstimate = (id, estimate) => renderCard({ ...byId(id), estimate });
+const pointsOf = (card) => withClass(card, 'points');
+
+test('a ticket shows its points as a badge, last in its first row, with the words as its tooltip and in the name', () => {
+  const card = withEstimate('ticket:ROCK-102', 8);
+  const [badge] = pointsOf(card);
+  assert.equal(badge.textContent, '8');
+  assert.deepEqual(tipLines(badge), ['8 points']);
+  assert.equal(badge.getAttribute('aria-hidden'), 'true');
+  assert.equal(withClass(card, 'card-head')[0].children.at(-1), badge);
+  assert.equal(card.getAttribute('aria-label'), 'Ticket ROCK-102, Show import progress. In Review. 8 points.');
+});
+
+test('the points words: 0 is shown, 1 is singular, 3 and 0.5 are plural, 13 is a number too', () => {
+  const cases = [[0, '0', '0 points'], [1, '1', '1 point'], [3, '3', '3 points'], [0.5, '0.5', '0.5 points'], [13, '13', '13 points']];
+  for (const [estimate, number, words] of cases) {
+    const [badge] = pointsOf(withEstimate('ticket:ROCK-102', estimate));
+    assert.equal(badge.textContent, number, String(estimate));
+    assert.deepEqual(tipLines(badge), [words], String(estimate));
+  }
+});
+
+test('no estimate gives no badge at all; so does a blocker from outside the cycle; the card is the same as before', () => {
+  assert.equal(pointsOf(render('ticket:ROCK-110')).length, 0, 'null estimate');
+  assert.equal(pointsOf(withEstimate('ticket:ROCK-110', undefined)).length, 0, 'missing estimate');
+  assert.equal(pointsOf(render('ticket:ROCK-150')).length, 0, 'blocker outside the cycle');
+  assert.equal(render('ticket:ROCK-110').getAttribute('aria-label'), 'Ticket ROCK-110, Clean up logging. Todo.');
+});
+
+test('PR and branch cards have no points badge', () => {
+  for (const id of ['pr:acme/rocket#101', 'pr:acme/rocket#106', 'branch:acme/engine:feat/old-api']) {
+    assert.equal(pointsOf(render(id)).length, 0, id);
+  }
+});
+
 test('a ticket with no assignee field is unknown, not unassigned; null still means nobody', () => {
   const outside = {
     id: 'ticket:ROCK-900', kind: 'ticket', title: 'Outside the cycle', url: 'https://linear.app/acme/issue/ROCK-900',
@@ -446,6 +482,13 @@ test('the tooltip is above the status pill, which sits beside the canvas, so it 
   const statusZ = Number(/\.board-chrome \{[^}]*z-index: (\d+)/.exec(statusCss)[1]); // the chrome is the fixed root of the pill and the switch
   assert.ok(Number(declarationsFor('.card-tip')['z-index']) > statusZ, 'z-index of the tooltip beats the status pill');
   assert.equal(declarationsFor('.card-tip').position, 'fixed', 'a root is its own stacking context; a tooltip beside it is not inside it');
+});
+
+test('the points badge sits at the right end of the first row and never wraps or shrinks', () => {
+  const points = declarationsFor('.points');
+  assert.equal(points['margin-left'], 'auto');
+  assert.equal(points.flex, 'none');
+  assert.equal(points['white-space'], 'nowrap');
 });
 
 test('a verdict mark sits on its own reviewer: the reviewer is its positioned box, not the card', () => {
