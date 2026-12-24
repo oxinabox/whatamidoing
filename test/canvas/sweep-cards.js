@@ -243,6 +243,9 @@ export function runAndCheck(env, seeds, width = CARD_WIDTH) {
   console.log(`sweep: slowest placement call (layout only) ${placeMs.toFixed(1)} ms, slowest drag, layout only ${dragMs.toFixed(1)} ms, worst drop error ${dragErr.toFixed(3)} px`);
   console.log(`sweep: total ${(total / 1000).toFixed(1)} s`);
   assert.ok(worst <= MAX_MOVED, `a drag moved ${worst} units`);
-  assert.ok(within >= SHARE_LIMIT, `only ${(within * 100).toFixed(1)}% of drags moved ${SHARE_MOVED} cards or fewer`);
+  // With few drags, 1.5% is under one drag, so one drag may go over: the share means nothing for a single seed.
+  const over = moved.filter((m) => m > SHARE_MOVED).length;
+  const allowedOver = Math.max(1, Math.floor((1 - SHARE_LIMIT) * moved.length));
+  assert.ok(over <= allowedOver, `${over} drags moved more than ${SHARE_MOVED} cards (at most ${allowedOver}, ${(within * 100).toFixed(1)}% at or under)`);
   assert.ok(total < 30000, `the sweep took ${(total / 1000).toFixed(1)} s`); // was 15 s before cards with no group were moved out of clouds during a drag
 }
