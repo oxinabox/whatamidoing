@@ -146,7 +146,7 @@ test('a label from an old snapshot, with no group field, is hidden by its own na
 test('building the board leaves the snapshot it read exactly as it was', async () => {
   const hidden = await hiding({ hiddenLabelGroups: ['Triage'] });
   const linear = linearWith([ticket(1, [triageLabel('3. ready-for-work'), label('backend')])]);
-  const before = structuredClone(linear);
+  const before = globalThis.structuredClone(linear);
   buildBoard({ github: null, linear, errors: { github: null, linear: null }, now: NOW, hidden });
   assert.deepEqual(linear, before);
 });
