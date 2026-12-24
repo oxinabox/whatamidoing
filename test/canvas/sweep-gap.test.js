@@ -5,10 +5,10 @@
 /* global console */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blobsFor, createLayout, piecesOf, BLOB_GAP, PUSH_AIR } from '../../web/layout.js';
+import { blobsFor, createLayout, BLOB_GAP, PUSH_AIR } from '../../web/layout.js';
 import { LAYOUT_MS, settle } from './sweep-helpers.js';
 import { layoutNode, makeBoard, rectOfNode } from './sweep-board.js';
-import { curveOf, drawnGap, outlineOf, realOutlines } from './outlines.js';
+import { curveOf, drawnGap, realOutlines } from './outlines.js';
 
 const DRAG_CLOUD = 400; // px each outline is dragged, as sweep-clouds.test.js
 const STEP = 20;
