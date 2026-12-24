@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { Buffer } from 'node:buffer';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -280,7 +281,14 @@ test('a commit that is not in the clone gives files null for that PR, and the ot
   }
 });
 
-test('the token reaches git only in its environment, never in its arguments', async () => {
+// Every file under a folder, as text: a clone's config and hooks are searched for the credential.
+async function textUnder(dir) {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const parts = await Promise.all(entries.map((e) => (e.isDirectory() ? textUnder(join(dir, e.name)) : readFile(join(dir, e.name), 'latin1').catch(() => ''))));
+  return parts.join('\n');
+}
+
+test('the token reaches GitHub only as a header in git\'s environment, never in arguments or in the clone', async () => {
   const root = await tempRoot();
   try {
     const s = await scenario(root);
@@ -289,8 +297,37 @@ test('the token reaches git only in its environment, never in its arguments', as
     const [files] = await service.filesOf([itemOf(s)]);
     assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
     await service.close();
-    assert.match(await wrapper.envs(), /GIT_CONFIG_VALUE_0=Authorization: Basic /);
-    assert.doesNotMatch(JSON.stringify(await wrapper.calls()), new RegExp(TOKEN));
+    const basic = Buffer.from(`x-access-token:${TOKEN}`).toString('base64');
+    const env = await wrapper.envs();
+    const keys = Object.fromEntries([...env.matchAll(/GIT_CONFIG_KEY_(\d+)=(.*)/g)].map(([, i, k]) => [i, k]));
+    const values = Object.fromEntries([...env.matchAll(/GIT_CONFIG_VALUE_(\d+)=(.*)/g)].map(([, i, v]) => [i, v]));
+    const pairs = Object.keys(keys).map((i) => [keys[i], values[i]]);
+    assert.deepEqual(pairs.filter(([k]) => k.includes('extraHeader')), [['http.https://github.com/.extraHeader', `Authorization: Basic ${basic}`]]);
+    const calls = JSON.stringify(await wrapper.calls());
+    assert.doesNotMatch(calls, new RegExp(TOKEN));
+    assert.doesNotMatch(calls, new RegExp(basic));
+    const stored = await textUnder(join(root, 'data'));
+    assert.doesNotMatch(stored, new RegExp(TOKEN));
+    assert.doesNotMatch(stored, new RegExp(basic));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a clone that already has a hook does not run it: git gets no hooks, and no maintenance', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const dir = join(root, 'data', 'acme__rocket.git');
+    await mkdir(join(dir, 'hooks'), { recursive: true });
+    await run('git', ['init', '--bare', '-q', dir], { env: GIT_ENV });
+    const sentinel = join(root, 'hook-ran');
+    await writeFile(join(dir, 'hooks', 'reference-transaction'), `#!/bin/sh\ntouch ${sentinel}\ncat > /dev/null\n`);
+    await chmod(join(dir, 'hooks', 'reference-transaction'), 0o755);
+    const service = serviceFor(root, s, { token: TOKEN });
+    await service.filesOf([itemOf(s)]);
+    await service.close();
+    await assert.rejects(stat(sentinel), 'the hook ran');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

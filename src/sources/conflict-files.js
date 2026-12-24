@@ -37,21 +37,25 @@ function versionOf(text) {
 const atLeast = (v) => v !== null && (v.major > MIN_GIT.major || (v.major === MIN_GIT.major && v.minor >= MIN_GIT.minor));
 
 // The config git reads comes only from this environment: the person's own config, such as a rewrite of github.com to
-// ssh, is never read, and nothing is written to it. The token goes in an environment variable, never an argument.
+// ssh, is never read, and nothing is written to it. The clones' own hooks and background maintenance are switched off,
+// since they could run code with the token. The token goes in an environment variable, for GitHub's address only.
 function gitEnv(token) {
-  const env = {
+  const config = [
+    ['core.hooksPath', '/dev/null'],
+    ['core.attributesFile', '/dev/null'],
+    ['gc.auto', '0'],
+    ['maintenance.auto', 'false'],
+  ];
+  if (token) config.push(['http.https://github.com/.extraHeader', `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`]);
+  return {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_COUNT: String(config.length),
+    ...Object.fromEntries(config.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${i}`, key], [`GIT_CONFIG_VALUE_${i}`, value]])),
   };
-  if (token) {
-    env.GIT_CONFIG_COUNT = '1';
-    env.GIT_CONFIG_KEY_0 = 'http.extraHeader';
-    env.GIT_CONFIG_VALUE_0 = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
-  }
-  return env;
 }
 
 const exists = (path) => stat(path).then(() => true, () => false);
