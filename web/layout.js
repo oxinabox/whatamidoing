@@ -62,6 +62,7 @@ export function unionOf(rects) {
 }
 
 // Two bundles overlap when their rectangles share any area. Touching edges do not count.
+const snapOf = (list) => new Map(list.map((m) => [m, { x: m.x, y: m.y }]));
 const overlaps = (a, b) => Math.abs(a.x - b.x) < (a.width + b.width) / 2 && Math.abs(a.y - b.y) < (a.height + b.height) / 2;
 // Two bundles are clear when they keep `gap` between their rectangles.
 const clearBy = (a, b, gap) => Math.abs(a.x - b.x) >= (a.width + b.width) / 2 + gap
@@ -664,8 +665,16 @@ function rectShape(r) {
 
 // A piece's shape as the drop and the refresh compare it: a cloud's drawn outline, or a float's solidOf (as placeInOrder
 // makes it). Two shapes clash when clash() says so.
+// A drawn shape depends only on its cards and pad, so a cloud a drag does not move keeps its shape from one move to the next.
+const shapes = new Map();
 function shapeOfRects(rects, pad) {
-  return pad ? drawnShape(rects, pad) : solidOf(rects, 0);
+  if (!pad) return solidOf(rects, 0);
+  const key = `${pad}|${rects.map((r) => `${r.x},${r.y},${r.width},${r.height}`).join(';')}`;
+  if (!shapes.has(key)) {
+    if (shapes.size > 5000) shapes.clear(); // shortcut: a plain cap on the memory, not a least-used one
+    shapes.set(key, drawnShape(rects, pad));
+  }
+  return { ...shapes.get(key) }; // a copy: pack moves a solid's x and y, which must not change the cache
 }
 
 // The nearest spiral offset `blocked` allows; past the spiral's reach, the offset right of all placed outlines.
@@ -740,6 +749,8 @@ const movedBy = (p, [dx, dy]) => {
 };
 // A cloud as touchesOf checks it: its shape, its rectangles and its pad (a float has none: it is one bundle).
 const cloudOf = (kind, group, bundles, pad) => ({ kind, group, bundles, ...pieceOf(bundles.map(rectOf), pad) });
+// A piece before its shape is worked out: its kind, group, bundles, pad and cards' rectangles.
+const spec = (kind, group, bundles, pad) => ({ kind, group, bundles, pad, rects: bundles.map(rectOf) });
 // A piece's shape, as crowding and touching compare it: rectangles that make one cloud (pad > 0), or one bundle (pad 0).
 export function pieceOf(rects, pad) {
   return { cloud: pad > 0, solid: shapeOfRects(rects, pad), rect: pad > 0 ? null : rectShape(rects[0]), rects, pad: pad || null };
@@ -867,8 +878,7 @@ function placePieces(nodes, groups, at, held, follow = []) {
 export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
   let nodes = [], links = [], groups = [], byId = new Map(), adj = new Map();
   let job = null; // the placement in progress: a generator
-  let baseClouds = null; // the clouds where the bundle drag starts: a float is outside all of them then
-  let held = null, target = null, followers = [], moving = new Set(), pending = false;
+  let held = null, target = null, followers = [], pending = false;
   let starts = new Map(); // node -> {x, y} where it was when the drag began
   let goals = null; // node -> {x, y} where the drag puts it, worked out from the starts
   let easing = false; // some drawn bundle is still on its way to its goal
@@ -900,78 +910,27 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     return pushed;
   }
 
-  // The places for this drag, all from the starts: the held bundle at the pointer, its direct links at FOLLOW of the
-  // held bundle's move since the start, then everything it now overlaps pushed out of the way.
-  function solve() {
-    const h = held, s0 = starts.get(h);
-    const dx = target.x - s0.x, dy = target.y - s0.y;
-    const shadows = nodes.map((n) => {
-      const s = starts.get(n);
-      return { n, x: s.x, y: s.y, width: n.width, height: n.height };
-    });
-    const at = new Map(shadows.map((s) => [s.n, s]));
-    const hs = at.get(h);
-    hs.x = target.x; hs.y = target.y;
-    for (const f of followers) { at.get(f).x += FOLLOW * dx; at.get(f).y += FOLLOW * dy; }
-    resolve([hs, ...followers.map((f) => at.get(f))], hs, shadows);
-    floatsAside(shadows, hs);
-    return shadows;
+  // The places a drop of `n` at `at` leaves, worked out from the starts alone, so a move gives the same places whatever its
+  // path. The pulled bundles follow FOLLOW of the move and are pushed clear of what they now overlap; then the drop settles
+  // everything. The drawn positions are put back after.
+  function dropPlaces(n, at, pulled) {
+    const drawn = snapOf(nodes);
+    const s0 = starts.get(n);
+    for (const m of nodes) { m.x = starts.get(m).x; m.y = starts.get(m).y; }
+    n.x = at.x; n.y = at.y;
+    for (const f of pulled) { f.x += FOLLOW * (at.x - s0.x); f.y += FOLLOW * (at.y - s0.y); }
+    resolve([n, ...pulled], n, nodes);
+    gatherSubgroups(n, pulled);
+    settleDrop(n, pulled);
+    const places = snapOf(nodes);
+    for (const m of nodes) { m.x = drawn.get(m).x; m.y = drawn.get(m).y; }
+    return places;
   }
 
-  // A bundle with no group that the drag's cloud grows over moves out during the drag, the shortest way, as a solid: the
-  // clouds are solid too. A bundle moved this way may overlap a bundle, so those are resolved again.
-  function floatsAside(shadows, fixed) {
-    const floats = shadows.filter((s) => s.n.group == null && s.n !== held);
-    if (!floats.length) return;
-    const rectBox = (s) => ({ x0: s.x - s.width / 2, y0: s.y - s.height / 2, x1: s.x + s.width / 2, y1: s.y + s.height / 2 });
-    for (let pass = 0; pass < 4; pass++) { // shortcut: 4 passes move a bundle out of a cloud the drag grew over; upgrade if a float is left in a cloud during a drag
-      // Only the groups with a bundle off its start are worked out again; the others keep their clouds from the start.
-      const changed = new Set(shadows.filter((s) => s.n.group != null && (s.x !== starts.get(s.n).x || s.y !== starts.get(s.n).y)).map((s) => s.n.group));
-      // A cloud lies within a bundle's reach of its group's bundles: a group with no float near its bundles covers none.
-      const near = new Set([...changed].filter((g) => {
-        const bs = shadows.filter((s) => s.n.group === g).map(rectBox);
-        const box = { x0: Math.min(...bs.map((b) => b.x0)) - 200, y0: Math.min(...bs.map((b) => b.y0)) - 200, x1: Math.max(...bs.map((b) => b.x1)) + 200, y1: Math.max(...bs.map((b) => b.y1)) + 200 };
-        return floats.some((f) => boxesOverlap(box, rectBox(f)));
-      }));
-      const moved = shadows.filter((s) => near.has(s.n.group)).map((s) => ({ ...s.n, x: s.x, y: s.y }));
-      const changedNow = [...outlinesOf(moved, groups).values()];
-      const clouds = [
-        ...[...baseClouds].filter(([g]) => !changed.has(g)).map(([, solid]) => solid),
-        ...changedNow,
-      ];
-      const pushed = [];
-      for (const s of shadows) {
-        if (s.n.group != null || s.n === held) continue;
-        const bundle = solidOf([rectOf({ x: s.x, y: s.y, width: s.width, height: s.height })], 0);
-        // A float still at its start was outside every cloud then, so only the clouds that changed can cover it.
-        const unmoved = s.x === starts.get(s.n).x && s.y === starts.get(s.n).y;
-        // Only a bundle the cloud actually covers moves; it then clears the cloud by the air the bundles keep.
-        let v = null;
-        const cb = boxOf(bundle);
-        for (const cl of unmoved ? changedNow : clouds) {
-          if (!boxesOverlap(cb, boxOf(cl)) || !separation(bundle, cl, 0)) continue;
-          v = separation(bundle, cl, PUSH_AIR);
-          break;
-        }
-        if (!v) continue;
-        s.x += v[0];
-        s.y += v[1];
-        pushed.push(s);
-      }
-      if (!pushed.length) return;
-      resolve(pushed, fixed, shadows);
-    }
-  }
-
-  // Works out the drag's places and starts easing towards them. Only the bundles that end away from their start move.
+  // Works out the drop's places for the drag's pointer and starts easing towards them. Every frame of a drag shows what a
+  // drop right there would give, so a release changes no places.
   function applyMove() {
-    goals = new Map();
-    moving = new Set();
-    for (const s of solve()) {
-      goals.set(s.n, { x: s.x, y: s.y });
-      const s0 = starts.get(s.n);
-      if (s.x !== s0.x || s.y !== s0.y || s.n === held) moving.add(s.n);
-    }
+    goals = dropPlaces(held, target, followers);
     held.x = target.x; held.y = target.y;
     easing = true;
     pending = false;
@@ -1013,12 +972,10 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
   // sibling subgroups and loose bundles make room. Then the pieces outside are placed round the bodies as they now are, the
   // dropped one held. Nothing is settled after that.
   function settleDrop(n, pulled) {
-    moving.add(n);
     // A bundle alone in its cloud is never pushed bundle by bundle: its piece is placed whole.
     if (!loneCloudOf(n)) {
-      const before = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }]));
+      const before = snapOf(nodes);
       const pushed = resolve([n], n, nodes);
-      for (const p of pushed) moving.add(p);
       // A subgroup that resolve pushed moves as a whole: the others in it move by the first pushed bundle's push.
       const done = new Set();
       for (const p of pushed) {
@@ -1032,7 +989,7 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     const fixed = [n, ...pulled];
     // Every body in which anything moved since the drag began (the drag's own pushes, resolve's, the pull's).
     const shifted = nodes.filter((m) => m.x !== starts.get(m).x || m.y !== starts.get(m).y);
-    const bodies = new Set([...fixed, ...moving, ...shifted].filter((m) => m.group != null).map((m) => m.group));
+    const bodies = new Set([...fixed, ...shifted].filter((m) => m.group != null).map((m) => m.group));
     // Only the dropped bundle is held inside its body: a pulled bundle stays where the pull put it unless it overlaps.
     for (const g of bodies) settleBodyInside(g, [n]);
     if (n.group != null) placeOutside(n, [], pulled);
@@ -1040,7 +997,6 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     else for (const g of bodies) placeOutside(nodes.find((m) => m.group === g), [n], pulled);
     floatsOut(n);
     takeBackNeedless(n);
-    moving = new Set();
   }
 
   // A subgroup the drag pushed apart is gathered: its bundles go back to where the drag began, or, when the soft pull moved one
@@ -1087,18 +1043,24 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
   // cloud (a body's outline and its own subgroups' excepted).
   function touchesOf(ids) {
     if (nodes.some((a) => ids.includes(a) && nodes.some((b) => b !== a && overlaps(a, b)))) return true;
-    const clouds = cloudsNow();
+    // Each piece's drawn shape is worked out once for this check (shapeOfRects keeps the ones it has made).
+    const specs = piecesNow();
     const nested = (c, o) => c.group === o.group && ((c.kind === 'body' && o.kind === 'sub') || (c.kind === 'sub' && o.kind === 'body'));
-    return clouds.some((c) => c.bundles.some((b) => ids.includes(b))
-      && clouds.some((o) => o !== c && !nested(c, o) && crowding(c, o)));
+    const drawn = new Map();
+    const outlineOfSpec = (s) => {
+      if (!drawn.has(s)) drawn.set(s, cloudOf(s.kind, s.group, s.bundles, s.pad));
+      return drawn.get(s);
+    };
+    return specs.some((c) => c.bundles.some((b) => ids.includes(b))
+      && specs.some((o) => o !== c && !nested(c, o) && crowding(outlineOfSpec(c), outlineOfSpec(o))));
   }
 
-  // The clouds of the board as drawn, each with its bundles and its solid: bodies, subgroups, cards.
-  function cloudsNow() {
-    const out = piecesOf(nodes, groups).map((p) => cloudOf(p.kind, p.group, p.bundles, p.kind === 'body' ? GROUP_PAD : 0));
+  // The pieces of the board as drawn, each with its bundles, pad and cards: bodies, subgroups, cards. No shapes yet.
+  function piecesNow() {
+    const out = piecesOf(nodes, groups).map((p) => spec(p.kind, p.group, p.bundles, p.kind === 'body' ? GROUP_PAD : 0));
     for (const g of groups) {
       for (const s of subgroupsOf(nodes.filter((n) => n.group === g.id))) {
-        out.push(cloudOf('sub', g.id, nodes.filter((m) => m.group === g.id && m.subgroup === s), SUB_PAD));
+        out.push(spec('sub', g.id, nodes.filter((m) => m.group === g.id && m.subgroup === s), SUB_PAD));
       }
     }
     return out;
@@ -1201,10 +1163,8 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       settleAtGoals();
       held = n;
       target = { x: n.x, y: n.y };
-      starts = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }]));
-      baseClouds = outlinesOf(nodes, groups);
+      starts = snapOf(nodes);
       followers = neighbours(n).filter((m) => !m.pinned);
-      moving = new Set();
       pending = false;
     },
     move(n, x, y) {
@@ -1216,22 +1176,12 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     // take it in, and what it lies on moves aside. Saved through onEnd.
     release(n) {
       if (n !== held) return;
-      if (pending) applyMove();
-      const shown = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }])); // where the bundles are drawn now
-      settleAtGoals();
+      if (pending || !goals) applyMove(); // a press with no move still gets its drop
+      // The goals already are the drop's places: the release only pins and saves them.
+      if (reduced) settleAtGoals();
       n.pinned = true;
-      const pulled = followers;
       held = null;
       followers = [];
-      moving = new Set();
-      gatherSubgroups(n, pulled);
-      settleDrop(n, pulled);
-      // The places are final at once, and saved so; the drawing glides from where it is to them, as a cloud drag's does.
-      if (!reduced) {
-        goals = new Map(nodes.map((m) => [m, { x: m.x, y: m.y }]));
-        for (const [m, s] of shown) { m.x = s.x; m.y = s.y; }
-        easing = true;
-      }
       onEnd([n]); // what the person dragged: what the drop moved besides is placed automatically
     },
     // `same`: the board is as it was when last settled, so nothing moves, whatever the saved records say.
@@ -1253,7 +1203,6 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       backToStarts();
       held = null;
       followers = [];
-      moving = new Set();
       onEnd();
     },
     // A cloud is dragged: `id` is its blob id, a group's body or a subgroup. Nothing moves until

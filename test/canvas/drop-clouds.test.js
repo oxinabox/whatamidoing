@@ -104,22 +104,27 @@ test('a bundle alone in its cloud, dropped between two clouds: both move, each a
 });
 
 // A drop's places are final at once, and saved so; only the drawing glides there, from where it was on the last drag frame.
-test('a drop glides: the drawing stays where it was until settled, and the places saved are final at once', () => {
+test('a drop glides: the drawing eases to the places during the drag, and a release changes nothing but the pins', () => {
   const nodes = [card('d', 'D', -900, 0), card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0), ...FAR];
   const layout = createLayout({ reduced: false });
   layout.setGraph(nodes, [], GROUPS);
   settle(layout);
   const d = nodes.find((n) => n.id === 'd');
+  const c1 = nodes.find((n) => n.id === 'c1');
+  const was = { x: c1.x, y: c1.y };
   layout.hold(d);
   layout.move(d, TARGET.x, TARGET.y);
+  layout.step(4); // the first frame: the drawing starts to ease
+  const goal = layout.placeOf(c1);
+  assert.ok(goal.x !== was.x || goal.y !== was.y, 'the drop moved nothing, so there is no glide to test');
+  assert.ok(Math.abs(c1.x - goal.x) > 0.5 || Math.abs(c1.y - goal.y) > 0.5, 'the drawing is already at its goal');
   settle(layout);
   const shown = nodes.map((n) => ({ x: n.x, y: n.y }));
+  assert.deepEqual(nodes.map((n) => ({ x: layout.placeOf(n).x, y: layout.placeOf(n).y })), shown, 'the drawing did not end at the places');
   layout.release(d);
-  assert.deepEqual(nodes.map((n) => ({ x: n.x, y: n.y })), shown, 'the drawing moved at once');
-  const saved = nodes.map((n) => layout.placeOf(n));
-  assert.ok(saved.some((p, i) => p.x !== shown[i].x || p.y !== shown[i].y), 'nothing moved, so there is no glide to test');
-  settle(layout);
-  assert.deepEqual(nodes.map((n) => ({ x: n.x, y: n.y })), saved.map((p) => ({ x: p.x, y: p.y })), 'the glide did not end where it was saved');
+  assert.deepEqual(nodes.map((n) => ({ x: n.x, y: n.y })), shown, 'the release moved the drawing');
+  assert.deepEqual(nodes.map((n) => ({ x: layout.placeOf(n).x, y: layout.placeOf(n).y })), shown, 'the release moved the places');
+  assert.ok(d.pinned, 'the dropped bundle is not pinned');
 });
 
 // A lone bundle's drag pulls its linked bundles softly, as before: a linked bundle in another cluster, with no cloud in the

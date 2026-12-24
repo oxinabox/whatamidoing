@@ -1,0 +1,108 @@
+// While a bundle is dragged, the drawing already shows where a drop right there would leave everything: a cloud it lies over
+// moves as a whole, and nothing crosses. The release changes no places, only pins and saves them. The places depend only on
+// where the bundles started and where the pointer is, never on the path or the number of frames.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createLayout } from '../../web/layout.js';
+import { cloudClashes } from './clashes.js';
+import { overlappingPairs } from './sweep-board.js';
+import { settle } from './sweep-helpers.js';
+
+const W = 200, H = 110;
+const card = (id, group, x, y, extra = {}) => ({
+  id, group, subgroup: null, width: W, height: H, x, y, pinned: false, ...extra,
+});
+const GROUPS = ['D', 'C', 'F', 'G'].map((id) => ({ id, title: id }));
+const TARGET = { x: 660, y: 0 }; // the pointer goes over group C's cloud
+const FAR = [card('g1', 'G', -3000, 0), card('g2', 'G', -2740, 0)];
+
+// The dropped bundle 'd', alone in its cloud, and the neighbour clouds the pointer lies over.
+const ALONE = () => [card('d', 'D', -900, 0)];
+const NEIGHBOURS = {
+  'body': [card('c1', 'C', 900, 0), card('c2', 'C', 1300, 0)],
+  'subgroup': [card('c1', 'C', 900, 0, { subgroup: 'p' }), card('c3', 'C', 900, 150, { subgroup: 'p' }), card('c2', 'C', 1300, 0, { subgroup: 'q' })],
+};
+// The pieces of a neighbour that move as one: every card of a piece moves by the same amount.
+const PIECES = { 'body': [['c1', 'c2']], 'subgroup': [['c1', 'c3', 'c2']] };
+
+const boardOf = (neighbour) => [...ALONE(), ...NEIGHBOURS[neighbour], ...FAR];
+const snapOf = (nodes) => new Map(nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
+const placesOf = (layout, nodes) => new Map(nodes.map((n) => [n.id, layout.placeOf(n)]));
+
+// A layout with the board settled, and the drag of 'd' started.
+function started(neighbour) {
+  const nodes = boardOf(neighbour);
+  const layout = createLayout();
+  layout.setGraph(nodes, [], GROUPS);
+  settle(layout);
+  layout.hold(nodes.find((n) => n.id === 'd'));
+  return { nodes, layout, d: nodes.find((n) => n.id === 'd') };
+}
+
+const sameSpots = (a, b, label) => {
+  for (const [id, p] of a) {
+    const q = b.get(id);
+    assert.ok(Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6, `${label}: ${id} is at ${p.x}, ${p.y}, not ${q.x}, ${q.y}`);
+  }
+};
+
+for (const neighbour of Object.keys(NEIGHBOURS)) {
+  test(`during a drag over a ${neighbour} cloud, before the release: the cloud moves as a whole and nothing crosses`, () => {
+    const { nodes, layout, d } = started(neighbour);
+    const before = snapOf(nodes);
+    layout.move(d, TARGET.x, TARGET.y);
+    settle(layout);
+    assert.deepEqual(overlappingPairs(nodes), [], 'cards overlap during the drag');
+    assert.deepEqual(cloudClashes(nodes, GROUPS), [], 'clouds touch during the drag');
+    const places = placesOf(layout, nodes);
+    for (const piece of PIECES[neighbour]) {
+      const moves = piece.map((id) => [places.get(id).x - before.get(id).x, places.get(id).y - before.get(id).y]);
+      for (const [dx, dy] of moves) {
+        assert.ok(Math.abs(dx - moves[0][0]) < 1e-6 && Math.abs(dy - moves[0][1]) < 1e-6,
+          `${piece.join(', ')} did not move as one piece during the drag`);
+      }
+    }
+    assert.ok(Math.abs(d.x - TARGET.x) < 1e-6 && Math.abs(d.y - TARGET.y) < 1e-6, 'the held bundle is not at the pointer');
+  });
+
+  test(`at rest, the places a drag over a ${neighbour} cloud shows are the places its release leaves`, () => {
+    const { nodes, layout, d } = started(neighbour);
+    layout.move(d, TARGET.x, TARGET.y);
+    settle(layout);
+    const shown = placesOf(layout, nodes);
+    layout.release(d);
+    settle(layout);
+    sameSpots(shown, placesOf(layout, nodes), `released over a ${neighbour} cloud`);
+    assert.deepEqual(cloudClashes(nodes, GROUPS), [], 'clouds touch after the release');
+  });
+
+  test(`a drag over a ${neighbour} cloud, then back to where it started: every bundle is where it started`, () => {
+    const { nodes, layout, d } = started(neighbour);
+    const start = snapOf(nodes);
+    layout.move(d, TARGET.x, TARGET.y);
+    settle(layout);
+    layout.move(d, start.get('d').x, start.get('d').y);
+    settle(layout);
+    sameSpots(start, placesOf(layout, nodes), `back over a ${neighbour} cloud`);
+  });
+
+  test(`a drag over a ${neighbour} cloud ends the same by one move or by fifty`, () => {
+    const one = started(neighbour);
+    one.layout.move(one.d, TARGET.x, TARGET.y);
+    settle(one.layout);
+    const at = placesOf(one.layout, one.nodes);
+
+    const fifty = started(neighbour);
+    const from = { x: fifty.d.x, y: fifty.d.y };
+    const via = { x: 1000, y: -400 }; // out past the cloud, then in to the pointer: the path is not a straight line
+    for (let i = 1; i <= 50; i++) {
+      const k = i / 50;
+      const [a, b] = k < 0.5 ? [from, via] : [via, TARGET];
+      const t = k < 0.5 ? k * 2 : (k - 0.5) * 2;
+      fifty.layout.move(fifty.d, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+      fifty.layout.step(4);
+    }
+    settle(fifty.layout);
+    sameSpots(at, placesOf(fifty.layout, fifty.nodes), `one move and fifty over a ${neighbour} cloud`);
+  });
+}
