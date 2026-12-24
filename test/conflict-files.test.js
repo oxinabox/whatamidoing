@@ -78,10 +78,12 @@ const serviceFor = (root, s, options = {}) => createConflictFiles({
 // The real git, wrapped. Each call is logged as "start <ns> <pid> <args>" and "end <ns> <pid>" (no end if it was killed),
 // and the GIT_CONFIG entries it was given are logged too. Tests count and time calls from that log, so the module keeps
 // no counts. `match` and `instead`: for a call whose arguments contain `match`, run the shell snippet `instead` in place of git.
+let wrapped = 0;
 async function gitWrapper(root, { match = null, instead = '' } = {}) {
-  const calls = join(root, 'git-calls.txt');
-  const envs = join(root, 'git-env.txt');
-  const path = join(root, 'git-wrapper');
+  wrapped += 1;
+  const calls = join(root, `git-calls-${wrapped}.txt`);
+  const envs = join(root, `git-env-${wrapped}.txt`);
+  const path = join(root, `git-wrapper-${wrapped}`);
   const special = match ? `case "$*" in *${match}*) ${instead} ;; esac` : '';
   await writeFile(path, `#!/bin/sh
 env | grep '^GIT_CONFIG' >> "${envs}"
@@ -324,6 +326,40 @@ test('a git that is slow gives files null when the deadline passes, and the refr
     const closing = Date.now();
     await service.close();
     assert.ok(Date.now() - closing < 3000, 'close stopped the git it started');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a git that cannot even start gives files null, and nothing is thrown past the refresh', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const service = serviceFor(root, s, { gitCommand: `${root}/${'x'.repeat(5000)}` });
+    assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a merge that dies part way, or prints no tree id, is not an answer: it is asked again next time', async () => {
+  const root = await tempRoot();
+  const tree = '0123456789012345678901234567890123456789';
+  const cases = [
+    `printf '${tree}\\0a.txt\\0'; kill -9 $$`, // dies by signal after some output
+    `printf 'garbage\\0a.txt\\0'; exit 1`, // exit 1, but no tree id
+  ];
+  try {
+    const s = await scenario(root);
+    for (const instead of cases) {
+      const wrapper = await gitWrapper(root, { match: 'merge-tree', instead });
+      const service = serviceFor(root, s, { gitCommand: wrapper.path });
+      assert.deepEqual(await service.filesOf([itemOf(s)]), [null], instead);
+      assert.deepEqual(await service.filesOf([itemOf(s)]), [null], instead);
+      assert.equal(await merges(wrapper), 2, `asked again: ${instead}`);
+      await service.close();
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

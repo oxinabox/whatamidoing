@@ -83,18 +83,24 @@ export function createConflictFiles({
     }
   }
 
-  // One git call, with arguments as an array. Its answer is { code, stdout }; a failure to start is code 1.
+  // One git call, with arguments as an array. Its answer is { status, stdout }, where status is git's exit code, or null
+  // when git did not finish: it could not start, was killed, timed out, or printed more than the buffer holds.
+  const NOT_RUN = { status: null, stdout: '' };
   function git(args) {
-    if (closed) return Promise.resolve({ code: 1, stdout: '' });
+    if (closed) return Promise.resolve(NOT_RUN);
     return slot(() => {
-      if (closed) return { code: 1, stdout: '' };
-      let child;
+      if (closed) return NOT_RUN;
+      let child = null;
       const done = new Promise((resolve) => {
-        child = execFile(gitCommand, args, { env, timeout: GIT_TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' }, (err, stdout) => {
-          resolve({ code: err ? (Number.isInteger(err.code) ? err.code : 1) : 0, stdout: stdout ?? '' });
-        });
+        try {
+          child = execFile(gitCommand, args, { env, timeout: GIT_TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' }, (err, stdout) => {
+            resolve({ status: err ? (Number.isInteger(err.code) ? err.code : null) : 0, stdout: stdout ?? '' });
+          });
+        } catch {
+          resolve(NOT_RUN); // the call could not start at all
+        }
       });
-      children.set(child, done);
+      if (child) children.set(child, done);
       done.then(() => children.delete(child));
       return done;
     });
@@ -102,7 +108,7 @@ export function createConflictFiles({
 
   let gitOk = null;
   function gitAvailable() {
-    gitOk ??= git(['--version']).then(({ code, stdout }) => code === 0 && atLeast(versionOf(stdout)));
+    gitOk ??= git(['--version']).then(({ status, stdout }) => status === 0 && atLeast(versionOf(stdout)));
     return gitOk;
   }
 
@@ -153,17 +159,20 @@ export function createConflictFiles({
     await rm(`${dir}.partial`, { recursive: true, force: true });
     await mkdir(dataDir, { recursive: true });
     const made = await git(['clone', '--bare', '--quiet', '--no-tags', '--filter=blob:none', '--single-branch', '--branch', base, remote, `${dir}.partial`]);
-    if (made.code !== 0) throw new Error('could not make the clone');
+    if (made.status !== 0) throw new Error('could not make the clone');
     await rename(`${dir}.partial`, dir);
     return dir;
   }
 
   async function mergeFiles(dir, item) {
     const merged = await git(['--git-dir', dir, 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', item.baseSha, item.headSha]);
-    if (merged.code !== 0 && merged.code !== 1) return null; // 1 means files conflict; anything else is an error
-    const names = merged.stdout.split('\0').slice(1).filter(Boolean); // the first entry is the merged tree
+    if (merged.status !== 0 && merged.status !== 1) return null; // 1 means files conflict; anything else is an error
+    // The answer is the tree id, then each name, each ended by NUL. Anything else is not a whole answer.
+    const parts = merged.stdout.split('\0');
+    if (!SHA.test(parts[0]) || parts.at(-1) !== '') return null;
+    const names = parts.slice(1, -1);
     // Exit 1 with no names is git refusing the commits (not in the clone), not a merge with conflicts.
-    if (merged.code === 1 && names.length === 0) return null;
+    if (merged.status === 1 && names.length === 0) return null;
     return [...new Set(names)].sort();
   }
 
@@ -191,7 +200,7 @@ export function createConflictFiles({
         ]);
         const fetched = await git(['--git-dir', dir, 'fetch', '--quiet', '--no-tags', '--filter=blob:none', remoteOf(repo), ...new Set(refs)]);
         for (const item of items) {
-          finish(item, fetched.code === 0 ? await mergeFiles(dir, item) : null);
+          finish(item, fetched.status === 0 ? await mergeFiles(dir, item) : null);
         }
       });
     } catch {
