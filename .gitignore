@@ -1,3 +1,5 @@
 node_modules/
 # Snapshots of real work data. Never commit these.
 data/
+# Local secrets, such as a token for the board's API calls.
+.env

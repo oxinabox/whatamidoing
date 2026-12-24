@@ -1,0 +1,325 @@
+# Data shapes
+
+Everything here is invented. The repo is public, so the fixtures use `acme/rocket`, `alex`, `ROCK-12` and similar names. The person is `me-user` on GitHub and `Me` in Linear.
+
+## Flow
+
+```
+fetchers -> snapshots (github, linear) -> buildBoard -> board JSON -> page
+```
+
+Snapshots hold what the APIs said. Only the board decides groups, colours and links. The page only draws the board.
+
+Fixed time for every fixture: `now` = `2026-12-22T10:00:00Z`. `now` is used only for `builtAt`.
+
+Timestamps are any valid ISO 8601 string, with or without milliseconds. Readers pass them through unchanged. Anyone who compares them parses them first with `Date.parse`. The Linear fixture has milliseconds and the GitHub fixture does not, so both forms are tested. Every field that is null is written as `null` in JSON.
+
+## GitHub snapshot
+
+`test/fixtures/github.json`
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `fetchedAt` | string | no | When the fetch ran. |
+| `viewer.login` | string | no | The person's GitHub login. |
+| `prs` | array of PR | no | Every open PR in the organisation. May be empty. |
+| `branches` | array of Branch | no | Candidate base branches. The board shows only the ones a shown PR merges into. |
+
+### PR
+
+Names are GitHub's GraphQL names.
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `number` | int | no | PR number in its repository. |
+| `title` | string | no | |
+| `url` | string | no | |
+| `bodyText` | string | no | Body, cut to 240 characters. |
+| `isDraft` | bool | no | |
+| `isCrossRepository` | bool | no | True when the PR comes from a fork. A fork PR's `pushes` is always `[]`, and its `headRefName` is never a merge target for stacks. |
+| `createdAt` | string | no | |
+| `updatedAt` | string | no | |
+| `additions` | int | no | |
+| `deletions` | int | no | |
+| `baseRefName` | string | no | Branch this PR merges into. |
+| `headRefName` | string | no | This PR's own branch. |
+| `author` | `{ __typename, login, avatarUrl }` | yes | `null` when the account is gone. `__typename` is `User` or `Bot`. |
+| `comments` | `{ totalCount }` | no | |
+| `labels` | `{ nodes: [{ name, color }] }` | no | `color` is six hex digits, no `#`. |
+| `repository` | `{ name, nameWithOwner, defaultBranchRef: { name } }` | no | |
+| `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | Status of the head commit. GitHub's `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. `null` means there is no CI. |
+| `timelineItems` | `{ nodes: [...] }` | no | Only the four event types below. May be empty. |
+| `pushes` | array of string | no | Times of pushes to `headRefName`. May be empty. |
+| `stack` | `{ number, size, baseRefName, entries: [{ position, pullRequest: { number } }] }` or null | yes | GitHub's own stack, from `PullRequest.stack`. `entries` is in `position` order. Entries whose `pullRequest` is null are left out. See [Stacks](#stacks). |
+
+Timeline nodes, by `__typename`:
+
+| `__typename` | Fields | Meaning |
+|---|---|---|
+| `PullRequestReview` | `submittedAt` (string or null), `state`, `author` (`{ __typename, login, avatarUrl }` or null) | `state` is `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED` or `PENDING`. `submittedAt` is null while pending. `author` is null for a deleted account. |
+| `ReadyForReviewEvent` | `createdAt` | Marked ready for review. |
+| `ConvertToDraftEvent` | `createdAt` | Turned back into a draft. |
+| `ReviewRequestedEvent` | `createdAt` | Review asked for. |
+
+### Branch
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `repository` | object, same as PR | no | |
+| `name` | string | no | Branch name. |
+| `headCommit` | `{ message, author, committedDate }` | no | `author` is `{ name, login, avatarUrl }`. `login` and `avatarUrl` are null when the commit is not linked to a GitHub user. |
+| `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | As for PRs. |
+| `mergedPr` | `{ number, url }` or null | yes | The merged PR whose head was this branch. Non-null means `alreadyMerged`. |
+
+A branch is a candidate when it is the `baseRefName` of an open PR, has no open PR of its own, and is not the repository's default branch.
+
+## Linear snapshot
+
+`test/fixtures/linear.json`. The shape is the same as `data/linear.json`, which holds real data and is not copied here.
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `fetchedAt` | string | no | |
+| `source` | string | no | Where the snapshot came from. |
+| `data.viewer` | `{ id, name }` | no | `name` is `Me`. |
+| `data.cycle` | `{ id, name, number, startsAt, endsAt }` | no | The current cycle. |
+| `data.issues.nodes` | array of Issue | no | The tickets of the current cycle. |
+
+Issue:
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `id` | string | no | Linear's internal id. |
+| `identifier` | string | no | For example `ROCK-12`. |
+| `title`, `url`, `description` | string | no | |
+| `priority` | int | no | 0 to 4. |
+| `priorityLabel` | string | no | `No priority`, `Urgent`, `High`, `Medium` or `Low`. |
+| `estimate` | number | yes | |
+| `dueDate` | string | yes | |
+| `updatedAt` | string | no | |
+| `state` | `{ name, type }` | no | `type` is `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
+| `assignee` | `{ id, name, displayName, avatarUrl }` or null | yes | |
+| `labels` | `{ nodes: [{ name, color }] }` | no | |
+| `project` | `{ name }` | yes | |
+| `relations` | `{ nodes: [{ type, relatedIssue }] }` | yes | Optional. The board never reads it. |
+| `inverseRelations` | `{ nodes: [{ type, issue }] }` | no | `type` is `blocks` or `related`. A `blocks` entry means `issue` blocks this ticket. |
+| `attachments` | `{ nodes: [{ sourceType, title, url }] }` | no | GitHub PRs linked to the ticket have `sourceType` `github`. |
+
+`relatedIssue` and `issue` are linked tickets. They hold `id`, `identifier`, `title`, `url` and `state`. Only tickets in the cycle carry the full Issue shape.
+
+## Board
+
+`test/fixtures/board.json` is what `buildBoard` must produce from the two fixtures and `now`.
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `builtAt` | string | no | Equal to `now`. |
+| `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. |
+
+Source failures. A source module throws an `Error` whose message a person can read. The server keeps the last good snapshot for each source. `buildBoard` receives a snapshot or null for each source, plus `errors`, which holds a message or null for each source.
+
+- A null snapshot gives no nodes from that source. The board still builds.
+- A snapshot with an error means "showing old data". The nodes come from the snapshot, `fetchedAt` is the snapshot's own time, and `error` is the message.
+| `groups` | array of `{ id, title }` | no | In this order: `my-prs` "My CBH PRs", `could-review` "Things I could Review", `my-tasks` "My tasks", `open-todos` "Open todos", `in-review` "In review". |
+| `nodes` | array | no | Each item appears once. |
+| `links` | array | no | |
+
+Every node has: `id`, `kind` (`pr`, `ticket` or `branch`), `title`, `url`, `group` (string, or null for an extra node), `subgroup` (string or null), `extra` (bool), and `avatarUrl` (string or null).
+
+`extra` is true when the node is shown only because something links to it. An extra node has `group` null, `subgroup` null and `extra` true, and it comes after every grouped node in `nodes`, sorted by `id`.
+
+`pr` nodes add:
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `number` | int | no | |
+| `repo` | string | no | `owner/repo`. |
+| `author` | string | no | Login. A PR whose snapshot author is null shows `ghost`, with `avatarUrl` null. |
+| `mine` | bool | no | Author is the viewer. |
+| `description` | string | no | `bodyText`. |
+| `labels` | array of `{ name, color }` | no | |
+| `comments` | int | no | `comments.totalCount`. |
+| `additions`, `deletions` | int | no | |
+| `updatedAt` | string | no | |
+| `ci` | string or null | yes | As in the snapshot. |
+| `approved` | bool | no | See [Turn](#turn). |
+| `turn` | string | no | `ready`, `ci-pending`, `ci-failing`, `reviewer`, `author` or `draft`. |
+| `reviews` | array | no | See [Reviews](#reviews). |
+
+`ticket` nodes add:
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `identifier` | string | no | |
+| `status` | string | no | State name, such as `In Review`. |
+| `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
+| `assignee` | string or null | yes | Assignee's name. |
+| `mine` | bool | no | Assignee is the viewer. |
+| `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
+| `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. |
+| `description` | string or null | yes | Null only for a blocker outside the cycle. |
+
+A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. Its `assignee`, `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
+
+`branch` nodes add:
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `repo` | string | no | `owner/repo`. |
+| `ci` | string or null | yes | |
+| `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login. |
+| `alreadyMerged` | bool | no | `mergedPr` is not null. |
+
+A branch's `title` is its name. Its `url` is `https://github.com/<owner>/<repo>/compare/<default>...<name>`, or the merged PR's url when `alreadyMerged`. Its `avatarUrl` is the head commit author's avatar, or null.
+
+A PR's `avatarUrl` is its author's avatar. A ticket's is its assignee's avatar. A PR's `subgroup` is its repo in `my-prs`. A ticket's `subgroup` is its status name in `my-tasks`. Everything else has a `subgroup` of null.
+
+Links:
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `id` | string | no | `<kind>:<source>-><target>`. |
+| `source` | string | no | |
+| `target` | string | no | |
+| `kind` | string | no | `ticket-pr`, `blocked-by` or `stack`. |
+| `resolved` | bool | only `blocked-by` | True when the blocker is finished: `completed`, `canceled` or `duplicate`. |
+
+Direction:
+- `ticket-pr`: source is the ticket, target is the PR.
+- `blocked-by`: source is blocked by target.
+- `stack`: source merges into target.
+
+A `ticket-pr` link exists when a ticket's attachments include the PR's url and both ends are shown.
+
+## Rules
+
+### Turn
+
+`prTurn(pr)` in `src/model/turn.js` applies these rules to one PR and returns `{ turn, approved, reviews }`. It sees only the PR, so it replays every event in the snapshot and never filters by `now`.
+
+1. If `isDraft`, the turn is `draft`.
+2. Otherwise, replay the timeline. Collect these events, in time order:
+   - human reviews: `APPROVED` is an approval, `CHANGES_REQUESTED` or `COMMENTED` is a review. Bot reviews, deleted-account reviews, the author's own reviews, and `PENDING` or `DISMISSED` reviews are ignored.
+   - `ReviewRequestedEvent`, `ReadyForReviewEvent` and `ConvertToDraftEvent`.
+   - each push to the head branch.
+3. Start in `draft` if the first of `ReadyForReviewEvent` and `ConvertToDraftEvent` is a ready event, otherwise start in `reviewer`.
+4. Apply each event:
+
+| State | Event | Next state |
+|---|---|---|
+| `reviewer` | review | `author` |
+| `reviewer` | approval | `approved` |
+| `author` | push | `reviewer` |
+| `author` | review requested | `reviewer` |
+| `author` | approval | `approved` |
+| `approved` | review | `author` |
+| `draft` | ready for review | `reviewer` |
+| any of the three non-draft states | convert to draft | `draft` |
+
+Any other pair leaves the state unchanged. In particular, a push while `reviewer` holds the turn keeps it with the reviewer. Fixture `pr:acme/rocket#106` covers this.
+
+5. `approved` is true when the final state is `approved` and `isDraft` is false.
+6. If `approved`, the turn comes from CI: `SUCCESS` or null is `ready`, `PENDING` is `ci-pending`, `FAILURE` is `ci-failing`.
+7. Otherwise the turn is the final state: `reviewer` or `author`.
+
+### Reviews
+
+One entry per person: their latest review that passes the review filter in step 2, except that bots and deleted accounts are kept here. The PR's author is left out. Bots are included with `isBot` true. A deleted account is shown as login `ghost`, `avatarUrl` null and `isBot` true. Entries are sorted by `login`.
+
+`verdict` is `approved` for `APPROVED`, `changes` for `CHANGES_REQUESTED`, and `commented` for `COMMENTED`.
+
+### Groups
+
+Each node goes in the first group it fits, in the order below.
+
+1. `my-prs`: open PRs whose author is the viewer.
+2. `could-review`: open PRs linked to a current-cycle ticket whose status is `In Review`, unless already in `my-prs`.
+3. `my-tasks`: current-cycle tickets assigned to the viewer. The subgroup is the status name.
+4. `open-todos`: current-cycle tickets with `statusType` `unstarted` and no assignee.
+5. `in-review`: current-cycle tickets with status `In Review`, except the viewer's.
+A node that fits none of these groups but is linked from a shown node is extra: `group` null, `subgroup` null, `extra` true. Extra nodes are:
+- the rest of any stack a shown PR belongs to, and the branches it merges into;
+- the unfinished blockers (`statusType` not `completed`, `canceled` or `duplicate`) of unfinished tickets that are shown in groups 1 to 5. Blockers are not followed further.
+
+Finished tickets (`statusType` `completed`, `canceled` or `duplicate`) are shown only when they are the viewer's (`mine`). A viewer's finished ticket stays in `my-tasks`, and a blocked-by link to it stays, with `resolved` true. A finished blocker that is not the viewer's gives no node and no link. A blocker outside the cycle has no known assignee, so a finished one is never shown.
+
+A PR is linked to a ticket through the ticket's attachments. A blocker comes from `inverseRelations` with type `blocks`. `related` entries make no link. A blocker in the cycle takes its state and card from the cycle's ticket, not from the relation; only a blocker outside the cycle uses the relation's state.
+
+### Stacks
+
+Stack links join a PR to the PR or branch that it merges into. They come from two sources, combined without duplicates:
+- a PR whose `baseRefName` is the `headRefName` of another open PR that is not from a fork (`isCrossRepository` false), or the name of a candidate branch.
+- GitHub's own stack (see below).
+
+A stack is a connected set of PRs and branches joined by these links. Any shown PR pulls in its whole stack.
+
+Matching is always within one repository (`nameWithOwner`). A branch name or PR number is only meaningful with its repository. Two repositories can share both, so a branch lookup and a PR-number lookup must both include the repository. Every stack link has the same repository at both ends.
+
+GitHub's own stack is `PullRequest.stack`, a `PullRequestStack` with `number`, `size`, `baseRefName` and `entries`. Each entry has a `position` and a `pullRequest`. The snapshot keeps `number`, `size`, `baseRefName`, and each entry's `position` and `pullRequest.number`.
+
+For each stack, position 1 is the entry nearest the base, and each higher position merges into the entry directly below it.
+
+The stack links for `#150`/`#151` and `#140`/`#141` are both in the fixture. `#140`/`#141` is in both sources, and the link appears once.
+
+The mismatch in stack 12 is deliberate. `#151` sits above `#150` in GitHub's stack, but its `baseRefName` is `main`, not `#150`'s head `flag-part-1`. So `#150`/`#151` is a stack known only from GitHub's entries. If `#151`'s base matched `#150`'s head, it would become a second "known from both" case and the GitHub-only case would be lost.
+
+### Ordering
+
+Nodes are sorted by group order, then by `id` as a plain string comparison. Extra nodes (group null) come last, sorted by `id` the same way. Links are sorted by `id`.
+
+### Ids
+
+- PR: `pr:owner/repo#12`
+- Branch: `branch:owner/repo:name`
+- Ticket: `ticket:ROCK-12`
+- Link: `<kind>:<source>-><target>`
+
+## Module interfaces
+
+Names and arguments only.
+
+- `src/sources/github.js`: `fetchGithub({ org, graphql, rest })`, returns the GitHub snapshot. Throws an `Error` with a readable message on failure.
+- `src/sources/linear.js`: `readLinear({ path })`, returns the Linear snapshot. Throws an `Error` with a readable message on failure.
+- `src/model/turn.js`: `prTurn(pr)`, returns `{ turn, approved, reviews }`.
+- `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids. Matches within one repository only.
+- `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
+- `src/server.js`: `startServer({ port, getBoard })`, serves `web/` and `/api/board`. Keeps the last good snapshot for each source when a fetch throws.
+
+## Fixture cases
+
+The test in `test/fixtures.test.js` finds each case by its input record (PR number, branch name or ticket identifier).
+
+| Case | Where |
+|---|---|
+| Each `turn` value | `pr:acme/rocket#101` ready, `#102` ci-pending, `#103` ci-failing, `#105` draft, `#106` reviewer, `#107` author |
+| Each `ci` value | SUCCESS (`#101`), FAILURE (`#103`), PENDING (`#102`), null (`#104`) |
+| Approval with no CI | `pr:acme/engine#104` |
+| Reviews from two people and a bot | `pr:acme/rocket#108` (reviews from `alex`, `sam` and `review-bot[bot]`) |
+| Approval after changes | `pr:acme/rocket#109` |
+| Review by a deleted account | `pr:acme/rocket#301` (`ghost`) |
+| Author replying on own PR | `pr:acme/rocket#108` (the author's own COMMENTED review is left out) |
+| Push after changes, back to reviewer | `pr:acme/rocket#110` |
+| Stack from merge targets only | `pr:acme/rocket#120` into `#121` |
+| Stack from GitHub only | `pr:acme/rocket#151` into `#150` by GitHub's entries. `#151`'s base is `main`, not `#150`'s head, on purpose (see Stacks). |
+| Stack from both | `pr:acme/rocket#140` into `#141`, from the merge target and GitHub's stack. Linked once. |
+| Somebody else's PR pulled in by a stack | `pr:acme/rocket#121` (`alex`) |
+| Base branch without a PR | `branch:acme/rocket:feat/old-api` |
+| Already-merged base branch | `branch:acme/rocket:feat/done-thing` |
+| Ticket with two PRs | `ticket:ROCK-102` with `#102` and `#103` |
+| PR on two tickets | `pr:acme/rocket#106` with `ROCK-104` and `ROCK-105` |
+| Ticket with a merged PR, no link | `ticket:ROCK-140`, whose attachment is `acme/rocket#119`, merged per `branch:acme/rocket:feat/done-thing` |
+| Same branch name and PR number in two repositories, no link between them | `pr:acme/engine#122` and `pr:acme/rocket#122`, both on base `feat/old-api`. Each links only to its own repository's branch. |
+| No Linear snapshot | `board-linear-error.json`: no ticket nodes, no ticket-pr or blocked-by links, `sources.linear` has a null `fetchedAt` and an error |
+| Stale Linear snapshot | `board-stale-linear.json`: the same nodes as `board.json`, `sources.linear` keeps its `fetchedAt` and has an error |
+| Timestamps with and without milliseconds | Linear's `fetchedAt` has milliseconds, GitHub's does not |
+| In Review ticket without a PR | `ticket:ROCK-121` |
+| Backlog blocker, unresolved | `ticket:ROCK-103` (unstarted, mine) blocked by `ROCK-150` (`backlog`, outside the cycle). `ticket:ROCK-150` is an extra node, and the link is unresolved. |
+| Fork PR from `main` into `main` | `pr:acme/rocket#160` (`sam`, `isCrossRepository` true, no pushes). Not on the board, and its head `main` is not a merge target. |
+| Unfinished blocker | `ticket:ROCK-130` blocks `ticket:ROCK-101` |
+| Finished blocker of someone else's, not shown | `ticket:ROCK-131` (Kim, completed) blocks `ticket:ROCK-110`. No node, no link. |
+| Viewer's own finished blocker, shown | `ticket:ROCK-133` (mine, completed) blocks `ticket:ROCK-101`. Link `resolved` true. |
+| Blocker of a finished ticket, not shown | `ticket:ROCK-132` blocks `ticket:ROCK-133` |
+| Unassigned todo | `ticket:ROCK-110` |
+| My todo, in `my-tasks` only | `ticket:ROCK-103` |
+| Someone else's todo, not shown | `ROCK-111` (in the Linear snapshot only) |
+| Base branch with no shown PR, not shown | `branch:acme/rocket:feat/stale` (its PR `#302` is not shown) |
