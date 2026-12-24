@@ -567,12 +567,13 @@ function partsOf(body) {
   ];
 }
 
-// A cloud's bundles are settled one at a time, so none overlaps another. A body's parts are then placed, so no subgroup's
-// cloud crosses a sibling. A body whose inside moved is changed as a whole, so it is checked against every cloud.
+// A subgroup's cards are settled among themselves, one at a time, so none overlaps another. Then a body's parts are placed
+// against one another with the mixed air: a subgroup moves as a whole, and a loose card keeps BLOB_GAP from a subgroup's cloud.
+// A body whose inside moved is changed as a whole, so it is checked against every cloud.
 function settleInside(cloud) {
   const was = cloud.bundles.map((n) => [n.x, n.y]);
-  placeInOrder(cloud.bundles.map((n) => ({ bundles: [n], pad: 0 })));
-  if (cloud.kind === 'body') placeInOrder(partsOf(cloud), false);
+  for (const s of subgroupsOf(cloud.bundles)) placeInOrder(cloud.bundles.filter((n) => n.subgroup === s).map((n) => ({ bundles: [n], pad: 0 })));
+  if (cloud.kind === 'body') placeInOrder(partsOf(cloud));
   if (cloud.bundles.some((n, i) => n.x !== was[i][0] || n.y !== was[i][1])) cloud.forced = true;
 }
 
@@ -582,14 +583,24 @@ const changedOf = (p) => p.forced === true || p.bundles.some((n) => n.changed);
 // A piece as it is drawn: its padding, and each bundle's place and size. Two pieces with the same key draw the same outline.
 const outlineOf = (p) => `${p.pad}|${p.bundles.map((n) => [n.id, n.x, n.y, n.width, n.height].join()).sort().join(';')}`;
 
-// The order a refresh places pieces in: pinned first, then the ones that changed, then the tallest, then by id.
+// The order a refresh places pieces in: pinned first, then the ones that changed, then a piece with a bundle that grew, then the
+// ones lying on a grown bundle, then the rest, the tallest first, then by id. A piece lying on a grown bundle is placed before the
+// rest, so it takes the nearest free spot while the pieces round it are still free: they then move only as far as they need.
 function orderPieces(pieces) {
-  const rank = (p) => [p.fixed ? 0 : 1, p.bundles.some((n) => n.pinned) ? 0 : 1, changedOf(p) ? 0 : 1, -Math.max(...p.bundles.map((n) => n.height))];
-  const id = (p) => p.bundles.map((n) => n.id).sort()[0];
-  return [...pieces].sort((x, y) => {
-    const [rx, ry] = [rank(x), rank(y)];
-    return rx[0] - ry[0] || rx[1] - ry[1] || rx[2] - ry[2] || rx[3] - ry[3] || (id(x) < id(y) ? -1 : 1);
+  const grown = pieces.flatMap((p) => p.bundles.filter((n) => n.resized));
+  const keyed = pieces.map((p) => {
+    const lies = grown.length > 0 && p.bundles.some((n) => grown.some((m) => m !== n && overlaps(m, n)));
+    const grows = p.bundles.some((n) => n.resized);
+    return {
+      p,
+      id: p.bundles.map((n) => n.id).sort()[0],
+      rank: [p.fixed ? 0 : 1, p.bundles.some((n) => n.pinned) ? 0 : 1, changedOf(p) ? 0 : 1, grows ? 0 : lies ? 1 : 2, -Math.max(...p.bundles.map((n) => n.height))],
+    };
   });
+  return keyed.sort((x, y) => {
+    for (let i = 0; i < x.rank.length; i++) if (x.rank[i] !== y.rank[i]) return x.rank[i] - y.rank[i];
+    return x.id < y.id ? -1 : 1;
+  }).map((k) => k.p);
 }
 
 // A cloud as it is drawn, grown by half of BLOB_GAP and by what its samples may miss of its curve, and taken as its convex
@@ -703,7 +714,7 @@ const movedSolid = (s, dx, dy) => ({ ...s, x: s.x + dx, y: s.y + dy });
 const asShape = (s, pad) => ({ cloud: pad > 0, solid: s, rect: pad > 0 ? null : s });
 // Two pieces that did not change stay, unless their cards overlap or their drawn clouds cross. A changed piece also keeps
 // BLOB_GAP from the others, and a piece that has to move counts as changed for the pieces after it.
-function placeInOrder(pieces, outlines = true) {
+function placeInOrder(pieces) {
   const placed = [];
   for (const piece of orderPieces(pieces)) {
     const { bundles, pad } = piece;
@@ -713,7 +724,7 @@ function placeInOrder(pieces, outlines = true) {
     const drawn = pad ? drawnOutline(rects, pad) : null; // only asked of pieces that did not move
     const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
     // A loose card dropped inside a group's cloud was dropped into that group: any cloud of the group may cover it.
-    const outlineHit = (dx, dy, q) => !(q.fixed && q.dropInto.has(piece.group)) && (outlines || (pad && q.pad)) && crowding(asShape(movedSolid(solid(), dx, dy), pad), q.shape());
+    const outlineHit = (dx, dy, q) => !(q.fixed && q.dropInto.has(piece.group)) && crowding(asShape(movedSolid(solid(), dx, dy), pad), q.shape());
     const stays = piece.fixed || (changedOf(piece)
       ? !placed.some((q) => bundleHit(0, 0, q) || outlineHit(0, 0, q))
       : !placed.some((q) => bundleHit(0, 0, q) || (q.changed ? outlineHit(0, 0, q) : drawn && q.drawn && cross(drawn, q.drawn))));
@@ -1070,7 +1081,8 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
       links = nextLinks;
       groups = nextGroups;
       for (const n of nodes) {
-        if (sizes.has(n.id) && (sizes.get(n.id).width !== n.width || sizes.get(n.id).height !== n.height)) n.changed = true;
+        n.resized = sizes.has(n.id) && (sizes.get(n.id).width !== n.width || sizes.get(n.id).height !== n.height);
+        if (n.resized) n.changed = true;
       }
       sizes = new Map(nodes.map((n) => [n.id, { width: n.width, height: n.height, group: n.group, subgroup: n.subgroup }]));
       // A cloud whose drawn outline differs from before the refresh is changed, whatever the reason: its bundles are placed again.

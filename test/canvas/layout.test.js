@@ -6,7 +6,7 @@ import {
 } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 import { crossingPairs, floatingInClouds, overlappingPairs } from './sweep-board.js';
-import { drawnGap, realOutlines } from './outlines.js';
+import { drawnGap, flatOutline, outlineOf, realOutlines } from './outlines.js';
 import { newOverlaps } from './sweep-helpers.js';
 
 const W = 200, H = 110;
@@ -494,4 +494,37 @@ test('a big cloud that grew keeps BLOB_GAP of drawn air from the cloud beside it
   layout.separate();
   const [a, b] = realOutlines(nodes, all);
   assert.ok(drawnGap(a, b) >= BLOB_GAP, `the drawn gap is ${drawnGap(a, b).toFixed(2)} px`);
+});
+
+// Codex round 2, P1 and P2: a card grows in a refresh. A loose card keeps BLOB_GAP of drawn air from a subgroup's cloud, and a
+// subgroup moves only as a whole, so its members keep their places among one another.
+const cardAt = (id, subgroup, x, y, width = 240) => ({ id, group: 'G', subgroup, x, y, width, height: 110, pinned: false });
+const rectOfCard = (m) => ({ x: m.x - m.width / 2, y: m.y - m.height / 2, width: m.width, height: m.height });
+function refreshAfterGrowth(nodes, id, width) {
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], groups('G'));
+  layout.separate();
+  rest(layout);
+  nodes.find((m) => m.id === id).width = width;
+  layout.setGraph(nodes, [], groups('G'));
+  layout.separate();
+  rest(layout);
+  return nodes;
+}
+
+test('codex 2 P1: a card that grows pushes a loose card next to a subgroup clear of its cloud, 24 px of drawn air', () => {
+  const nodes = refreshAfterGrowth([cardAt('A', null, 0, 0), cardAt('B', null, 371, 0), cardAt('C', 'S', 396, 186)], 'A', 492);
+  const cloudS = outlineOf('G/S', 'G', [rectOfCard(nodes[2])], SUB_PAD);
+  const gap = drawnGap(flatOutline('B', rectOfCard(nodes[1])), cloudS);
+  assert.ok(gap >= BLOB_GAP, `B is ${gap.toFixed(2)} px from the drawn cloud of S, not ${BLOB_GAP}`);
+});
+
+test('codex 2 P2: a card that grows pushes a subgroup as a whole: its two members keep their places among one another', () => {
+  const nodes = refreshAfterGrowth([cardAt('A', null, 0, 0), cardAt('B', 'S', 371, 0), cardAt('C', 'S', 700, 0)], 'A', 492);
+  const [b, c] = [nodes[1], nodes[2]];
+  assert.equal(c.x - b.x, 329, `B and C were 329 px apart; now ${c.x - b.x} px`);
+  assert.equal(c.y - b.y, 0, 'and level with one another');
+  const cloudS = outlineOf('G/S', 'G', [rectOfCard(b), rectOfCard(c)], SUB_PAD);
+  const gap = drawnGap(flatOutline('A', rectOfCard(nodes[0])), cloudS);
+  assert.ok(gap >= BLOB_GAP, `A is ${gap.toFixed(2)} px from the drawn cloud of S, not ${BLOB_GAP}`);
 });

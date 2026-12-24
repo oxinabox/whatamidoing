@@ -128,6 +128,9 @@ test('a card that has grown stays put and pushes what it now lies on, and nothin
   assert.deepEqual(at.top, [0, 0]);
   assert.deepEqual(at.far, [900, 0]);
   assert.ok(at.under[1] - 50 >= 110 + PUSH_AIR, `under is not PUSH_AIR clear of the grown top: ${at.under}`); // a 100 px card, its top 10 px under the top's bottom
+  // The push is small: under needs 45 px and last 35 px to clear it, so neither may go more than 60 px (under went 249 px to pass last).
+  assert.ok(at.under[1] - 130 <= 60, `under moved too far: from 130 to ${at.under[1]}`);
+  assert.ok(at.last[1] - 260 <= 60, `last moved too far: from 260 to ${at.last[1]}`);
   assert.deepEqual(overlapping(view), []);
   assert.ok(saved(view.storage).nodes.under.slice(0, 2).every((v, i) => Math.abs(v - at.under[i]) < 1e-6), 'the push is saved');
 });

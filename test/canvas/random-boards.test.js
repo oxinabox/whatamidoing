@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BLOB_GAP, createLayout, PUSH_AIR } from '../../web/layout.js';
-import { coveredMates, dropMoves } from './drop-moves.js';
+import { coveredMates, dropMoves, followersOf } from './drop-moves.js';
 import { drawnGap, flatOutline, outlineOf } from './outlines.js';
 import { crossingPairs, mulberry32 } from './sweep-board.js';
 import { settle } from './sweep-helpers.js';
@@ -84,7 +84,7 @@ function boardOf(rand) {
 }
 
 test('random boards: no drop leaves cards or a cloud too close, moves a bundle it need not, depends on link order, or is moved by a refresh', () => {
-  const faults = { pointer: [], card: [], cloud: [], cross: [], needless: [], order: [], refresh: [] };
+  const faults = { pointer: [], card: [], cloud: [], cross: [], needless: [], order: [], refresh: [], grow: [], split: [] };
   let drops = 0;
   for (let seed = 1; seed <= 3; seed++) {
     const rand = mulberry32(seed);
@@ -113,7 +113,7 @@ test('random boards: no drop leaves cards or a cloud too close, moves a bundle i
         for (const k of now) if (!was.has(k)) (k.startsWith('card') ? faults.card : faults.cloud).push(`${tag}: ${k}`);
         for (const [id, p] of main.after) { nodes.find((m) => m.id === id).x = p.x; nodes.find((m) => m.id === id).y = p.y; }
         const snap = new Map(nodes.map((m) => [m.id, { id: m.id, x: before.get(m.id).x, y: before.get(m.id).y, group: m.group, subgroup: m.subgroup }]));
-        for (const f of dropMoves(snap, nodes, GROUPS, n, coveredMates(nodes, n, main.atRelease)).faults) faults.needless.push(`${tag}: ${f}`);
+        for (const f of dropMoves(snap, nodes, GROUPS, n, coveredMates(nodes, n, main.atRelease), followersOf(nodes, links, n)).faults) faults.needless.push(`${tag}: ${f}`);
         // The same drop with each order of the links must end where the first one did.
         const linksOf = links.filter((l) => l.source === n.id || l.target === n.id);
         if (linksOf.length >= 2) {
@@ -144,6 +144,29 @@ test('random boards: no drop leaves cards or a cloud too close, moves a bundle i
             faults.refresh.push(`${tag}: refresh moved ${m.id} (${m.group}/${m.subgroup}) from ${p.x.toFixed(1)},${p.y.toFixed(1)} to ${m.x.toFixed(1)},${m.y.toFixed(1)}; nearest ${near.o.id} (${near.o.group}/${near.o.subgroup}) gap ${near.gap.toFixed(3)}`);
             break;
           }
+        }
+        // A card grows in a refresh, as when a bundle gains a column, on a layout that has seen the board. The grown board keeps
+        // the air and the crossings it had, and a subgroup that holds no grown card moves only as a whole.
+        const live = createLayout({ reduced: true });
+        live.setGraph(nodes, links, GROUPS);
+        live.separate();
+        settle(live);
+        const liveBefore = positionsOf(nodes);
+        const closeBefore = closeKeys(nodes, liveBefore), crossBefore = crossed(liveBefore);
+        const grew = nodes[Math.floor(rand() * nodes.length)];
+        grew.width += 40 * (1 + Math.floor(rand() * 6));
+        live.setGraph(nodes, links, GROUPS);
+        live.separate();
+        settle(live);
+        const grown = positionsOf(nodes);
+        for (const k of closeKeys(nodes, grown)) if (!closeBefore.has(k)) faults.grow.push(`${tag} grows ${grew.id} to ${grew.width} px: ${k}`);
+        for (const k of crossed(grown)) if (!crossBefore.has(k)) faults.grow.push(`${tag} grows ${grew.id}: new crossing ${k}`);
+        const subs = new Set(nodes.filter((m) => m.group && m.subgroup != null).map((m) => `${m.group}/${m.subgroup}`));
+        for (const key of subs) {
+          const members = nodes.filter((m) => `${m.group}/${m.subgroup}` === key);
+          if (members.includes(grew)) continue;
+          const moves = members.map((m) => [grown.get(m.id).x - liveBefore.get(m.id).x, grown.get(m.id).y - liveBefore.get(m.id).y]);
+          if (moves.some(([x, y]) => Math.hypot(x - moves[0][0], y - moves[0][1]) > MOVE)) faults.split.push(`${tag} grows ${grew.id}: ${key} moved apart`);
         }
       }
     }
