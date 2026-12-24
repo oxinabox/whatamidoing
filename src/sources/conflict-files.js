@@ -9,7 +9,7 @@ import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { join } from 'node:path';
 
-const MIN_GIT = { major: 2, minor: 38 }; // merge-tree --write-tree arrived in 2.38
+const MIN_GIT = { major: 2, minor: 41 }; // git --attr-source, which the merges need, arrived in 2.41
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000; // a clone or an answer not used for this long is removed
 const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 const GIT_TIMEOUT_MS = 120_000; // one git call: a stalled one is stopped, not waited for
@@ -17,14 +17,10 @@ const RESULTS = 'conflict-files.json';
 const OWNER_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\/[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-// A branch name git would take as a ref, kept to a set that never needs a shell or an escape.
-function validBranch(name) {
-  return typeof name === 'string' && name.length <= 200 && /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name)
-    && !name.includes('..') && !name.includes('//') && !/[./]$/.test(name) && !name.endsWith('.lock');
-}
-
 const validItem = (item) => OWNER_NAME.test(item.repo) && Number.isInteger(item.number) && item.number > 0
-  && validBranch(item.base) && SHA.test(item.baseSha ?? '') && SHA.test(item.headSha ?? '');
+  && SHA.test(item.baseSha ?? '') && SHA.test(item.headSha ?? '');
+// The commits are fetched by id into refs of their own, so no branch name is ever used.
+const refspecsOf = (item) => [`+${item.baseSha}:refs/cw/${item.number}/base`, `+${item.headSha}:refs/cw/${item.number}/head`];
 
 const keyOf = (item) => `${item.repo} ${item.baseSha} ${item.headSha}`;
 const cloneDirOf = (dataDir, repo) => join(dataDir, `${repo.replace('/', '__')}.git`);
@@ -154,22 +150,31 @@ export function createConflictFiles({
   }
 
   // A clone is made under a .partial name and renamed when whole, so a stop in between leaves nothing that looks made.
-  // It is made by `git clone`, not `init` and `fetch`: on the same commits, merge-tree gave other answers for some PRs
-  // (5 names where a clone gave 6). The clone takes one branch; the other refs are fetched into it after.
-  async function ensureClone(repo, base, remote) {
+  async function ensureClone(repo) {
     const dir = cloneDirOf(dataDir, repo);
     if (await exists(join(dir, 'HEAD'))) return dir;
     await rm(dir, { recursive: true, force: true });
     await rm(`${dir}.partial`, { recursive: true, force: true });
     await mkdir(dataDir, { recursive: true });
-    const made = await git(['clone', '--bare', '--quiet', '--no-tags', '--filter=blob:none', '--single-branch', '--branch', base, remote, `${dir}.partial`]);
+    const made = await git(['init', '--bare', '--quiet', `${dir}.partial`]);
     if (made.status !== 0) throw new Error('could not make the clone');
     await rename(`${dir}.partial`, dir);
     return dir;
   }
 
+  // The commits of these items, fetched in one request; when that fails, each item alone, so one bad commit keeps only
+  // its own PR from an answer. Returns the items whose commits are there.
+  async function fetchItems(dir, remote, items) {
+    const fetch = (list) => git(['--git-dir', dir, 'fetch', '--quiet', '--no-tags', '--filter=blob:none', remote, ...list.flatMap(refspecsOf)]);
+    if ((await fetch(items)).status === 0) return new Set(items);
+    const there = new Set();
+    for (const item of items) if ((await fetch([item])).status === 0) there.add(item);
+    return there;
+  }
+
+  // The merge is read with the base commit's own .gitattributes: a clone's HEAD may be another branch, or nothing.
   async function mergeFiles(dir, item) {
-    const merged = await git(['--git-dir', dir, 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', item.baseSha, item.headSha]);
+    const merged = await git(['--git-dir', dir, '--attr-source', item.baseSha, 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', item.baseSha, item.headSha]);
     if (merged.status !== 0 && merged.status !== 1) return null; // 1 means files conflict; anything else is an error
     // The answer is the tree id, then each name, each ended by NUL. Anything else is not a whole answer.
     const parts = merged.stdout.split('\0');
@@ -196,15 +201,11 @@ export function createConflictFiles({
   async function workRepo(repo, items) {
     try {
       await onClone(repo, async () => {
-        const dir = await ensureClone(repo, items[0].base, remoteOf(repo));
+        const dir = await ensureClone(repo);
         await touch(dir);
-        const refs = items.flatMap((item) => [
-          `+refs/heads/${item.base}:refs/cw/heads/${item.base}`,
-          `+refs/pull/${item.number}/head:refs/cw/pull/${item.number}`,
-        ]);
-        const fetched = await git(['--git-dir', dir, 'fetch', '--quiet', '--no-tags', '--filter=blob:none', remoteOf(repo), ...new Set(refs)]);
+        const there = await fetchItems(dir, remoteOf(repo), items);
         for (const item of items) {
-          finish(item, fetched.status === 0 ? await mergeFiles(dir, item) : null);
+          finish(item, there.has(item) ? await mergeFiles(dir, item) : null);
         }
       });
     } catch {

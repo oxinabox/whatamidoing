@@ -66,7 +66,33 @@ async function scenario(root) {
   return { remote, start, headSha, baseSha };
 }
 
-const itemOf = (s, extra = {}) => ({ repo: 'acme/rocket', number: 1, base: 'main', baseSha: s.baseSha, headSha: s.headSha, ...extra });
+const itemOf = (s, extra = {}) => ({ repo: 'acme/rocket', number: 1, baseSha: s.baseSha, headSha: s.headSha, ...extra });
+
+// Two bases of one PR's repo that differ only in .gitattributes. The first base sets a union merge driver for a.txt,
+// so the feature's edit and the base's edit on the same line merge with no conflict; the second base has no attributes,
+// so they conflict. The answer depends on which base's attributes are read.
+async function attrRemote(root) {
+  const remote = join(root, 'remote');
+  await mkdir(remote);
+  await git(remote, 'init', '-q', '-b', 'main');
+  await writeFile(join(remote, 'a.txt'), 'one\n');
+  await writeFile(join(remote, '.gitattributes'), 'a.txt merge=union\n');
+  await git(remote, 'add', '-A');
+  await git(remote, 'commit', '-q', '-m', 'start');
+  await git(remote, 'checkout', '-q', '-b', 'feature');
+  await writeFile(join(remote, 'a.txt'), 'feature\n');
+  await git(remote, 'commit', '-q', '-am', 'feature');
+  const headSha = await git(remote, 'rev-parse', 'HEAD');
+  await git(remote, 'update-ref', 'refs/pull/1/head', headSha);
+  await git(remote, 'checkout', '-q', 'main');
+  await writeFile(join(remote, 'a.txt'), 'main\n');
+  await git(remote, 'commit', '-q', '-am', 'main edits a');
+  const withAttributes = await git(remote, 'rev-parse', 'HEAD');
+  await git(remote, 'rm', '-q', '.gitattributes');
+  await git(remote, 'commit', '-q', '-m', 'drop the attributes');
+  const withoutAttributes = await git(remote, 'rev-parse', 'HEAD');
+  return { remote, headSha, withAttributes, withoutAttributes };
+}
 
 // The service, pointed at the local remote for every repo. A file URL, since git takes a bare path as a promisor remote
 // name once a filter is asked for.
@@ -221,11 +247,61 @@ test('with no git at all, every PR has files null and nothing is thrown', async 
   }
 });
 
-test('git older than 2.38 gives files null, and merge-tree is never asked', async () => {
+test('the base commit\'s own .gitattributes decides the merge, not what the clone has checked out', async () => {
+  const root = await tempRoot();
+  try {
+    const r = await attrRemote(root);
+    const service = serviceFor(root, { remote: r.remote });
+    const answers = await service.filesOf([
+      { repo: 'acme/rocket', number: 1, baseSha: r.withAttributes, headSha: r.headSha },
+      { repo: 'acme/rocket', number: 2, baseSha: r.withoutAttributes, headSha: r.headSha },
+    ]);
+    assert.deepEqual(answers, [[], ['a.txt']]);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a base branch that moves on is worked out again, for its new tip', async () => {
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    const old = await gitWrapper(root, { match: '--version', instead: 'echo "git version 2.37.1"; exit 0' });
+    const service = serviceFor(root, s);
+    const [before] = await service.filesOf([itemOf(s)]);
+    assert.deepEqual(before, ['a.txt', 'e.txt', 'r.txt']);
+    await git(s.remote, 'checkout', '-q', 'main');
+    await writeFile(join(s.remote, 'a.txt'), 'feature\n');
+    await git(s.remote, 'commit', '-q', '-am', 'agree with the feature on a');
+    const newBase = await git(s.remote, 'rev-parse', 'HEAD');
+    const [after] = await service.filesOf([itemOf(s, { baseSha: newBase })]);
+    assert.deepEqual(after, ['e.txt', 'r.txt']);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a base branch deleted on the remote does not stop a PR whose commits are still there', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    await git(s.remote, 'checkout', '-q', '--detach');
+    await git(s.remote, 'update-ref', '-d', 'refs/heads/main');
+    const service = serviceFor(root, s);
+    const [files] = await service.filesOf([itemOf(s)]);
+    assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('git older than 2.41 gives files null, and merge-tree is never asked', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const old = await gitWrapper(root, { match: '--version', instead: 'echo "git version 2.40.1"; exit 0' });
     const service = serviceFor(root, s, { gitCommand: old.path });
     assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
     assert.equal(await merges(old), 0);
@@ -252,8 +328,6 @@ test('a repo name, a branch name or a commit id that is not well formed gives nu
     const bad = [
       itemOf(s, { repo: '../rocket' }),
       itemOf(s, { repo: 'acme/rocket/x' }),
-      itemOf(s, { base: '-main' }),
-      itemOf(s, { base: 'a..b' }),
       itemOf(s, { headSha: 'not-a-sha' }),
       itemOf(s, { baseSha: null }),
       itemOf(s, { number: 0 }),
