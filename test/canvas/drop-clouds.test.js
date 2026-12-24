@@ -7,6 +7,8 @@ import { createLayout, FOLLOW } from '../../web/layout.js';
 import { cloudClashes } from './clashes.js';
 import { overlappingPairs } from './sweep-board.js';
 import { settle } from './sweep-helpers.js';
+import { realOutlines } from './outlines.js';
+import { insidePolygon } from '../../web/blobs.js';
 
 const W = 200, H = 110;
 const card = (id, group, x, y, extra = {}) => ({
@@ -147,4 +149,90 @@ test('a linked bundle whose cloud the soft pull carries over another cloud: afte
   assert.ok(Math.abs(d.x - TARGET.x) < 1e-6 && Math.abs(d.y - TARGET.y) < 1e-6, 'the dropped bundle is where it was dropped');
   assert.deepEqual(overlappingPairs(nodes), [], 'cards overlap');
   assert.deepEqual(cloudClashes(nodes, GROUPS), [], 'clouds touch after the drop');
+});
+
+// Far drops: a bundle dropped 1500 px from its group stays where it was dropped, and the cloud it is in grows to hold it.
+const FAR_AT = { x: 600, y: 0 }; // 1500 px from the cards of group D at x = -900
+const bodyOf = (nodes, id) => realOutlines(nodes, GROUPS).find((o) => o.id === id && o.parent == null);
+const at = (nodes, id) => nodes.find((n) => n.id === id);
+
+test('a bundle dropped 1500 px from its group stays where it was dropped, and its group cloud grows to hold it', () => {
+  const nodes = [card('d', 'D', -900, 0), card('e', 'D', -660, 0), ...FAR];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], GROUPS);
+  settle(layout);
+  const widthBefore = bodyOf(nodes, 'D').box.x1 - bodyOf(nodes, 'D').box.x0;
+  dropOn(layout, at(nodes, 'd'), FAR_AT);
+  const d = at(nodes, 'd');
+  assert.ok(Math.abs(d.x - FAR_AT.x) < 1e-6 && Math.abs(d.y - FAR_AT.y) < 1e-6, `d is at ${d.x}, ${d.y}, not where it was dropped`);
+  assert.ok(insidePolygon([d.x, d.y], bodyOf(nodes, 'D').poly), 'the cloud of D holds the dropped bundle');
+  assert.ok(bodyOf(nodes, 'D').box.x1 - bodyOf(nodes, 'D').box.x0 > widthBefore, 'the cloud grew');
+  assert.deepEqual(overlappingPairs(nodes), [], 'cards overlap');
+  assert.deepEqual(cloudClashes(nodes, GROUPS), [], 'clouds touch after the drop');
+});
+
+test('a cluster lying between a far-dropped bundle and its group moves out as a whole, and nothing crosses', () => {
+  const nodes = [card('d', 'D', -900, 0), card('f1', 'F', 380, 0), card('f2', 'F', 80, 0), ...FAR];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], GROUPS);
+  settle(layout);
+  const before = new Map(nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
+  dropOn(layout, at(nodes, 'd'), FAR_AT);
+  assert.ok(insidePolygon([FAR_AT.x, FAR_AT.y], bodyOf(nodes, 'D').poly), 'the cloud of D holds the dropped bundle');
+  const [f1, f2] = ['f1', 'f2'].map((id) => [at(nodes, id).x - before.get(id).x, at(nodes, id).y - before.get(id).y]);
+  assert.ok(Math.abs(f1[0] - f2[0]) < 1e-6 && Math.abs(f1[1] - f2[1]) < 1e-6, 'f1 and f2 moved by different amounts');
+  assert.ok(Math.hypot(f1[0], f1[1]) > 0, 'the cluster moved');
+  assert.deepEqual(overlappingPairs(nodes), [], 'cards overlap');
+  assert.deepEqual(cloudClashes(nodes, GROUPS), [], 'clouds touch after the drop');
+});
+
+test('a subgroup bundle dropped 1500 px from its group: its subgroup cloud holds it, the cluster in between moves out whole, and nothing crosses', () => {
+  const nodes = [card('e', 'D', -900, 0, { subgroup: 'y' }), card('d', 'D', -900, 300, { subgroup: 'x' }), card('f1', 'F', 380, 0), card('f2', 'F', 80, 0), ...FAR];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], GROUPS);
+  settle(layout);
+  const before = new Map(nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
+  dropOn(layout, at(nodes, 'd'), { x: FAR_AT.x, y: 300 });
+  const d = at(nodes, 'd');
+  assert.ok(Math.abs(d.x - FAR_AT.x) < 1e-6 && Math.abs(d.y - 300) < 1e-6, `d is at ${d.x}, ${d.y}, not where it was dropped`);
+  const sub = realOutlines(nodes, GROUPS).filter((o) => o.parent === 'D' && insidePolygon([d.x, d.y], o.poly));
+  assert.equal(sub.length, 1, 'the subgroup cloud of x holds the dropped bundle');
+  const [f1, f2] = ['f1', 'f2'].map((id) => [at(nodes, id).x - before.get(id).x, at(nodes, id).y - before.get(id).y]);
+  assert.ok(Math.abs(f1[0] - f2[0]) < 1e-6 && Math.abs(f1[1] - f2[1]) < 1e-6, 'f1 and f2 moved by different amounts');
+  assert.deepEqual(overlappingPairs(nodes), [], 'cards overlap');
+  assert.deepEqual(cloudClashes(nodes, GROUPS), [], 'clouds touch after the drop');
+});
+
+test('after a far drop, a reload and a refresh with the same board move nothing', () => {
+  const nodes = [card('d', 'D', -900, 0), card('e', 'D', -660, 0), ...FAR];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], GROUPS);
+  settle(layout);
+  dropOn(layout, at(nodes, 'd'), FAR_AT);
+  const dropped = nodes.map((n) => [n.x, n.y]);
+  const again = nodes.map((n) => ({ ...n }));
+  const reloaded = createLayout({ reduced: true });
+  reloaded.setGraph(again, [], GROUPS);
+  reloaded.separate();
+  settle(reloaded);
+  assert.deepEqual(again.map((n) => [n.x, n.y]), dropped, 'the reload moved something');
+  reloaded.setGraph(again, [], GROUPS);
+  reloaded.separate();
+  settle(reloaded);
+  assert.deepEqual(again.map((n) => [n.x, n.y]), dropped, 'the refresh moved something');
+});
+
+test('dragging the far bundle back makes its group cloud small again', () => {
+  const nodes = [card('d', 'D', -900, 0), card('e', 'D', -660, 0), ...FAR];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], GROUPS);
+  settle(layout);
+  const widthAtStart = bodyOf(nodes, 'D').box.x1 - bodyOf(nodes, 'D').box.x0;
+  dropOn(layout, at(nodes, 'd'), FAR_AT);
+  const widthFar = bodyOf(nodes, 'D').box.x1 - bodyOf(nodes, 'D').box.x0;
+  assert.ok(widthFar > widthAtStart, 'the cloud grew for the far bundle');
+  dropOn(layout, at(nodes, 'd'), { x: -900, y: 0 });
+  const widthBack = bodyOf(nodes, 'D').box.x1 - bodyOf(nodes, 'D').box.x0;
+  assert.ok(Math.abs(widthBack - widthAtStart) < 1e-6, `the cloud is ${widthBack} px wide, not ${widthAtStart} px as it was`);
+  assert.deepEqual(cloudClashes(nodes, GROUPS), [], 'clouds touch after the drop back');
 });
