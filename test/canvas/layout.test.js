@@ -233,7 +233,7 @@ test('a drawn card eases towards its place over frames, and a drop sets every ca
   while (layout.step(1000, 16)) frames += 1;
   const goalB = b.x;
   assert.ok(goalB > firstFrame, 'b is pushed further than one frame takes it');
-  assert.equal(goalB, 300 + (200 + PUSH_AIR - 150), 'b is pushed the least it must');
+  assert.ok(Math.abs(goalB - (300 + (200 + PUSH_AIR - 150))) < 1e-3, 'b is pushed the least it must'); // wayOut leaves 1e-6 px of slack
   assert.ok(frames > 2 && frames < 40, `easing took ${frames} frames`);
   assert.equal(a.x, 150, 'the held card is exact, not eased');
   layout.release(a);
@@ -252,10 +252,10 @@ test('a drop while the cards are still easing sets them at their final places, a
   const place = 300 + (200 + PUSH_AIR - 150);
   assert.ok(b.x > 300 && b.x < place, 'b is still easing');
   layout.release(a);
-  assert.equal(layout.placeOf(b).x, place, 'b is at its place at once');
-  assert.deepEqual(saved.b.slice(0, 4), [place, 0, false, 'g/'], 'and saved there');
+  assert.ok(Math.abs(layout.placeOf(b).x - place) < 1e-3, 'b is at its place at once');
+  assert.ok(Math.abs(saved.b[0] - place) < 1e-3 && saved.b[1] === 0 && saved.b[2] === false && saved.b[3] === 'g/', 'and saved there');
   layout.settle();
-  assert.equal(b.x, place, 'and drawn there once the glide ends');
+  assert.ok(Math.abs(b.x - place) < 1e-3, 'and drawn there once the glide ends');
   assert.equal(layout.busy(), false);
 });
 

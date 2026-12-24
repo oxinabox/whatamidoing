@@ -871,6 +871,37 @@ function placePieces(nodes, groups, at, held, follow = []) {
   placeApart(tops, rest, at, rest.filter((p) => p.bundles.some((b) => follow.includes(b))));
 }
 
+// Where every bundle goes when bundle n is dragged to `target` from the places `starts`, and the bundles in `follow` are
+// pulled along. Built like placeAround, and from the starts and the target only: n stays at the target, and in its subgroup
+// (or its body) the others are placed apart round it; then the body's parts round n's part; then the board round the body.
+function placeDrag(nodes, groups, starts, n, target, follow) {
+  const at = new Map(starts);
+  at.set(n, target);
+  const dx = target.x - starts.get(n).x, dy = target.y - starts.get(n).y;
+  // A pulled bundle takes its subgroup along, so the subgroup is not split.
+  for (const f of follow) {
+    const members = f.subgroup == null ? [f] : nodes.filter((m) => m.group === f.group && m.subgroup === f.subgroup);
+    for (const m of members) if (m !== n) at.set(m, { x: starts.get(m).x + FOLLOW * dx, y: starts.get(m).y + FOLLOW * dy });
+  }
+  for (const h of [n, ...follow]) {
+    if (h.group == null) continue;
+    const body = nodes.filter((m) => m.group === h.group);
+    const part = h.subgroup == null ? [h] : body.filter((m) => m.subgroup === h.subgroup);
+    if (h.subgroup != null) {
+      placeApart([shapeOf([h], at, 0, false, true)], part.filter((m) => m !== h).map((m) => shapeOf([m], at, 0, false, true)), at);
+    }
+    const rest = body.filter((m) => !part.includes(m));
+    const inner = [
+      ...subgroupsOf(rest).map((s) => shapeOf(rest.filter((m) => m.subgroup === s), at, SUB_PAD, true)),
+      ...rest.filter((m) => m.subgroup == null).map((m) => shapeOf([m], at, 0, false, true)),
+    ];
+    const held = h.subgroup == null ? shapeOf([h], at, 0, false, true) : shapeOf(part, at, SUB_PAD, true);
+    placeApart([held], inner, at);
+  }
+  placePieces(nodes, groups, at, [n], follow);
+  return at;
+}
+
 // Job B: one bundle moved by hand. Every bundle's place is worked out from where the bundles were when the drag began and
 // where the held bundle is now, never from the last frame: a bundle the held bundle has passed goes back. The held bundle is
 // exact; the drawn bundles ease towards their places, and a drop sets them there at once.
@@ -888,49 +919,15 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
 
   const neighbours = (n) => (adj.get(n.id) ?? []).map((id) => byId.get(id)).filter((m) => m && m !== n);
 
-  // Pushes every bundle that overlaps a bundle in `queue` out of its way, the shortest way, until none overlaps. `fixed`
-  // never moves. A pushed bundle keeps PUSH_AIR from the bundle that pushed it. Returns the bundles pushed.
-  function resolve(queue, fixed, list) {
-    const pushed = new Set();
-    let guard = 0;
-    while (queue.length && guard++ < 20000) {
-      const m = queue.shift();
-      for (const c of list) {
-        if (c === m || !overlaps(m, c)) continue;
-        const [pusher, pushee] = c === fixed ? [c, m] : [m, c];
-        const dx = pushee.x - pusher.x, dy = pushee.y - pusher.y;
-        const ox = (pusher.width + pushee.width) / 2 + PUSH_AIR - Math.abs(dx);
-        const oy = (pusher.height + pushee.height) / 2 + PUSH_AIR - Math.abs(dy);
-        if (ox <= oy) pushee.x += (dx < 0 ? -1 : 1) * ox;
-        else pushee.y += (dy < 0 ? -1 : 1) * oy;
-        pushed.add(pushee);
-        queue.push(pushee);
-      }
-    }
-    return pushed;
-  }
-
-  // The places a drop of `n` at `at` leaves, worked out from the starts alone, so a move gives the same places whatever its
-  // path. The pulled bundles follow FOLLOW of the move and are pushed clear of what they now overlap; then the drop settles
-  // everything. The drawn positions are put back after.
-  function dropPlaces(n, at, pulled) {
-    const drawn = snapOf(nodes);
-    const s0 = starts.get(n);
-    for (const m of nodes) { m.x = starts.get(m).x; m.y = starts.get(m).y; }
-    n.x = at.x; n.y = at.y;
-    for (const f of pulled) { f.x += FOLLOW * (at.x - s0.x); f.y += FOLLOW * (at.y - s0.y); }
-    resolve([n, ...pulled], n, nodes);
-    gatherSubgroups(n, pulled);
-    settleDrop(n, pulled);
-    const places = snapOf(nodes);
-    for (const m of nodes) { m.x = drawn.get(m).x; m.y = drawn.get(m).y; }
-    return places;
-  }
-
   // Works out the drop's places for the drag's pointer and starts easing towards them. Every frame of a drag shows what a
   // drop right there would give, so a release changes no places.
   function applyMove() {
-    goals = dropPlaces(held, target, followers);
+    const drawn = snapOf(nodes);
+    const at = placeDrag(nodes, groups, starts, held, target, followers);
+    for (const m of nodes) { m.x = at.get(m).x; m.y = at.get(m).y; }
+    takeBackNeedless(held);
+    goals = snapOf(nodes);
+    for (const m of nodes) { m.x = drawn.get(m).x; m.y = drawn.get(m).y; }
     held.x = target.x; held.y = target.y;
     easing = true;
     pending = false;
@@ -964,58 +961,6 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     easing = false;
   }
 
-  // What a dropped bundle does to the rest: its piece stays where it was put, and the pieces it touches move aside, as a cloud
-  // drag places them. A dropped bundle with no group, or a cloud it lies in, keeps its place; a bundle with no group that a cloud
-  // now covers moves out. `pulled` are the bundles the drag pulled along: they keep their places, and their clouds are cleared
-  // like any other.
-  // Order: the bodies the drop touches are settled inside first, the dropped bundle's and the pulled bundles' parts held, so
-  // sibling subgroups and loose bundles make room. Then the pieces outside are placed round the bodies as they now are, the
-  // dropped one held. Nothing is settled after that.
-  function settleDrop(n, pulled) {
-    // A bundle alone in its cloud is never pushed bundle by bundle: its piece is placed whole.
-    if (!loneCloudOf(n)) {
-      const before = snapOf(nodes);
-      const pushed = resolve([n], n, nodes);
-      // A subgroup that resolve pushed moves as a whole: the others in it move by the first pushed bundle's push.
-      const done = new Set();
-      for (const p of pushed) {
-        const key = p.subgroup == null ? null : `${p.group}/${p.subgroup}`;
-        if (!key || done.has(key)) continue;
-        done.add(key);
-        const v = [p.x - before.get(p).x, p.y - before.get(p).y];
-        for (const m of nodes) if (m !== n && m !== p && m.group === p.group && m.subgroup === p.subgroup) { m.x = before.get(m).x + v[0]; m.y = before.get(m).y + v[1]; }
-      }
-    }
-    const fixed = [n, ...pulled];
-    // Every body in which anything moved since the drag began (the drag's own pushes, resolve's, the pull's).
-    const shifted = nodes.filter((m) => m.x !== starts.get(m).x || m.y !== starts.get(m).y);
-    const bodies = new Set([...fixed, ...shifted].filter((m) => m.group != null).map((m) => m.group));
-    // Only the dropped bundle is held inside its body: a pulled bundle stays where the pull put it unless it overlaps.
-    for (const g of bodies) settleBodyInside(g, [n]);
-    if (n.group != null) placeOutside(n, [], pulled);
-    // A bundle with no group leaves each body the drop or the pull reached to be placed round it, as a held body.
-    else for (const g of bodies) placeOutside(nodes.find((m) => m.group === g), [n], pulled);
-    floatsOut(n);
-    takeBackNeedless(n);
-  }
-
-  // A subgroup the drag pushed apart is gathered: its bundles go back to where the drag began, or, when the soft pull moved one
-  // of them, they move with that pulled bundle. The dropped bundle is never moved here, so the drop settles the subgroup whole.
-  function gatherSubgroups(n, pulled) {
-    const subs = new Map();
-    for (const m of nodes) {
-      if (m.group == null || m.subgroup == null) continue;
-      const key = `${m.group}/${m.subgroup}`;
-      subs.set(key, [...(subs.get(key) ?? []), m]);
-    }
-    for (const members of subs.values()) {
-      const vs = members.filter((m) => m !== n).map((m) => [m.x - starts.get(m).x, m.y - starts.get(m).y]);
-      if (vs.every((v) => Math.hypot(v[0] - vs[0][0], v[1] - vs[0][1]) < 0.5)) continue;
-      const pull = members.find((m) => pulled.includes(m));
-      const by = pull ? [pull.x - starts.get(pull).x, pull.y - starts.get(pull).y] : [0, 0];
-      for (const m of members) if (m !== n && !pulled.includes(m)) { m.x = starts.get(m).x + by[0]; m.y = starts.get(m).y + by[1]; }
-    }
-  }
 
   // Last step of a drop: each unit of bundles the drop moved (those that moved by one vector) goes back to where it was before
   // the drag, if that touches nothing now. Only movement is taken away, so no overlap comes back. The soft pull's move stays.
@@ -1066,47 +1011,6 @@ export function createLayout({ onEnd = () => {}, reduced = false } = {}) {
     return out;
   }
 
-  // A body settled inside: its parts (each subgroup, each loose bundle) are placed so none crosses or covers a sibling. The
-  // parts holding a `fixed` bundle stay where they are. Only the body's own parts move.
-  function settleBodyInside(group, fixed) {
-    const bundles = nodes.filter((m) => m.group === group);
-    // Only loose bundles and the dropped bundle's own subgroup step aside one by one; a neighbour's subgroup moves as a part below.
-    settleApart(bundles.filter((b) => b.subgroup == null || fixed.some((f) => f.group === b.group && f.subgroup === b.subgroup)), fixed);
-    const parts = partsOf({ bundles, group }).map((p) => ({
-      ...p, forced: true, fixed: p.bundles.some((b) => fixed.includes(b)), dropInto: new Set(),
-    }));
-    placeInOrder(parts, false);
-  }
-
-  // The bundles of one cloud, each settled apart from the others; those in `fixed` stay where they are.
-  function settleApart(bundles, fixed) {
-    placeInOrder(bundles.map((b) => ({ bundles: [b], pad: 0, forced: true, fixed: fixed.includes(b), dropInto: new Set() })), false);
-  }
-
-  // Places the pieces round bundle m, which stays where it is; the bundles in `also` stay too, and `pulled` are free.
-  function placeOutside(m, also, pulled) {
-    const here = new Map(nodes.map((b) => [b, { x: b.x, y: b.y }]));
-    placePieces(nodes, groups, here, [m, ...also], pulled);
-    for (const [b, p] of here) { b.x = p.x; b.y = p.y; }
-  }
-
-  // A bundle alone in its group, or alone in its subgroup: it is placed whole, as its cloud is.
-  function loneCloudOf(m) {
-    if (m.group == null) return false;
-    return nodes.filter((k) => k.group === m.group).length === 1
-      || (m.subgroup != null && nodes.filter((k) => k.group === m.group && k.subgroup === m.subgroup).length === 1);
-  }
-  // After a drop, a bundle with no group that a cloud now covers moves to the free spot nearest its links, as it does at
-  // placement. The dropped bundle stays where it was put.
-  function floatsOut(dropped) {
-    const clouds = [...outlinesOf(nodes, groups).values()];
-    for (const f of nodes) {
-      if (f.group != null || f === dropped || !clouds.some((s) => clash(solidOf([rectOf(f)], 0), s))) continue;
-      const spot = drain(floatSpot(f, nodes.filter((m) => m !== f), clouds, links, { x: f.x, y: f.y })); // the shortest way out of the cloud
-      f.x = spot.x;
-      f.y = spot.y;
-    }
-  }
   // Works out every bundle's place for the cloud drag and starts easing towards it. The held bundles are drawn at the
   // pointer already, and a subgroup that is now far from its group, or near it again, is drawn so at once.
   function applyCloud() {

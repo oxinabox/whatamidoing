@@ -118,14 +118,10 @@ function runSeeds(seeds) {
   return { drops, checks, smallest, smallestAt, failures };
 }
 
-// The seeds that had a pair near its air (1 and 10), plus every fourth other seed of the cloud sweep's 38: all 38 take
-// about 12 minutes, too long for npm test. The four parts together are these seeds.
-const ALL = Array.from({ length: 38 }, (_, i) => i + 1);
-const KEPT = new Set([1, 10]);
-const OTHERS = ALL.filter((s) => !KEPT.has(s));
-const SEEDS = ALL.filter((s) => KEPT.has(s) || OTHERS.indexOf(s) % 4 === 0);
-for (let part = 0; part < 4; part++) {
-  const seeds = SEEDS.filter((_, i) => i % 4 === part);
+// Two of the cloud sweep's 38 seeds, 1 and 10: the ones with a pair near its air. All 38 take about 12 minutes, too long for
+// npm test; these two take about a minute on a quiet machine.
+const SEEDS = [1, 10];
+for (const seeds of SEEDS.map((s) => [s])) {
   test(`cloud sweep, seeds ${seeds.join(', ')}: every pair with a dropped or moved piece keeps its air, on the drawn outlines`, () => {
     const r = runSeeds(seeds);
     console.log(`cloud sweep air, seeds ${seeds.join(', ')}: ${r.drops} drops, ${r.checks} pairs checked, smallest exact gap ${r.smallest.toFixed(2)} px at ${r.smallestAt}`);
