@@ -599,7 +599,7 @@ test('the input order does not matter: reversed tickets and PRs give the same bu
   reversedLinear.data.issues.nodes.reverse();
   const reversedGithub = JSON.parse(JSON.stringify(github));
   reversedGithub.prs.reverse();
-  const built = buildBoard({ github: reversedGithub, linear: reversedLinear, errors: { github: null, linear: null }, now: board.builtAt });
+  const built = buildBoard({ github: reversedGithub, linear: reversedLinear, errors: { github: null, linear: null }, now: board.builtAt }).views.me;
   assert.deepEqual(built.bundles, board.bundles);
   assert.deepEqual(built.bundles.find((x) => x.id === 'ticket:ROCK-104').tickets, ['ticket:ROCK-104', 'ticket:ROCK-105']);
 });

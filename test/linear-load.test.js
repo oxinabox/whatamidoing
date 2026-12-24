@@ -9,7 +9,13 @@ import { createLinearLoader } from '../src/sources/linear-api.js';
 import { readLinear } from '../src/sources/linear.js';
 import { linearSource } from '../src/linear-source.js';
 import { createStore } from '../src/store.js';
-import { buildBoard } from '../src/model/board.js';
+import { buildBoard as buildBoardViews } from '../src/model/board.js';
+
+// The store keeps what its build returns. These tests read the me view, as the board had it before the team view.
+const buildBoard = (args) => {
+  const { views, ...rest } = buildBoardViews(args);
+  return { ...rest, ...views.me };
+};
 
 const KEY = 'key-not-real-0000';
 const fixturePath = fileURLToPath(new URL('./fixtures/linear.json', import.meta.url));

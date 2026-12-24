@@ -1,6 +1,6 @@
 import { prTurn } from './turn.js';
 import { findStacks } from './stacks.js';
-import { chooseGroup, isFinished } from './grouping.js';
+import { chooseGroup, chooseTeamGroup, isFinished } from './grouping.js';
 
 const GROUPS = [
   { id: 'my-in-progress', title: 'My Inprogress/TODO' },
@@ -10,8 +10,21 @@ const GROUPS = [
   { id: 'my-other-prs', title: 'My Other CBH PRs' },
   { id: 'my-done', title: 'My Done' },
 ];
-const GROUP_ORDER = new Map(GROUPS.map((g, i) => [g.id, i]));
-const groupRank = (n) => (n.group === null ? GROUPS.length : GROUP_ORDER.get(n.group));
+const TEAM_GROUPS = [
+  { id: 'team-in-progress', title: 'In Progress/TODO' },
+  { id: 'team-in-review', title: 'In Review' },
+  { id: 'team-sprint-backlog', title: 'Sprint backlog' },
+  { id: 'team-other-prs', title: 'Other CBH PRs' },
+  { id: 'team-done', title: 'Done' },
+];
+const rankOf = (order) => (n) => (n.group === null ? order.size : order.get(n.group));
+
+// Who is mine, for the me view. The team view has nobody mine: a ticket of the viewer's reads like anyone's.
+const whoIsMine = (viewer) => ({
+  ticket: (issue) => isMine(issue, viewer.id),
+  pr: (pr) => !!pr.author && pr.author.login === viewer.login,
+});
+const NOBODY = { ticket: () => false, pr: () => false };
 
 const prIdOf = (pr) => `pr:${pr.repository.nameWithOwner}#${pr.number}`;
 const branchIdOf = (b) => `branch:${b.repository.nameWithOwner}:${b.name}`;
@@ -31,7 +44,7 @@ const blockersOf = (issue) => issue.inverseRelations.nodes.filter((rel) => rel.t
 const groupedPlace = (choice) => ({ ...choice, extra: false });
 const CONTEXT_PLACE = { group: null, subgroup: null, extra: true };
 
-function ticketNode(issue, place, viewerId) {
+function ticketNode(issue, place, isMineTicket) {
   return {
     id: ticketId(issue.identifier),
     kind: 'ticket',
@@ -45,7 +58,7 @@ function ticketNode(issue, place, viewerId) {
     status: issue.state.name,
     statusType: issue.state.type,
     assignee: issue.assignee ? issue.assignee.name : null,
-    mine: isMine(issue, viewerId),
+    mine: isMineTicket(issue),
     priority: issue.priorityLabel,
     labels: issue.labels.nodes,
     description: issue.description,
@@ -73,7 +86,7 @@ function outOfCycleNode(issue, place) {
   };
 }
 
-function prNode(pr, place, viewerLogin) {
+function prNode(pr, place, isMinePr) {
   const repo = pr.repository.nameWithOwner;
   return {
     id: prIdOf(pr),
@@ -87,7 +100,7 @@ function prNode(pr, place, viewerLogin) {
     number: pr.number,
     repo,
     author: pr.author ? pr.author.login : 'ghost',
-    mine: !!pr.author && pr.author.login === viewerLogin,
+    mine: isMinePr(pr),
     description: pr.bodyText,
     labels: pr.labels.nodes,
     comments: pr.comments.totalCount,
@@ -208,10 +221,10 @@ function bundleIndex(bundles) {
   return index;
 }
 
-function chooseGroups(bundles) {
+function chooseGroups(bundles, choose) {
   const groups = new Map();
   for (const bundle of bundles) {
-    const choice = chooseGroup(bundle);
+    const choice = choose(bundle);
     if (choice) groups.set(bundle.id, groupedPlace(choice));
   }
   return groups;
@@ -278,14 +291,14 @@ function bundlesWithPlaces(grouped, groups, context) {
   return [...shown.values()];
 }
 
-function buildNodes(shown, viewer) {
+function buildNodes(shown, who) {
   const nodes = new Map();
   for (const { bundle, place } of shown) {
     for (const issue of bundle.tickets) {
-      const node = bundle.outOfCycle ? outOfCycleNode(issue, place) : ticketNode(issue, place, viewer.id);
+      const node = bundle.outOfCycle ? outOfCycleNode(issue, place) : ticketNode(issue, place, who.ticket);
       nodes.set(node.id, node);
     }
-    for (const pr of bundle.prs) nodes.set(prIdOf(pr), prNode(pr, place, viewer.login));
+    for (const pr of bundle.prs) nodes.set(prIdOf(pr), prNode(pr, place, who.pr));
     for (const branch of bundle.branches) nodes.set(branchIdOf(branch), branchNode(branch, place));
   }
   return nodes;
@@ -329,6 +342,35 @@ function columnsOfBundles(shown) {
   return shown.map(({ bundle }) => columnsOf(bundle)).sort(byId);
 }
 
+// One view: the grouping decides which bundles are shown and where, and everything that follows from it (context, cards,
+// links, column order) is worked out here. `shared` holds what both views read: the bundles, stacks and blockers.
+function buildView(shared, { groups, choose, who }) {
+  const { viewer, cycle, cycleById, bestKnownStateOf, stackLinks, bundles, bundleOf } = shared;
+  const choices = chooseGroups(bundles, choose);
+  const grouped = bundles.filter((bundle) => choices.has(bundle.id));
+
+  // Context reads only the grouped bundles, so context never brings in more context.
+  const context = [
+    ...restOfTheStacks(grouped, stackLinks, bundleOf),
+    ...unfinishedBlockers(grouped, { viewer, cycleById, bestKnownStateOf, bundleOf }),
+    ...ticketsBlockedByGrouped(cycle, { cycleById, groups: choices, bundleOf }),
+  ];
+  const shown = bundlesWithPlaces(grouped, choices, context);
+
+  const nodes = buildNodes(shown, who);
+  const links = buildLinks({ cycle, nodes, stackLinks, bestKnownStateOf });
+  const rank = rankOf(new Map(groups.map((g, i) => [g.id, i])));
+
+  return {
+    groups,
+    bundles: columnsOfBundles(shown),
+    nodes: [...nodes.values()].sort((a, b) => rank(a) - rank(b) || byId(a, b)),
+    links: [...links.values()].sort(byId),
+  };
+}
+
+// The bundles, turns and stacks are worked out once. Each view then groups them: the me view and the team view differ only
+// in the grouping and in who counts as mine.
 export function buildBoard({ github, linear, errors, now }) {
   const viewer = {
     id: linear?.data ? linear.data.viewer.id : null,
@@ -340,22 +382,8 @@ export function buildBoard({ github, linear, errors, now }) {
   const cycleById = new Map(cycle.map((issue) => [ticketId(issue.identifier), issue]));
   const bestKnownStateOf = bestKnownBlockerState(cycle, cycleById);
   const stackLinks = findStacks(prs, branches);
-
   const bundles = makeBundles(viewer, cycle, prs, branches);
-  const bundleOf = bundleIndex(bundles);
-  const groups = chooseGroups(bundles);
-  const grouped = bundles.filter((bundle) => groups.has(bundle.id));
-
-  // Context reads only the grouped bundles, so context never brings in more context.
-  const context = [
-    ...restOfTheStacks(grouped, stackLinks, bundleOf),
-    ...unfinishedBlockers(grouped, { viewer, cycleById, bestKnownStateOf, bundleOf }),
-    ...ticketsBlockedByGrouped(cycle, { cycleById, groups, bundleOf }),
-  ];
-  const shown = bundlesWithPlaces(grouped, groups, context);
-
-  const nodes = buildNodes(shown, viewer);
-  const links = buildLinks({ cycle, nodes, stackLinks, bestKnownStateOf });
+  const shared = { viewer, cycle, cycleById, bestKnownStateOf, stackLinks, bundles, bundleOf: bundleIndex(bundles) };
 
   return {
     builtAt: now,
@@ -363,9 +391,9 @@ export function buildBoard({ github, linear, errors, now }) {
       github: sourceLine(github, errors.github),
       linear: sourceLine(linear, errors.linear),
     },
-    groups: GROUPS,
-    bundles: columnsOfBundles(shown),
-    nodes: [...nodes.values()].sort((a, b) => groupRank(a) - groupRank(b) || byId(a, b)),
-    links: [...links.values()].sort(byId),
+    views: {
+      me: buildView(shared, { groups: GROUPS, choose: chooseGroup, who: whoIsMine(viewer) }),
+      team: buildView(shared, { groups: TEAM_GROUPS, choose: chooseTeamGroup, who: NOBODY }),
+    },
   };
 }
