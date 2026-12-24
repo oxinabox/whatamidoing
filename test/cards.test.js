@@ -384,8 +384,7 @@ test('the points words: 0 is shown, 1 is singular, 3 and 0.5 are plural, 13 is a
 test('the card name says the points once, for 0, 0.5, 1 and 3, and the description does not say them again', () => {
   for (const [estimate, words] of [[0, '0 points'], [0.5, '0.5 points'], [1, '1 point'], [3, '3 points']]) {
     const card = withEstimate('ticket:ROCK-102', estimate);
-    const name = card.getAttribute('aria-label');
-    assert.equal(name.split(words).length - 1, 1, name);
+    assert.equal(card.getAttribute('aria-label'), `Ticket ROCK-102, Show import progress. In Review. ${words}.`, String(estimate));
     assert.doesNotMatch(describedText(card), /point/, String(estimate));
   }
 });
