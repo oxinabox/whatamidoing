@@ -125,6 +125,32 @@ test('pull request labels are not hidden, even with the same name as a hidden la
   assert.deepEqual(labelsOf(board, 'me', 'ROCK-1'), []);
 });
 
+test('a group name that differs in case and spaces still hides its labels', async () => {
+  const hidden = await hiding({ hiddenLabelGroups: [' TRIAGE '] });
+  const board = build([ticket(1, [label('1. needs-more-info', '#f2c94c', { name: 'triage ' }), label('backend')])], hidden);
+  assert.deepEqual(labelsOf(board, 'me', 'ROCK-1'), shown(label('backend')));
+});
+
+test('two labels with the same name, one in a hidden group and one not, leave only the one not in it', async () => {
+  const hidden = await hiding({ hiddenLabelGroups: ['Triage'] });
+  const board = build([ticket(1, [label('bug', '#eb5757', TRIAGE), label('bug', '#bb87ff')])], hidden);
+  assert.deepEqual(labelsOf(board, 'me', 'ROCK-1'), shown(label('bug', '#bb87ff')));
+});
+
+test('a label from an old snapshot, with no group field, is hidden by its own name', async () => {
+  const hidden = await hiding({ hiddenLabels: ['backend'] });
+  const board = build([ticket(1, [{ name: 'backend', color: '#4ea7fc' }, { name: 'ui', color: '#bb87ff' }])], hidden);
+  assert.deepEqual(labelsOf(board, 'me', 'ROCK-1'), [{ name: 'ui', color: '#bb87ff' }]);
+});
+
+test('building the board leaves the snapshot it read exactly as it was', async () => {
+  const hidden = await hiding({ hiddenLabelGroups: ['Triage'] });
+  const linear = linearWith([ticket(1, [triageLabel('3. ready-for-work'), label('backend')])]);
+  const before = structuredClone(linear);
+  buildBoard({ github: null, linear, errors: { github: null, linear: null }, now: NOW, hidden });
+  assert.deepEqual(linear, before);
+});
+
 test('with nothing hidden, every ticket label stays on the board', async () => {
   const hidden = await hiding({});
   const board = build([ticket(1, [triageLabel('3. ready-for-work'), label('backend')])], hidden);
