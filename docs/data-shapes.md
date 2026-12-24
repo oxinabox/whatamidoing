@@ -186,7 +186,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `number` | int | no | |
 | `repo` | string | no | `owner/repo`. |
 | `author` | string | no | Login. A PR whose snapshot author is null shows `ghost`, with `avatarUrl` null. |
-| `mine` | bool | no | Author is the viewer. |
+| `mine` | bool | no | Author is the viewer. In the me view only: always false in the team view. |
 | `description` | string | no | `bodyText`. |
 | `labels` | array of `{ name, color }` | no | |
 | `comments` | int | no | `comments.totalCount`. |
@@ -208,7 +208,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `status` | string | no | State name, such as `In Review`. |
 | `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
 | `assignee` | string or null | yes | Assignee's name. Null means nobody. A blocker outside the cycle has no `assignee` field at all, because its assignee is not known. |
-| `mine` | bool | no | Assignee is the viewer. |
+| `mine` | bool | no | Assignee is the viewer. In the me view only: always false in the team view. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
 | `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. |
 | `description` | string or null | yes | Null only for a blocker outside the cycle. |
@@ -336,7 +336,7 @@ A context bundle is shown whole, and its nodes have `group` null, `subgroup` nul
 
 ### Team view
 
-The team view shows the same bundles and cards, grouped for the whole team, so nothing in it asks who is looking. `chooseTeamGroup(bundle)` in `src/model/grouping.js` answers the team chart's questions in order. The chart is `.village/grouping-chart/team.py`. It shares the questions of the me view that mean the same thing, such as "PR back with author" (the me view's "PR back on me").
+The team view is built from the same snapshots and the same bundles, turns and stacks as the me view, but it is a different selection: it shows every ticket in the current cycle and every open PR, grouped for the whole team, so nothing in it asks who is looking. `chooseTeamGroup(bundle)` in `src/model/grouping.js` answers the team chart's questions in order. The chart is `.village/grouping-chart/team.py`. It shares the questions of the me view that mean the same thing, such as "PR back with author" (the me view's "PR back on me").
 
 - **No ticket in the current cycle?** If the bundle has an open PR: `team-other-prs`, with the PR's repo as subgroup. Otherwise the bundle is not grouped.
 - **Any ticket or PR in progress or still to do?** The same test as the me view.

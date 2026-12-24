@@ -319,7 +319,7 @@ test('team mixed: a ticket that says In Review, whose PR is back with its author
   assert.deepEqual(teamOf(withPrs(t)), { group: 'team-in-progress', subgroup: 'PR back with author' });
 });
 
-test('team mixed: an unassigned to-do linked with an assigned one is In Progress/TODO, Not started', () => {
+test('team mixed, the chooser given one bundle: an unassigned to-do and an assigned one are In Progress/TODO, Not started (the board joins them through a shared PR: see board.test.js)', () => {
   const free = ticket({ state: { name: 'Todo', type: 'unstarted' } });
   const taken = ticket({ identifier: 'ROCK-2', assignee: sam, state: { name: 'Todo', type: 'unstarted' } });
   assert.deepEqual(teamOf(bundle({ tickets: [free, taken] })), { group: 'team-in-progress', subgroup: 'Not started' });

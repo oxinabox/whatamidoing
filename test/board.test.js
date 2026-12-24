@@ -597,19 +597,25 @@ test('team mixed: ROCK-102 and its two PRs, one of them back with its author, ar
   }
 });
 
-test('team: every ticket in the cycle is on the team board exactly once', () => {
+// Every id in every bundle's columns, with its repeats: a card drawn twice in one bundle is counted twice.
+const columnIds = (view) => view.bundles.flatMap((b) => [...b.tickets, ...b.prs]);
+const countOf = (list, id) => list.filter((x) => x === id).length;
+
+test('team: every ticket in the cycle is on the team board exactly once, as a node and as a bundle card', () => {
+  const ids = columnIds(team);
   for (const issue of cycle) {
     const id = `ticket:${issue.identifier}`;
-    assert.equal(team.nodes.filter((n) => n.id === id).length, 1, id);
-    assert.equal(team.bundles.filter((b) => b.tickets.includes(id)).length, 1, id);
+    assert.equal(team.nodes.filter((n) => n.id === id).length, 1, `node ${id}`);
+    assert.equal(countOf(ids, id), 1, `bundle card ${id}`);
   }
 });
 
-test('team: every open PR is on the team board exactly once', () => {
+test('team: every open PR is on the team board exactly once, as a node and as a bundle card', () => {
+  const ids = columnIds(team);
   for (const p of prs) {
     const id = `pr:${p.repository.nameWithOwner}#${p.number}`;
-    assert.equal(team.nodes.filter((n) => n.id === id).length, 1, id);
-    assert.equal(team.bundles.filter((b) => b.prs.includes(id)).length, 1, id);
+    assert.equal(team.nodes.filter((n) => n.id === id).length, 1, `node ${id}`);
+    assert.equal(countOf(ids, id), 1, `bundle card ${id}`);
   }
 });
 
@@ -625,4 +631,17 @@ test('team: every stack link the me board shows is on the team board too, since 
   assert.ok(meStacks.length > 0, 'the fixtures have stacks');
   const teamStacks = new Set(stacks(team));
   assert.deepEqual(meStacks.filter((id) => !teamStacks.has(id)), []);
+});
+
+test('team mixed, on a real board: an unassigned to-do and an assigned one, both attached to one draft PR, are one In progress bundle', () => {
+  const changed = JSON.parse(JSON.stringify(linear));
+  const draft = { sourceType: 'github', title: 'acme/rocket#105', url: 'https://github.com/acme/rocket/pull/105' };
+  for (const identifier of ['ROCK-110', 'ROCK-111']) issueOf(changed.data.issues.nodes, identifier).attachments.nodes.push(draft);
+  const v = buildBoardViews({ github, linear: changed, errors: { github: null, linear: null }, now: NOW }).views.team;
+  const shared = v.bundles.find((b) => b.prs.includes('pr:acme/rocket#105'));
+  assert.ok(shared.tickets.includes('ticket:ROCK-110') && shared.tickets.includes('ticket:ROCK-111'), 'one bundle with both tickets');
+  for (const id of ['ticket:ROCK-110', 'ticket:ROCK-111', 'pr:acme/rocket#105']) {
+    const node = find(v.nodes, (n) => n.id === id, id);
+    assert.deepEqual([node.group, node.subgroup], ['team-in-progress', 'In progress'], id);
+  }
 });

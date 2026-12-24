@@ -776,3 +776,15 @@ test('a pan whose release was lost stops panning', () => {
   held(2, 300, 300, 0, 20);
   assert.equal(root.classList.contains('panning'), false, 'the pan ended');
 });
+
+test('a pan just before the page is hidden is saved then, not left to the pause, so following the other view keeps it', () => {
+  const storage = storageOf();
+  const { canvas, root } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  const before = saved(storage).view;
+  root.dispatchEvent(new FakeEvent('wheel', { deltaX: 0, deltaY: 60, deltaMode: 0, ctrlKey: false, clientX: 10, clientY: 10 }));
+  assert.deepEqual(saved(storage).view, before, 'the pan is not saved yet: the pause has not run out');
+  env.window.dispatchEvent(new FakeEvent('pagehide'));
+  assert.notDeepEqual(saved(storage).view, before, 'the pan is in storage when the page is hidden');
+});

@@ -443,7 +443,7 @@ test('the one tooltip is hidden until the canvas opens it, never takes the point
 });
 
 test('the tooltip is above the status pill, which sits beside the canvas, so it is fixed beside the root too', () => {
-  const statusZ = Number(/\.board-status \{[^}]*z-index: (\d+)/.exec(statusCss)[1]);
+  const statusZ = Number(/\.board-chrome \{[^}]*z-index: (\d+)/.exec(statusCss)[1]); // the chrome is the fixed root of the pill and the switch
   assert.ok(Number(declarationsFor('.card-tip')['z-index']) > statusZ, 'z-index of the tooltip beats the status pill');
   assert.equal(declarationsFor('.card-tip').position, 'fixed', 'a root is its own stacking context; a tooltip beside it is not inside it');
 });

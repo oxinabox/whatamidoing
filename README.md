@@ -38,7 +38,7 @@ LINEAR_API_KEY=your-read-only-key
 
 ## Two views
 
-The board has two views of the same cards.
+The board has two views, built from the same tickets and PRs.
 
 - **Me** (`http://127.0.0.1:8787/`) groups the board around you: your own tickets and PRs first, then what you could review or pick up.
 - **Team** (`http://127.0.0.1:8787/?view=team`) is the same board for anyone, so it does not depend on who is looking. It shows every ticket in the current cycle and every open PR, in five groups: In Progress/TODO, In Review, Sprint backlog, Other CBH PRs and Done. Your own tickets look like anyone's.

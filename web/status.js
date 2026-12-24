@@ -164,7 +164,11 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     if (name === view) link.setAttribute('aria-current', 'page');
     switcher.append(link);
   }
-  box.append(pill, refreshBtn, switcher, details, live);
+  // The switch is beside the box, not in it: the box is the hover area that opens the details, and a pointer moving onto
+  // the switch must not open them. The chrome holds both, and is what the canvas keeps its hints clear of.
+  box.append(pill, refreshBtn, details, live);
+  const chrome = make('div', 'board-chrome');
+  chrome.append(box, switcher);
   refreshBtn.addEventListener('click', refresh);
 
   // The look, the `open` class and aria-expanded all come from `showing()`, so they cannot disagree.
@@ -192,7 +196,7 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
   const sky = make('div', 'status-sky');
   const skyText = make('p', '');
   sky.append(skyText);
-  doc.body.prepend(box, sky);
+  doc.body.prepend(chrome, sky);
 
   function render() {
     const v = statusOf(state, Date.now());
@@ -216,8 +220,8 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     announced = said;
     sky.hidden = !v.sky;
     skyText.textContent = v.sky ?? '';
-    const r = box.getBoundingClientRect();
-    if (size && (r.width !== size.width || r.height !== size.height)) onResize();
+    const r = chrome.getBoundingClientRect();
+    if (size &&(r.width !== size.width || r.height !== size.height)) onResize();
     size = { width: r.width, height: r.height };
   }
   render();
@@ -280,9 +284,9 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     if (taken) await onBoard(r.board);
   }
 
-  // The pill's place on screen, so the canvas keeps its hints clear of it.
+  // The pill's and the switch's place on screen, so the canvas keeps its hints clear of them.
   function rect() {
-    const r = box.getBoundingClientRect();
+    const r = chrome.getBoundingClientRect();
     return { x: r.left, y: r.top, width: r.width, height: r.height };
   }
 
