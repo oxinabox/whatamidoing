@@ -813,10 +813,6 @@ function shapeOf(bundles, at, pad, cloud, loose = false) {
 }
 // Clouds are compared by their drawn shapes, which already grow BLOB_GAP / 2 each, so they touch at no gap; bare bundles keep PUSH_AIR.
 const facing = (a, b) => (a.cloud || b.cloud ? [a.solid, b.solid, 0] : [a.rect, b.rect, PUSH_AIR]);
-const touching = (a, b) => {
-  const [A, B] = facing(a, b);
-  return clash(A, B);
-};
 // Closer than the air the two keep from each other.
 export const crowding = (a, b) => {
   const [A, B, gap] = facing(a, b);
@@ -896,7 +892,8 @@ function placeApart(helds, rest, at, free = []) {
   // The free pieces come first, so the pieces they touch move round them and not the other way about.
   const order = rest.map((q) => [free.includes(q) ? 0 : 1, gapTo(q), off(q), q]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
   for (const p of order.map((v) => v[3])) {
-    if (!free.includes(p) && !moved.some((m) => touching(p, m))) { fixed.push(p); continue; }
+    // Crowding, not touching: touching ignores the air between two bundles, so a piece 3 px from a moved one would stay.
+    if (!free.includes(p) && !moved.some((m) => crowding(p, m))) { fixed.push(p); continue; }
     moved = moved.filter((m) => m !== p);
     const walls = [], seen = new Set();
     let v = [0, 0], now = p;
