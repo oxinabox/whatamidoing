@@ -50,6 +50,7 @@ Names are GitHub's GraphQL names.
 | `repository` | `{ name, nameWithOwner, defaultBranchRef: { name } }` | no | |
 | `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | GitHub's own verdict on the head commit, as on github.com: `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. Nothing in `checks` overrules it. `null` means there is no CI. |
 | `checks` | `{ passed, skipped, failed, failedCount, running, runningCount }` or null | yes | The head commit's checks, see [Checks](#checks). `null` means no CI, or no details: a page of checks failed to load, or could not be read whole. `ci` tells which: a `null` `ci` means no CI. |
+| `conflicts` | `{ base, files, count }` or null | yes | Set when GitHub says the PR conflicts (`mergeable` is `CONFLICTING`), else null, including when GitHub has not worked it out yet. `base` is the base branch. `files` is the sorted paths the PR changes that the base branch has changed since the merge base (at most 100), or null when they could not be worked out. `count` is the full number of those files, or null with `files`. See [Conflicts](#conflicts). |
 | `autoMerge` | bool | no | `true` when GitHub has an auto-merge request on the PR (`autoMergeRequest` is not null). |
 | `timelineItems` | `{ nodes: [...] }` | no | Only the four event types below. May be empty. |
 | `pushes` | array of string | no | Times of pushes to `headRefName`. May be empty. |
@@ -85,6 +86,12 @@ A check run is judged by its conclusion once it is complete, and by its status u
 - Failed: `FAILURE`, `TIMED_OUT`, `CANCELLED`, `ACTION_REQUIRED`, `STARTUP_FAILURE`; state `FAILURE` or `ERROR`. Any state not listed here is failed, so an unknown state never reads as a pass.
 
 A snapshot saved before `checks` existed has no such field. It still loads, and its nodes get `checks` null.
+
+### Conflicts
+
+GitHub says whether a PR conflicts (`mergeable`), not which files. The files are worked out for a conflicting PR only: the merge base comes from the compare API, the changed files from the same compare, and each file counts when its blob at the merge base differs from its blob on the base branch now (a missing file is a state of its own, and a rename also checks its old path). A PR with no conflict makes no extra request. A PR GitHub has not worked out (`UNKNOWN`) is asked once more after the other requests, and has no conflicts if it is still unknown. A PR with 300 or more changed files, or a failed request, keeps its conflict with `files` and `count` null. Git may still merge some of these files by itself, so the tooltip says "changed on both sides".
+
+A snapshot saved before `conflicts` existed has no such field. It still loads, and its nodes get `conflicts` null.
 
 ### Branch
 
@@ -177,6 +184,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `updatedAt` | string | no | |
 | `ci` | string or null | yes | As in the snapshot. |
 | `checks` | object or null | yes | As in the snapshot. |
+| `conflicts` | object or null | yes | As in the snapshot. A card shows its merge conflict icon only when it is not null. |
 | `autoMerge` | bool | no | As in the snapshot. A card shows its auto-merge icon only when it is `true`. |
 | `approved` | bool | no | See [Turn](#turn). |
 | `turn` | string | no | `ready`, `ci-pending`, `ci-failing`, `reviewer`, `author` or `draft`. |

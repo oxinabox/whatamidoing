@@ -80,6 +80,8 @@ const toNode = (pr) => ({
   baseRefName: pr.baseRefName,
   headRefName: pr.headRefName,
   isCrossRepository: pr.isCrossRepository ?? false,
+  mergeable: pr.conflicts ? 'CONFLICTING' : 'MERGEABLE',
+  headRefOid: `HEAD_${pr.number}`,
   author: pr.author,
   comments: { totalCount: pr.comments.totalCount, pageInfo: NO_MORE, nodes: pr.commentAuthors.map((author) => ({ author })) },
   labels: pr.labels,
@@ -94,6 +96,25 @@ const toNode = (pr) => ({
     entries: { pageInfo: NO_MORE, nodes: pr.stack.entries },
   },
 });
+
+// What the fake gives for a conflicting PR's head commit, as the compare API and the blob queries give it: the merge base
+// and the changed files, and a blob id for "commit:path". A path that is not listed is missing there.
+// The fixture's conflicting PR (#121) has the fake data that the fixture's `conflicts` says.
+const FIXTURE_COMPARES = {
+  HEAD_121: {
+    base: 'MB_121',
+    files: [
+      { filename: 'src/api/client.js', status: 'modified' },
+      { filename: 'src/config/defaults.json', status: 'modified' },
+      { filename: 'docs/setup.md', status: 'added' },
+    ],
+  },
+};
+const FIXTURE_BLOBS = {
+  'MB_121:src/api/client.js': 'b1', 'main:src/api/client.js': 'b2',
+  'MB_121:src/config/defaults.json': 'd1', 'main:src/config/defaults.json': 'd1',
+  'main:docs/setup.md': 'm1',
+};
 
 // Hands out the next queued page for a PR, and only if it is asked with the cursor the previous page gave.
 function takePage(queues, id, cursor) {
@@ -194,10 +215,20 @@ function projectTo(query, data) {
   return onlySelected(data, parseSet(query, query.indexOf('{') + 1).items);
 }
 
-function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, failChecks = [], mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} } }) {
-  const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], checkPages: 0, inFlight: 0, maxInFlight: 0 };
+function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize = 100, failRef = null, failChecks = [], mergedPulls = {}, more = { timelines: {}, stacks: {}, comments: {} }, compares = FIXTURE_COMPARES, blobs = FIXTURE_BLOBS, failCompare = false, failBlobs = false }) {
+  const log = { searchFirst: [], branchAsks: [], mergedFirst: [], restPaths: [], compareAsks: [], blobAsks: [], rechecks: [], checkPages: 0, inFlight: 0, maxInFlight: 0 };
   let searchExpect = null;
   const answer = async (query, vars = {}) => {
+    if (query.includes('object(expression:')) {
+      log.blobAsks.push(query.match(/object\(expression:/g).length);
+      if (failBlobs) throw new Error('GitHub answered 502');
+      const found = {};
+      for (const m of query.matchAll(/(b\d+): object\(expression: "((?:[^"\\]|\\.)*)"\)/g)) {
+        const oid = blobs[JSON.parse(`"${m[2]}"`)];
+        found[m[1]] = oid === undefined ? null : { oid };
+      }
+      return { repository: found };
+    }
     if (query.includes('search(')) {
       if (!query.includes('after: $cursor')) throw new Error('search query does not use its cursor');
       const first = Number(query.match(/search\([^)]*first: (\d+)/)[1]);
@@ -216,6 +247,11 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
           nodes: nodes.slice(start, end).map((n) => project(n, selection)),
         },
       };
+    }
+    if (query.includes('nodes(ids') && !query.includes('commits(')) {
+      // The second ask for mergeable: only that field, and the later answer the node has for it.
+      log.rechecks.push(vars.ids);
+      return { nodes: vars.ids.map((id) => { const n = nodes.find((x) => x.id === id); return n && { id, mergeable: n.mergeableLater ?? n.mergeable }; }) };
     }
     if (query.includes('nodes(ids')) {
       if (!FIRST_COMMENTS.test(query)) throw new Error('details query does not ask for the comment fields');
@@ -275,6 +311,13 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     throw new Error(`fake GitHub has no answer for: ${query.slice(0, 60)}`);
   };
   const rest = async (path) => {
+    if (path.includes('/compare/')) {
+      log.compareAsks.push(path);
+      if (failCompare) throw new Error('GitHub answered 502');
+      const c = compares[path.split('...').pop()];
+      if (!c) throw new Error(`fake GitHub has no compare for ${path}`);
+      return { data: { merge_base_commit: { sha: c.base }, files: c.files }, next: null };
+    }
     log.restPaths.push(path);
     log.inFlight += 1;
     log.maxInFlight = Math.max(log.maxInFlight, log.inFlight);
@@ -298,7 +341,8 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     return { data, next };
   };
   // What the code asks for is all the fake gives back, on the list, the branch and every later page.
-  const graphql = async (query, vars = {}) => projectTo(query, await answer(query, vars));
+  // The blob query has aliases, which the projection does not read: its answer is given as it is.
+  const graphql = async (query, vars = {}) => (query.includes('object(expression:') ? answer(query, vars) : projectTo(query, await answer(query, vars)));
   return { graphql, rest, log };
 }
 
@@ -1524,4 +1568,104 @@ test('101 open PRs: both list pages, details in groups of 20, 20, 20, 20, 20 and
   assert.deepEqual(finished, ['PR_100', 'PR_80', 'PR_60', 'PR_40', 'PR_20', 'PR_0']);
   assert.deepEqual(snapshot.prs.map((p) => p.number), nodes.map((n) => n.number));
   assert.deepEqual(snapshot.prs.map((p) => p.pushes), nodes.map(() => ['2026-12-16T10:00:00Z']));
+});
+
+// A PR node as GitHub gives it, with its own number and head commit, and the mergeable answer it gives.
+const prAt = (number, mergeable, extra = {}) => ({ ...toNode(fixture.prs[0]), id: `PR_c${number}`, number, headRefOid: `HEAD_${number}`, mergeable, ...extra });
+const compareOf = (base, files) => ({ base, files });
+const file = (filename, extra = {}) => ({ filename, status: 'modified', ...extra });
+
+test('a conflicting PR lists the files the base changed since the merge base, sorted, with a rename checked by its old path', async () => {
+  const api = fakeGithub({
+    nodes: [prAt(901, 'CONFLICTING')],
+    compares: {
+      HEAD_901: compareOf('MB_901', [
+        file('b.js'), file('a.js'), file('new.js', { status: 'added' }),
+        file('moved.js', { status: 'renamed', previous_filename: 'old.js' }), file('gone.js', { status: 'removed' }), file('same.js'),
+      ]),
+    },
+    blobs: {
+      'MB_901:b.js': 'b1', 'main:b.js': 'b2',
+      'MB_901:a.js': 'a1', 'main:a.js': 'a1',
+      'main:new.js': 'n1',
+      'MB_901:old.js': 'o1', 'main:old.js': 'o2',
+      'MB_901:gone.js': 'g1',
+      'MB_901:same.js': 's1', 'main:same.js': 's1',
+    },
+  });
+
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+  assert.deepEqual(pr.conflicts, { base: 'main', files: ['b.js', 'gone.js', 'moved.js', 'new.js'], count: 4 });
+  assert.deepEqual(api.log.compareAsks, ['/repos/acme/rocket/compare/main...HEAD_901']);
+});
+
+test('the fixture conflicting PR #121 has the files its fake data gives, and the other PRs have no conflicts', async () => {
+  const api = fakeGithub({ nodes: fixture.prs.map(toNode), branches: fixture.branches });
+  const snapshot = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+  const conflicting = snapshot.prs.filter((pr) => pr.conflicts !== null);
+  assert.deepEqual(conflicting.map((pr) => pr.number), [121]);
+  assert.deepEqual(conflicting[0].conflicts, { base: 'main', files: ['docs/setup.md', 'src/api/client.js'], count: 2 });
+});
+
+test('a PR GitHub does not say conflicts gets no conflicts, and no compare or blob is asked for', async () => {
+  const api = fakeGithub({ nodes: [prAt(902, 'MERGEABLE')], compares: {}, blobs: {} });
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+  assert.equal(pr.conflicts, null);
+  assert.deepEqual(api.log.compareAsks, []);
+  assert.deepEqual(api.log.blobAsks, []);
+  assert.deepEqual(api.log.rechecks, []);
+});
+
+test('a PR GitHub has not worked out (UNKNOWN) is asked once more, and counts as conflicting if the answer says so', async () => {
+  const api = fakeGithub({ nodes: [prAt(903, 'UNKNOWN', { mergeableLater: 'CONFLICTING' })], compares: { HEAD_903: compareOf('MB_903', [file('x.js')]) }, blobs: { 'MB_903:x.js': 'x1', 'main:x.js': 'x2' } });
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+  assert.deepEqual(api.log.rechecks, [['PR_c903']]);
+  assert.deepEqual(pr.conflicts, { base: 'main', files: ['x.js'], count: 1 });
+});
+
+test('a PR still UNKNOWN after the second ask has no conflicts and no icon, and is not asked a third time', async () => {
+  const api = fakeGithub({ nodes: [prAt(904, 'UNKNOWN', { mergeableLater: 'UNKNOWN' })], compares: {}, blobs: {} });
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+  assert.equal(pr.conflicts, null);
+  assert.equal(api.log.rechecks.length, 1);
+  assert.deepEqual(api.log.compareAsks, []);
+});
+
+test('a failed compare keeps the conflict with files null, and the other PRs and their data stay', async () => {
+  const api = fakeGithub({
+    nodes: [prAt(905, 'CONFLICTING'), ...fixture.prs.map(toNode)],
+    branches: fixture.branches,
+    compares: { HEAD_905: compareOf('MB_905', [file('x.js')]) },
+    blobs: { 'MB_905:x.js': 'x1', 'main:x.js': 'x2' },
+    failCompare: true,
+  });
+  const snapshot = await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest });
+  const [pr] = snapshot.prs.filter((p) => p.number === 905);
+  assert.deepEqual(pr.conflicts, { base: 'main', files: null, count: null });
+  assert.equal(snapshot.prs.length, fixture.prs.length + 1);
+  assert.deepEqual(snapshot.prs.find((p) => p.number === 121).conflicts, { base: 'main', files: null, count: null });
+});
+
+test('a failed blob request leaves files null too, and the refresh still finishes', async () => {
+  const api = fakeGithub({ nodes: [prAt(906, 'CONFLICTING')], compares: { HEAD_906: compareOf('MB_906', [file('x.js')]) }, blobs: {}, failBlobs: true });
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+  assert.deepEqual(pr.conflicts, { base: 'main', files: null, count: null });
+});
+
+test('a PR with 300 or more changed files is not worked out: files null, and no blob is asked for', async () => {
+  const many = Array.from({ length: 300 }, (_, i) => file(`f${i}.js`));
+  const api = fakeGithub({ nodes: [prAt(907, 'CONFLICTING')], compares: { HEAD_907: compareOf('MB_907', many) }, blobs: {} });
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+  assert.deepEqual(pr.conflicts, { base: 'main', files: null, count: null });
+  assert.deepEqual(api.log.blobAsks, []);
+});
+
+test('more than 100 files keep the first 100 in sorted order and the full count, asked 100 files at a time', async () => {
+  const names = Array.from({ length: 150 }, (_, i) => `f${String(i).padStart(3, '0')}.js`).reverse();
+  const blobs = Object.fromEntries(names.flatMap((n) => [[`MB_908:${n}`, 'o'], [`main:${n}`, 'n']]));
+  const api = fakeGithub({ nodes: [prAt(908, 'CONFLICTING')], compares: { HEAD_908: compareOf('MB_908', names.map((n) => file(n))) }, blobs });
+  const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest })).prs;
+  assert.equal(pr.conflicts.count, 150);
+  assert.deepEqual(pr.conflicts.files, names.slice().sort().slice(0, 100));
+  assert.equal(api.log.blobAsks.length, 2);
 });

@@ -96,6 +96,7 @@ function prNode(pr, place, viewerLogin) {
     updatedAt: pr.updatedAt,
     ci: pr.ci,
     checks: pr.checks ?? null, // a snapshot saved before checks existed has none
+    conflicts: pr.conflicts ?? null, // a snapshot saved before conflicts existed has none
     autoMerge: pr.autoMerge,
     approved: pr.approved,
     turn: pr.turn,

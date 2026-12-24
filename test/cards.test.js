@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { URL } from 'node:url';
-import { initials, renderCard, safeUrl, TURNS } from '../web/cards.js';
+import { conflictLines, initials, renderCard, safeUrl, TURNS } from '../web/cards.js';
 
 // A tiny stand-in for the parts of the DOM that cards.js uses, so these tests call renderCard for real.
 class FakeElement {
@@ -136,6 +136,7 @@ const DRAWN_START = {
   'git-merge': 'M5.45 5.154',
   'file-diff': 'M1 1.75C1 .784',
   comment: 'M1 2.75C1 1.784',
+  alert: 'M6.457 1.047',
 };
 
 function assertDrawn(svg) {
@@ -147,7 +148,7 @@ function assertDrawn(svg) {
 
 test('every state and reviewer mark draws its own Octicon, not a blank', () => {
   const drawn = new Set();
-  for (const id of ['pr:acme/rocket#101', 'pr:acme/rocket#102', 'pr:acme/rocket#103', 'pr:acme/rocket#108', 'branch:acme/rocket:feat/done-thing']) {
+  for (const id of ['pr:acme/rocket#101', 'pr:acme/rocket#102', 'pr:acme/rocket#103', 'pr:acme/rocket#108', 'pr:acme/rocket#121', 'branch:acme/rocket:feat/done-thing']) {
     const card = render(id);
     for (const svg of [...withClass(card, 'state'), ...withClass(card, 'mark')].map((item) => item.children[0])) {
       assertDrawn(svg);
@@ -556,4 +557,93 @@ test('the card code sets text only and paints only with tokens from css/tokens.m
   for (const name of used) assert.ok(listed.has(name), name);
   const rules = cardsCss.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(rules, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|(?<![\w-])(white|black|transparent|red|green|blue|gray|grey|orange)(?![\w-])/i);
+});
+
+// The merge conflict tooltip, as lines. A PR's files come from GitHub's compare, so the lines are checked as text.
+const conflict = (paths, count = paths.length) => ({ base: 'main', files: paths, count });
+const pathsIn = (folder, n, file = 'x.js') => Array.from({ length: n }, (_, i) => `${folder}/${file.replace('x', `x${i}`)}`);
+
+test('the conflict tooltip names the branch first, and with no file list it says only that', () => {
+  assert.deepEqual(conflictLines({ base: 'main', files: null, count: null }), ['Conflicts with main']);
+  assert.deepEqual(conflictLines({ base: 'release/2', files: [], count: 0 }), ['Conflicts with release/2']);
+});
+
+test('1 and 5 files are each listed by path under "Changed on both sides:"', () => {
+  assert.deepEqual(conflictLines(conflict(['a.js'])), ['Conflicts with main', 'Changed on both sides:', 'a.js']);
+  const five = ['src/a.js', 'src/b.js', 'docs/c.md', 'x.json', 'y.ts'];
+  assert.deepEqual(conflictLines(conflict(five)), ['Conflicts with main', 'Changed on both sides:', ...five]);
+});
+
+test('6 files in one folder give the count and one line for that folder', () => {
+  assert.deepEqual(conflictLines(conflict(pathsIn('src/api', 6))), ['Conflicts with main', '6 files changed on both sides:', 'src/api: 6 files']);
+});
+
+test('more than 5 files in 3 folders give one line per folder, biggest first, ties by name', () => {
+  const paths = [...pathsIn('web', 2), ...pathsIn('src/api', 8), ...pathsIn('docs', 2)].reverse();
+  assert.deepEqual(conflictLines(conflict(paths)), [
+    'Conflicts with main', '12 files changed on both sides:', 'src/api: 8 files', 'docs: 2 files', 'web: 2 files',
+  ]);
+});
+
+test('4 folders that all sit in one top-level folder: the top-level folder is shown instead', () => {
+  const paths = ['src/a/x.js', 'src/a/y.js', 'src/b/x.js', 'src/c/x.js', 'src/d/x.js', 'src/d/y.js'];
+  assert.deepEqual(conflictLines(conflict(paths)), ['Conflicts with main', '6 files changed on both sides:', 'src: 6 files']);
+});
+
+test('more folders than 3 at both levels give only the count of files and folders', () => {
+  const sizes = [5, 4, 3, 3, 2, 2, 2, 1, 1];
+  const paths = sizes.flatMap((n, i) => pathsIn(`t${i}/d${i}`, n));
+  assert.equal(paths.length, 23);
+  assert.deepEqual(conflictLines(conflict(paths)), ['Conflicts with main', '23 files in 9 folders changed on both sides']);
+});
+
+test('files in the root are counted under (root)', () => {
+  const paths = ['README.md', 'LICENSE', 'src/a.js', 'src/b.js', 'src/c.js', 'src/d.js'];
+  assert.deepEqual(conflictLines(conflict(paths)), ['Conflicts with main', '6 files changed on both sides:', 'src: 4 files', '(root): 2 files']);
+});
+
+test('a long path keeps its first folder and its whole file name, and shows the middle as an ellipsis', () => {
+  const long = 'packages/alpha/src/components/forms/deep/nested/folder/WidgetSettingsPanel.tsx';
+  const [, , line] = conflictLines(conflict([long]));
+  assert.equal(line, 'packages/…/forms/deep/nested/folder/WidgetSettingsPanel.tsx');
+  assert.ok(line.length <= 60);
+});
+
+test('a file name too long to fit is kept whole, and a short path is not changed', () => {
+  const name = `${'N'.repeat(80)}.js`;
+  const [, , long] = conflictLines(conflict([`a/${name}`]));
+  assert.equal(long, `…/${name}`);
+  assert.deepEqual(conflictLines(conflict(['docs/setup.md'])).slice(2), ['docs/setup.md']);
+});
+
+test('markup-like names are plain text in the lines, never read as markup', () => {
+  const evil = ['<img src=x onerror=alert(1)>.js', 'a/"><script>x</script>.md'];
+  assert.deepEqual(conflictLines(conflict(evil)), ['Conflicts with main', 'Changed on both sides:', ...evil]);
+});
+
+test('a list cut at 100 files gives the count alone, since the folders of the rest are not known', () => {
+  const hundred = pathsIn('src', 100);
+  assert.deepEqual(conflictLines({ base: 'main', files: hundred, count: 150 }), ['Conflicts with main', '150 files changed on both sides']);
+});
+
+test('a PR that conflicts shows an alert icon in the failing red, with its tooltip, and its spoken name says so', () => {
+  const card = render('pr:acme/rocket#121');
+  assert.deepEqual(statesOf(card).find(([icon]) => icon === 'alert'), [
+    'alert', 'Conflicts with main\nChanged on both sides:\ndocs/setup.md\nsrc/api/client.js',
+  ]);
+  assert.equal(withClass(card, 'state--conflict').length, 1);
+  assert.match(card.getAttribute('aria-label'), / CI passing\. Merge conflict\.$/);
+});
+
+test('a PR with no conflicts, or none worked out, shows no conflict icon and its name says nothing of it', () => {
+  for (const conflicts of [null, undefined]) {
+    const node = { ...byId('pr:acme/rocket#121'), conflicts };
+    const card = renderCard(node);
+    assert.ok(!statesOf(card).some(([icon]) => icon === 'alert'));
+    assert.doesNotMatch(card.getAttribute('aria-label'), /conflict/i);
+  }
+});
+
+test('the conflict state uses the failing-CI red, so it reads as a problem', () => {
+  assert.match(cardsCss, /\.state--conflict \{ background: var\(--ci-fail-bg\); color: var\(--ci-fail-ink\); \}/);
 });
