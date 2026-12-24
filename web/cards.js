@@ -87,10 +87,9 @@ function ciLines(state, checks) {
   return lines;
 }
 
-// The merge conflict tooltip. GitHub says that a PR conflicts, not in which files, so the files listed are the ones the PR
-// changes that the base branch has changed too: "changed on both sides". Up to 5 files are listed by path. More than 5
-// are grouped by folder when they sit in at most 3 folders, else by top-level folder, else only counted. Null files
-// (not worked out) or no files leave the base line alone.
+// The merge conflict tooltip: the files git says conflict, from the base line on. Up to 5 files are listed by path. More
+// than 5 are grouped by folder when they sit in at most 3 folders, else by top-level folder, else only counted. A file
+// list cut short (over 100 files) gives its count alone. Null files (not worked out) or no files leave the base line alone.
 const LIST_FILES = 5;
 const FOLDERS = 3;
 const PATH_MAX = 60;
@@ -131,13 +130,13 @@ const folderLines = (folders) => folders.map(([folder, n]) => `${shortPath(folde
 export function conflictLines({ base, files, count }) {
   const lines = [`Conflicts with ${base}`];
   if (!files || !count) return lines;
-  if (files.length < count) return [...lines, `${plural(count, 'file')} changed on both sides`];
-  if (count <= LIST_FILES) return [...lines, 'Changed on both sides:', ...files.map(shortPath)];
+  if (files.length < count) return [...lines, plural(count, 'file')];
+  if (count <= LIST_FILES) return [...lines, 'In:', ...files.map(shortPath)];
   const own = countBy(files, folderOf);
-  if (own.length <= FOLDERS) return [...lines, `${count} files changed on both sides:`, ...folderLines(own)];
+  if (own.length <= FOLDERS) return [...lines, `${count} files:`, ...folderLines(own)];
   const top = countBy(files, topFolderOf);
-  if (top.length <= FOLDERS) return [...lines, `${count} files changed on both sides:`, ...folderLines(top)];
-  return [...lines, `${count} files in ${own.length} folders changed on both sides`];
+  if (top.length <= FOLDERS) return [...lines, `${count} files:`, ...folderLines(top)];
+  return [...lines, `${count} files in ${own.length} folders`];
 }
 
 // What a screen reader hears first: kind, number, title, turn, CI, conflict, approval and auto-merge.

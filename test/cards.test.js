@@ -568,38 +568,38 @@ test('the conflict tooltip names the branch first, and with no file list it says
   assert.deepEqual(conflictLines({ base: 'release/2', files: [], count: 0 }), ['Conflicts with release/2']);
 });
 
-test('1 and 5 files are each listed by path under "Changed on both sides:"', () => {
-  assert.deepEqual(conflictLines(conflict(['a.js'])), ['Conflicts with main', 'Changed on both sides:', 'a.js']);
+test('1 and 5 files are each listed by path under "In:"', () => {
+  assert.deepEqual(conflictLines(conflict(['a.js'])), ['Conflicts with main', 'In:', 'a.js']);
   const five = ['src/a.js', 'src/b.js', 'docs/c.md', 'x.json', 'y.ts'];
-  assert.deepEqual(conflictLines(conflict(five)), ['Conflicts with main', 'Changed on both sides:', ...five]);
+  assert.deepEqual(conflictLines(conflict(five)), ['Conflicts with main', 'In:', ...five]);
 });
 
 test('6 files in one folder give the count and one line for that folder', () => {
-  assert.deepEqual(conflictLines(conflict(pathsIn('src/api', 6))), ['Conflicts with main', '6 files changed on both sides:', 'src/api: 6 files']);
+  assert.deepEqual(conflictLines(conflict(pathsIn('src/api', 6))), ['Conflicts with main', '6 files:', 'src/api: 6 files']);
 });
 
 test('more than 5 files in 3 folders give one line per folder, biggest first, ties by name', () => {
   const paths = [...pathsIn('web', 2), ...pathsIn('src/api', 8), ...pathsIn('docs', 2)].reverse();
   assert.deepEqual(conflictLines(conflict(paths)), [
-    'Conflicts with main', '12 files changed on both sides:', 'src/api: 8 files', 'docs: 2 files', 'web: 2 files',
+    'Conflicts with main', '12 files:', 'src/api: 8 files', 'docs: 2 files', 'web: 2 files',
   ]);
 });
 
 test('4 folders that all sit in one top-level folder: the top-level folder is shown instead', () => {
   const paths = ['src/a/x.js', 'src/a/y.js', 'src/b/x.js', 'src/c/x.js', 'src/d/x.js', 'src/d/y.js'];
-  assert.deepEqual(conflictLines(conflict(paths)), ['Conflicts with main', '6 files changed on both sides:', 'src: 6 files']);
+  assert.deepEqual(conflictLines(conflict(paths)), ['Conflicts with main', '6 files:', 'src: 6 files']);
 });
 
 test('more folders than 3 at both levels give only the count of files and folders', () => {
   const sizes = [5, 4, 3, 3, 2, 2, 2, 1, 1];
   const paths = sizes.flatMap((n, i) => pathsIn(`t${i}/d${i}`, n));
   assert.equal(paths.length, 23);
-  assert.deepEqual(conflictLines(conflict(paths)), ['Conflicts with main', '23 files in 9 folders changed on both sides']);
+  assert.deepEqual(conflictLines(conflict(paths)), ['Conflicts with main', '23 files in 9 folders']);
 });
 
 test('files in the root are counted under (root)', () => {
   const paths = ['README.md', 'LICENSE', 'src/a.js', 'src/b.js', 'src/c.js', 'src/d.js'];
-  assert.deepEqual(conflictLines(conflict(paths)), ['Conflicts with main', '6 files changed on both sides:', 'src: 4 files', '(root): 2 files']);
+  assert.deepEqual(conflictLines(conflict(paths)), ['Conflicts with main', '6 files:', 'src: 4 files', '(root): 2 files']);
 });
 
 test('a long path keeps its first folder and its whole file name, and shows the middle as an ellipsis', () => {
@@ -618,18 +618,18 @@ test('a file name too long to fit is kept whole, and a short path is not changed
 
 test('markup-like names are plain text in the lines, never read as markup', () => {
   const evil = ['<img src=x onerror=alert(1)>.js', 'a/"><script>x</script>.md'];
-  assert.deepEqual(conflictLines(conflict(evil)), ['Conflicts with main', 'Changed on both sides:', ...evil]);
+  assert.deepEqual(conflictLines(conflict(evil)), ['Conflicts with main', 'In:', ...evil]);
 });
 
 test('a list cut at 100 files gives the count alone, since the folders of the rest are not known', () => {
   const hundred = pathsIn('src', 100);
-  assert.deepEqual(conflictLines({ base: 'main', files: hundred, count: 150 }), ['Conflicts with main', '150 files changed on both sides']);
+  assert.deepEqual(conflictLines({ base: 'main', files: hundred, count: 150 }), ['Conflicts with main', '150 files']);
 });
 
 test('a PR that conflicts shows an alert icon in the failing red, with its tooltip, and its spoken name says so', () => {
   const card = render('pr:acme/rocket#121');
   assert.deepEqual(statesOf(card).find(([icon]) => icon === 'alert'), [
-    'alert', 'Conflicts with main\nChanged on both sides:\ndocs/setup.md\nsrc/api/client.js',
+    'alert', 'Conflicts with main\nIn:\ndocs/setup.md\nsrc/api/client.js',
   ]);
   assert.equal(withClass(card, 'state--conflict').length, 1);
   assert.match(card.getAttribute('aria-label'), / CI passing\. Merge conflict\.$/);
