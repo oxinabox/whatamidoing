@@ -888,7 +888,9 @@ export function placeAround(nodes, groups, starts, id, delta, held = heldBy(node
 // The board's pieces placed around the pieces that hold the bundles `held`, which stay where they are.
 // `follow` are bundles the drag pulled: their pieces are placed as free pieces (see placeApart).
 function placePieces(nodes, groups, at, held, follow = []) {
-  const board = piecesOf(nodes, groups).map((p) => shapeOf(p.bundles, at, p.pad, p.kind === 'body'));
+  const pieces = piecesOf(nodes, groups);
+  if (pieces.length < 2) return; // with no other top-level piece, the held one has nothing to be compared with: its outline is not built
+  const board = pieces.map((p) => shapeOf(p.bundles, at, p.pad, p.kind === 'body'));
   const tops = board.filter((p) => p.bundles.some((b) => held.includes(b)));
   const rest = board.filter((p) => !tops.includes(p));
   placeApart(tops, rest, at, rest.filter((p) => p.bundles.some((b) => follow.includes(b))));
@@ -950,10 +952,11 @@ function placeDrag(nodes, groups, starts, n, target, follow) {
 const shapeAt = (p, at) => shapeOf(p.bundles, at, p.pad, p.pad > 0, p.pad === 0);
 function boardShapes(nodes, groups, at) {
   const out = [];
+  const tops = piecesOf(nodes, groups).length; // a body's outline is only compared with other top-level pieces
   for (const g of groups) {
     const body = nodes.filter((m) => m.group === g.id);
     if (!body.length) continue;
-    out.push({ bundles: body, pad: GROUP_PAD });
+    if (tops > 1) out.push({ bundles: body, pad: GROUP_PAD });
     for (const s of subgroupsOf(body)) out.push({ bundles: body.filter((m) => m.subgroup === s), pad: SUB_PAD });
   }
   for (const m of nodes) out.push({ bundles: [m], pad: 0 });
