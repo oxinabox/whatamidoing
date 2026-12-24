@@ -136,7 +136,7 @@ Issue:
 | `updatedAt` | string | no | |
 | `state` | `{ name, type }` | no | `type` is `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
 | `assignee` | `{ id, name, displayName, avatarUrl }` or null | yes | |
-| `labels` | `{ nodes: [{ name, color }] }` | no | |
+| `labels` | `{ nodes: [{ name, color, parent }] }` | no | `parent` is the label's group, `{ name }`, or `null` when it has none. A snapshot saved before groups existed has no `parent` field, which means no group. |
 | `project` | `{ name }` | yes | |
 | `relations` | `{ nodes: [{ type, relatedIssue }] }` | yes | Optional. The board never reads it. |
 | `inverseRelations` | `{ nodes: [{ type, issue }] }` | no | `type` is `blocks` or `related`. A `blocks` entry means `issue` blocks this ticket. |
@@ -210,7 +210,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `assignee` | string or null | yes | Assignee's name. Null means nobody. A blocker outside the cycle has no `assignee` field at all, because its assignee is not known. |
 | `mine` | bool | no | Assignee is the viewer. In the me view only: always false in the team view. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
-| `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. |
+| `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. Labels hidden by `config.json` are left out, and no group is kept. |
 | `description` | string or null | yes | Null only for a blocker outside the cycle. |
 
 A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. It has no `assignee` field, its `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
