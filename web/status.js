@@ -1,6 +1,8 @@
+import { VIEW_LINKS } from './view.js';
+
 // The status pill, top left (bottom left on a narrow window): how old the board is, and what is failing. It makes the
 // page's calls to the board's server and draws every message as text. A failure shows on the pill without a hover.
-// A screen reader hears a change to or from a failure, never the age counting on.
+// A screen reader hears a change to or from a failure, never the age counting on. Beside it, the view switch: Me or Team.
 const NAMES = { github: 'GitHub', linear: 'Linear' };
 const NOUNS = { github: 'pull requests', linear: 'tickets' };
 const SOURCES = ['github', 'linear'];
@@ -77,7 +79,7 @@ function lineOf(name, source, now) {
 // What the pill, its details and the sky say. Pure: the caller gives the state and the time.
 // A notice is something to say that is not a failure (such as "no active cycle"): shown as text in the normal colour.
 // A failure is what the pill names; a notice still shows in the details, even when another source is the failure.
-export function statusOf({ board, down = false, refreshError = null }, now) {
+export function statusOf({ board, view = 'me', down = false, refreshError = null }, now) {
   const sources = board?.sources ?? {};
   const problems = board ? failures(sources, now) : [];
   if (refreshError) problems.push(`Refresh failed. ${refreshError}`);
@@ -95,22 +97,23 @@ export function statusOf({ board, down = false, refreshError = null }, now) {
     lines: board ? SOURCES.map((s) => lineOf(s, sources[s], now)) : [],
     notices,
     errors,
-    sky: board && !board.nodes.length ? `All quiet here: nothing on the board right now.${reason ? ` ${reason}` : ''}` : null,
+    sky: board && !board.views[view].nodes.length ? `All quiet here: nothing on the board right now.${reason ? ` ${reason}` : ''}` : null,
   };
 }
 
-// A board the page can show: a body that is cut short or is not a board is refused, so the old board stays.
-const checked = (board) => {
-  if (!board?.sources || !Array.isArray(board.nodes)) throw new TypeError('not a board');
+// A board the page can show: a body that is cut short or is not a board is refused, so the old board stays. The view on
+// screen must have its nodes, since the page reads them.
+const checked = (board, view) => {
+  if (!board?.sources || !Array.isArray(board.views?.[view]?.nodes)) throw new TypeError('not a board');
   return board;
 };
 
 // The page's status: the pill, the sky line and the calls to the board's server. `onBoard` gets every new board.
 // `onResize` is called when the pill's size changes, so the canvas can move its hints clear of the new size.
-// `pollMs` is how often the board is asked for again; 0 turns the poll off.
-export function createStatus({ doc = document, fetch: get = globalThis.fetch, onBoard, onResize = () => {}, pollMs = POLL_MS }) {
+// `pollMs` is how often the board is asked for again; 0 turns the poll off. `view` is the view on screen: "me" or "team".
+export function createStatus({ doc = document, fetch: get = globalThis.fetch, onBoard, onResize = () => {}, pollMs = POLL_MS, view = 'me' }) {
   // decidedSeq is the number of the latest request that set `down`. Requests are numbered as they are sent.
-  const state = { board: null, decidedSeq: 0, down: false, busy: false, refreshError: null };
+  const state = { board: null, view, decidedSeq: 0, down: false, busy: false, refreshError: null };
   let sent = 0;
   let retry = null;
   let announced = '';
@@ -151,7 +154,17 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
   details.id = 'status-details';
   const live = make('p', 'status-live');
   live.setAttribute('role', 'status');
-  box.append(pill, refreshBtn, details, live);
+  // The view switch: two plain links, so the page loads afresh. The view on screen is the page, and has no hover or click of its own.
+  const switcher = make('nav', 'view-switch');
+  switcher.setAttribute('aria-label', 'Board view');
+  for (const [name, label, href] of VIEW_LINKS) {
+    const link = make('a', 'view-link');
+    link.setAttribute('href', href);
+    link.textContent = label;
+    if (name === view) link.setAttribute('aria-current', 'page');
+    switcher.append(link);
+  }
+  box.append(pill, refreshBtn, switcher, details, live);
   refreshBtn.addEventListener('click', refresh);
 
   // The look, the `open` class and aria-expanded all come from `showing()`, so they cannot disagree.
@@ -217,7 +230,7 @@ export function createStatus({ doc = document, fetch: get = globalThis.fetch, on
     try {
       const res = await get(path, init);
       if (res.status === 503) return { id, building: true };
-      if (res.ok) return { id, board: checked(await res.json()) };
+      if (res.ok) return { id, board: checked(await res.json(), view) };
       const body = await res.json().catch(() => ({}));
       return { id, refused: body.error ?? 'The board could not be built.' };
     } catch {

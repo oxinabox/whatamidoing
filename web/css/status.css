@@ -51,6 +51,29 @@
   line-height: 1;
 }
 .board-status.busy .status-refresh { opacity: 0.6; cursor: progress; }
+/* The view switch looks like the buttons beside it, one row of the same height. The view on screen is bold and
+   underlined, so it does not depend on colour. */
+.board-status .view-switch { flex: none; display: flex; gap: 4px; }
+.board-status .view-link {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--button-ink);
+  background: var(--button-bg);
+  border: var(--button-border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  text-decoration: none;
+}
+.board-status .view-link[aria-current="page"] { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.board-status .view-link:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--focus-halo);
+}
 .status-icon { display: inline-block; }
 @media (prefers-reduced-motion: no-preference) {
   .board-status.busy .status-icon { animation: status-turn 900ms linear infinite; }

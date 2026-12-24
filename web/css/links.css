@@ -59,6 +59,12 @@
 .paint[data-group="could-pick-up"] { fill: var(--group-could-pick-up-bg); }
 .paint[data-group="my-other-prs"] { fill: var(--group-my-other-prs-bg); }
 .paint[data-group="my-done"] { fill: var(--group-my-done-bg); }
+/* The team view's groups take the colours of the me groups they stand for. */
+.paint[data-group="team-in-progress"] { fill: var(--group-my-in-progress-bg); }
+.paint[data-group="team-in-review"] { fill: var(--group-my-in-review-bg); }
+.paint[data-group="team-sprint-backlog"] { fill: var(--group-could-pick-up-bg); }
+.paint[data-group="team-other-prs"] { fill: var(--group-my-other-prs-bg); }
+.paint[data-group="team-done"] { fill: var(--group-my-done-bg); }
 
 /* Titles: candy pills on the outline's top. A group's is yellow, a subgroup's is a small white pill. */
 .blob-title.is-hidden, .blob-title.is-empty, .blob-title.is-crowded { display: none; }

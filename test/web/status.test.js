@@ -14,9 +14,12 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const fresh = (min) => ({ fetchedAt: minsAgo(min), error: null });
 const failing = (fetchedAt, error) => ({ fetchedAt, error });
 // A board built `builtMinsAgo` minutes before `now`. Boards with a later builtAt are newer.
-const boardOf = (sources, nodes = [{ id: 'pr:acme/rocket#101' }], builtMinsAgo = 0) => ({
-  builtAt: minsAgo(builtMinsAgo), sources, nodes, groups: [], links: [],
+const viewOfNodes = (nodes) => ({ nodes, groups: [], bundles: [], links: [] });
+const boardOf = (sources, nodes = [{ id: 'pr:acme/rocket#101' }], builtMinsAgo = 0, teamNodes = nodes) => ({
+  builtAt: minsAgo(builtMinsAgo), sources, views: { me: viewOfNodes(nodes), team: viewOfNodes(teamNodes) },
 });
+// Every link in the pill's box, in order.
+const anchorsOf = (node) => [node, ...node.children.flatMap(anchorsOf)].filter((n) => n.localName === 'a');
 const SERVER_DOWN = "The board's server has stopped. Start it again in your terminal.";
 const NOTICE = 'Linear has no active cycle right now.';
 const settle = () => new Promise((done) => globalThis.setImmediate(done));
@@ -654,4 +657,36 @@ test('status.css and status.js paint only with tokens: no colour literal, no fon
 
 test('the status text is set as text, never as HTML', () => {
   assert.doesNotMatch(js, /innerHTML|insertAdjacentHTML/);
+});
+
+test('the view switch is two links in the pill box, Me to / and Team to /?view=team', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  const anchors = anchorsOf(t.box);
+  assert.deepEqual(anchors.map((a) => [a.textContent, a.getAttribute('href')]), [['Me', '/'], ['Team', '/?view=team']]);
+});
+
+test('the link of the view on screen is marked aria-current="page", and the other is not', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })), { view: 'team' });
+  await t.api.load();
+  assert.deepEqual(anchorsOf(t.box).map((a) => a.getAttribute('aria-current')), [null, 'page']);
+});
+
+test('the Me view marks Me as the page, and Team has no mark', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  assert.deepEqual(anchorsOf(t.box).map((a) => a.getAttribute('aria-current')), ['page', null]);
+});
+
+test('the sky reads the nodes of the view on screen: an empty Team board says so, though Me has cards', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: failing(null, 'HTTP 503') }, [{ id: 'pr:acme/rocket#101' }], 0, [])), { view: 'team' });
+  await t.api.load();
+  assert.equal(t.sky.hidden, false);
+  assert.match(t.sky.textContent, /^All quiet here: nothing on the board right now\./);
+});
+
+test('a body with no views is not a board: the page keeps the one on screen', async () => {
+  const t = setup(() => reply({ builtAt: minsAgo(0), sources: { github: fresh(2), linear: fresh(2) }, nodes: [] }));
+  await t.api.load();
+  assert.equal(t.onBoard.mock.callCount(), 0);
 });

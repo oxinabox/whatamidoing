@@ -461,7 +461,7 @@ export function takeNext(queue, placed, links) {
 }
 
 // Job A: the whole board, level by level. Yields between ticks, so the caller can stop at any frame.
-function* placeBoard(list, links, groups) {
+function* placeBoard(list, links, groups, centre) {
   const items = list.map((n) => ({
     n, id: n.id, x: 0, y: 0, bx: 0, by: 0, width: n.width, height: n.height, group: n.group, sub: n.subgroup ?? '',
   }));
@@ -506,9 +506,9 @@ function* placeBoard(list, links, groups) {
     return s;
   });
   groupIds.forEach((gid, k) => {
-    const at = gid === CENTRE_GROUP ? { x: 0, y: 0 } : seededSpot(k, 900, gid);
+    const at = gid === centre ? { x: 0, y: 0 } : seededSpot(k, 900, gid);
     gSolids[k].x = at.x; gSolids[k].y = at.y;
-    gSolids[k].fixed = gid === CENTRE_GROUP;
+    gSolids[k].fixed = gid === centre;
   });
   const gIndex = new Map(groupIds.map((gid, k) => [gid, k]));
   const gPairs = [];
@@ -935,7 +935,7 @@ export function placeAround(nodes, groups, away, starts, id, delta) {
 // where the held bundle is now, never from the last frame: a bundle the held bundle has passed goes back. The held bundle is
 // exact; the drawn bundles ease towards their places, and a drop sets them there at once.
 // A cloud drag (holdBlob) works its places out the same way, with placeAround, and only its drawing eases after a drop.
-export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds = [] } = {}) {
+export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds = [], centre = CENTRE_GROUP } = {}) {
   let nodes = [], links = [], groups = [], byId = new Map(), adj = new Map();
   let away = new Set(awayIds); // the away subgroups, as "group/sub"
   let job = null; // the placement in progress: a generator
@@ -1209,7 +1209,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     },
     // Job A: place the bundles from nothing. Runs in slices from step(), and the bundles are not seen until it is done.
     placeAll(list = nodes) {
-      job = placeBoard(list, links, groups);
+      job = placeBoard(list, links, groups, centre);
     },
     // Job A with the caller's own placing: a generator, run in slices from step() in the same way.
     run(next) {

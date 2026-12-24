@@ -63,8 +63,9 @@ function outlineSpots(card, column, grow) {
   return spots;
 }
 
-export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null }) {
-  const store = createPositionStore(storage);
+// `centre` is the group placed in the middle; `storageKey` is where the saved places go. Both are set per view by the page.
+export function createCanvas({ root, renderCard, createLinks, createBlobs, storage, reduced = false, reserved = () => null, centre = CENTRE_GROUP, storageKey }) {
+  const store = createPositionStore(storage, storageKey);
   const saved = store.load();
   // Open tabs share one saved layout. `known` is each bundle's record as this tab has it, so it can tell what it has
   // changed itself. `seen` is what storage last showed this tab, so it can tell what another tab has changed.
@@ -121,7 +122,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   root.append(world, controls);
   const tip = createTip(root); // the one tooltip, beside the root so it is above the status pill too
 
-  const layout = createLayout({ onEnd: settled, reduced });
+  const layout = createLayout({ onEnd: settled, reduced, centre });
   const blobs = createBlobs(blobLayer, { titles: titleLayer });
   const lines = createLinks(lineLayer, { onFollow: followLink, front: frontLayer });
   const minimap = createMinimap(controls, { onMove: centreAt });
@@ -365,7 +366,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   function startView() {
     if (viewSet || !items.size) return;
     const nodes = [...items.values()].map(({ node }) => node);
-    const lead = groups.find((g) => g.id === CENTRE_GROUP && nodes.some((n) => n.group === g.id))
+    const lead = groups.find((g) => g.id === centre && nodes.some((n) => n.group === g.id))
       ?? groups.find((g) => nodes.some((n) => n.group === g.id));
     const rs = lead ? nodes.filter((n) => n.group === lead.id).map(rectOf) : [];
     if (rs.length) view = centreRect(unionOf(rs), 1, size());
