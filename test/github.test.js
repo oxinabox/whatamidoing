@@ -253,7 +253,14 @@ function fakeGithub({ nodes, issueCount, branches = [], activity = {}, pageSize 
     if (query.includes('nodes(ids') && !query.includes('commits(')) {
       // The second ask for mergeable: only that field, and the later answer the node has for it.
       log.rechecks.push(vars.ids);
-      return { nodes: vars.ids.map((id) => { const n = nodes.find((x) => x.id === id); return n && { id, mergeable: n.mergeableLater ?? n.mergeable }; }) };
+      // The later state of each node: any of these may have changed since the listing (the *Later fields).
+      return { nodes: vars.ids.map((id) => { const n = nodes.find((x) => x.id === id); return n && {
+        id,
+        state: n.stateLater ?? n.state,
+        headRefOid: n.headLater ?? n.headRefOid,
+        baseRefName: n.baseLater ?? n.baseRefName,
+        mergeable: n.mergeableLater ?? n.mergeable,
+      }; }) };
     }
     if (query.includes('nodes(ids')) {
       if (!FIRST_COMMENTS.test(query)) throw new Error('details query does not ask for the comment fields');
@@ -1626,6 +1633,22 @@ test('a PR still UNKNOWN after the second ask has no conflicts and no icon, and 
   assert.equal(api.log.rechecks.length, 1);
   assert.deepEqual(files.log.asks, []);
 });
+
+// The answer to the second ask counts only for the PR as it was listed: same open PR, same head, same base.
+for (const [label, extra] of [
+  ['had its head move', { headLater: 'HEAD_NEW' }],
+  ['was closed', { stateLater: 'CLOSED' }],
+  ['had its base changed', { baseLater: 'release' }],
+]) {
+  test(`an UNKNOWN PR that ${label} before the second ask stays UNKNOWN, and git is not asked`, async () => {
+    const files = fakeFiles({ HEAD_915: ['x.js'] });
+    const api = fakeGithub({ nodes: [prAt(915, 'UNKNOWN', { mergeableLater: 'CONFLICTING', ...extra })] });
+    const [pr] = (await fetchGithub({ org: 'acme', graphql: api.graphql, rest: api.rest, conflictFiles: files })).prs;
+    assert.equal(api.log.rechecks.length, 1);
+    assert.equal(pr.conflicts, null);
+    assert.deepEqual(files.log.asks, []);
+  });
+}
 
 test('a git service that fails keeps each conflict with files null, and the other PRs and their data stay', async () => {
   const api = fakeGithub({ nodes: [prAt(905, 'CONFLICTING'), ...fixture.prs.map(toNode)], branches: fixture.branches });

@@ -9,7 +9,7 @@ const CI_STATE = { SUCCESS: 'SUCCESS', FAILURE: 'FAILURE', ERROR: 'FAILURE', PEN
 const ITEM_TYPES = 'PULL_REQUEST_REVIEW, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, REVIEW_REQUESTED_EVENT';
 const CONFLICT_LIST = 1000; // paths kept per PR: the count still holds the full number
 const TIP_GROUP = 20; // base branches per tips request, one alias each
-const RECHECK = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id mergeable } } }`;
+const RECHECK = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id state headRefOid baseRefName mergeable } } }`;
 
 const timeline = (after = '') => `timelineItems(first: 100${after}, itemTypes: [${ITEM_TYPES}]) {
   pageInfo { hasNextPage endCursor }
@@ -494,7 +494,9 @@ async function tipsOf(soft, prs) {
   return tips;
 }
 
-// A PR GitHub has not worked out yet is asked once more, in groups. Still unknown, it has no conflicts and no icon.
+// A PR GitHub has not worked out yet is asked once more, in groups. The answer counts only if the PR is still the same
+// open PR as listed (same head and base); otherwise it stays unknown until the next refresh. Still unknown, it has no
+// conflicts and no icon.
 async function recheckUnknown(graphql, prs, facts) {
   const unknown = prs.filter((pr) => pr.mergeable === 'UNKNOWN');
   const groups = [];
@@ -503,7 +505,10 @@ async function recheckUnknown(graphql, prs, facts) {
     try {
       const nodes = await graphql(RECHECK, { ids: group.map((pr) => facts.get(pr).id) }, (data) => data.nodes);
       group.forEach((pr, i) => {
-        if (nodes[i]?.id === facts.get(pr).id) pr.mergeable = nodes[i].mergeable;
+        const node = nodes[i];
+        const fact = facts.get(pr);
+        const same = node?.id === fact.id && node.state === 'OPEN' && node.headRefOid === fact.headRefOid && node.baseRefName === pr.baseRefName;
+        if (same) pr.mergeable = node.mergeable;
       });
     } catch {
       // Still unknown: the PR keeps no conflicts.
