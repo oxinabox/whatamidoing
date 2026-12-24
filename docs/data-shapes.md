@@ -50,6 +50,8 @@ Names are GitHub's GraphQL names.
 | `repository` | `{ name, nameWithOwner, defaultBranchRef: { name } }` | no | |
 | `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | GitHub's own verdict on the head commit, as on github.com: `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. Nothing in `checks` overrules it. `null` means there is no CI. |
 | `checks` | `{ passed, skipped, failed, failedCount, running, runningCount }` or null | yes | The head commit's checks, see [Checks](#checks). `null` means no CI, or no details: a page of checks failed to load, or could not be read whole. `ci` tells which: a `null` `ci` means no CI. |
+| `mergeable` | `MERGEABLE`, `CONFLICTING` or `UNKNOWN` | no | GitHub's own answer on whether the PR merges. `UNKNOWN` is asked once more at the end of the refresh. The turn uses only `CONFLICTING`, on an approved PR. |
+| `conflicts` | `{ base, files, count }` or null | yes | Set when GitHub says the PR conflicts (`mergeable` is `CONFLICTING`), else null, including when GitHub has not worked it out yet. `base` is the base branch. `files` is the sorted paths git says conflict (at most 1000), or null when git has not answered yet or failed. `count` is the full number of those files, or null with `files`. See [Conflicts](#conflicts). |
 | `autoMerge` | bool | no | `true` when GitHub has an auto-merge request on the PR (`autoMergeRequest` is not null). |
 | `timelineItems` | `{ nodes: [...] }` | no | Only the four event types below. May be empty. |
 | `pushes` | array of string | no | Times of pushes to `headRefName`. May be empty. |
@@ -85,6 +87,14 @@ A check run is judged by its conclusion once it is complete, and by its status u
 - Failed: `FAILURE`, `TIMED_OUT`, `CANCELLED`, `ACTION_REQUIRED`, `STARTUP_FAILURE`; state `FAILURE` or `ERROR`. Any state not listed here is failed, so an unknown state never reads as a pass.
 
 A snapshot saved before `checks` existed has no such field. It still loads, and its nodes get `checks` null.
+
+### Conflicts
+
+GitHub says whether a PR conflicts (`mergeable`), not which files. The files come from git: for each conflicting PR, `git merge-tree --write-tree` merges the base branch's current tip with the PR's head commit, and the paths git reports are the files. Each repo has one blobless bare clone under `data/conflicts/<owner>/<name>.git`, which holds only the commits it needs (each base and head commit, fetched by id); it is never checked out. The answers are kept in `data/conflicts/answers.json`. Git's answers are kept by repo and by the base and head commit ids, so a PR whose commits did not change gets no git work, and the kept answers survive a restart. A clone is made again when it is asked for and has had no successful fetch and merge for a day. A clone not used for 30 days is removed; the sweep touches only `data/conflicts/`, and never a clone a job is using. Git runs at most 4 processes at once, and never two jobs on one clone. A refresh waits at most 3 seconds for git; a PR still being worked out has `files` null and gets its files on a later refresh. Git version 2.41 or later is needed (`merge-tree --write-tree`, and `--attr-source` so the base commit's own attributes decide the merge); without it, or on a failed git call, `files` and `count` are null. A PR with no conflict makes no git work and no extra request. A PR GitHub has not worked out (`UNKNOWN`) is asked once more after the other requests; the answer counts only if the PR is still open with the same head and base, and it has no conflicts if it is still unknown. The list keeps 1000 paths at most; `count` is the full number. Folder lines in the tooltip are shown up to 1000 files. Git's token is passed only in its environment, never in arguments or in the clone's config.
+
+A repo's clone is made with `git clone --filter=blob:none --single-branch` rather than `init` and `fetch`: on the same commits, the `init` clone gave different merge answers for some PRs.
+
+A snapshot saved before `conflicts` existed has no such field. It still loads, and its nodes get `conflicts` null.
 
 ### Branch
 
@@ -177,6 +187,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `updatedAt` | string | no | |
 | `ci` | string or null | yes | As in the snapshot. |
 | `checks` | object or null | yes | As in the snapshot. |
+| `conflicts` | object or null | yes | As in the snapshot. A card shows its merge conflict icon only when it is not null. |
 | `autoMerge` | bool | no | As in the snapshot. A card shows its auto-merge icon only when it is `true`. |
 | `approved` | bool | no | See [Turn](#turn). |
 | `turn` | string | no | `ready`, `ci-pending`, `ci-failing`, `reviewer`, `author` or `draft`. |
@@ -257,7 +268,7 @@ A `blocked-by` link exists when both tickets are shown and the blocked one is un
 Any other pair leaves the state unchanged. In particular, a push while `reviewer` holds the turn keeps it with the reviewer. Fixture `pr:acme/rocket#106` covers this.
 
 5. `approved` is true when the final state is `approved` and `isDraft` is false.
-6. If `approved`, the turn comes from CI: `SUCCESS` or null is `ready`, `PENDING` is `ci-pending`, `FAILURE` is `ci-failing`.
+6. If `approved` and `mergeable` is `CONFLICTING`, the turn is `author`, whatever CI says: an approved PR that cannot merge waits for its author. `approved` stays true. `UNKNOWN` and a missing `mergeable` are no conflict. Otherwise, if `approved`, the turn comes from CI: `SUCCESS` or null is `ready`, `PENDING` is `ci-pending`, `FAILURE` is `ci-failing`.
 7. Otherwise the turn is the final state: `reviewer` or `author`.
 
 ### Reviews

@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { createGithubClient } from '../src/sources/github-client.js';
 import { fetchGithub } from '../src/sources/github.js';
+import { createConflictFiles } from '../src/sources/conflict-files.js';
+import { installShutdown } from '../src/shutdown.js';
 import { linearSource } from '../src/linear-source.js';
 import { buildBoard } from '../src/model/board.js';
 import { browserEnv } from '../src/browser.js';
@@ -51,15 +53,28 @@ async function main() {
   const org = process.env.WHATAMIEVENDOING_ORG;
   if (!org) throw new Error('Set WHATAMIEVENDOING_ORG to the GitHub organisation to watch, in the environment or in .env.');
 
-  const { graphql, rest } = createGithubClient({ token: await githubToken(), fetch: globalThis.fetch });
+  const token = await githubToken();
+  const { graphql, rest } = createGithubClient({ token, fetch: globalThis.fetch });
+  // The clones and saved file lists live in data/, which git ignores.
+  const conflictFiles = createConflictFiles({ dataDir: join(root, 'data'), token });
+  // Installed before the first refresh, which may start git: Ctrl+C then stops that git too.
+  let server = null;
+  installShutdown({
+    target: process,
+    stop: async () => {
+      await conflictFiles.close();
+      if (server) await server.close();
+      process.exit(0);
+    },
+  });
   const store = createStore({
-    loadGithub: () => fetchGithub({ org, graphql, rest }),
+    loadGithub: () => fetchGithub({ org, graphql, rest, conflictFiles }),
     loadLinear,
     build: buildBoard,
     intervalMs: refreshMs,
   });
 
-  const server = await startServer({ port, store, webDir }).catch((error) => {
+  server = await startServer({ port, store, webDir }).catch((error) => {
     if (error.code !== 'EADDRINUSE') throw error;
     throw new Error(`Port ${port} is already in use. Pass --port with another number.`);
   });
@@ -71,6 +86,7 @@ async function main() {
     console.log(`Board at ${server.url}. It refreshes every 5 minutes. Press Ctrl+C to stop.`);
     if (!values['no-open']) openBrowser(server.url);
   } catch (error) {
+    await conflictFiles.close();
     await server.close();
     throw error;
   }

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chooseGroup } from '../src/model/grouping.js';
+import { prTurn } from '../src/model/turn.js';
 
 const viewer = { id: 'usr_me', login: 'me-user' };
 const me = { id: 'usr_me', name: 'Me' };
@@ -230,4 +231,16 @@ test('mixed: a draft and a waiting PR on the same ticket of mine are in progress
   const waiting = pr({ url: 'https://github.com/acme/rocket/pull/3', author: { login: 'me-user' } });
   const t = ticket({ assignee: me, state: inProgress, prs: [draft, waiting] });
   assert.deepEqual(chooseGroup(bundle({ tickets: [t], prs: t.prs })), { group: 'my-in-progress', subgroup: 'In progress' });
+});
+
+test('an approved PR that conflicts, of mine in the cycle, is PR back on me: the turn alone decides it', () => {
+  const turned = prTurn({
+    number: 1, isDraft: false, ci: 'SUCCESS', mergeable: 'CONFLICTING', author: { __typename: 'User', login: 'me-user' },
+    timelineItems: { nodes: [{ __typename: 'ReviewRequestedEvent', createdAt: '2026-01-01T10:01:00Z' }, { __typename: 'PullRequestReview', submittedAt: '2026-01-01T10:05:00Z', state: 'APPROVED', author: { __typename: 'User', login: 'kim', avatarUrl: null } }] },
+    pushes: [],
+  });
+  const open = { ...pr({ turn: turned.turn, reviews: [] }), url: 'https://github.com/acme/rocket/pull/1', author: { login: 'me-user' } };
+  const t = ticket({ assignee: me, state: inProgress, prs: [open] });
+  assert.equal(turned.turn, 'author');
+  assert.deepEqual(chooseGroup(bundle({ tickets: [t], prs: [open] })), { group: 'my-in-progress', subgroup: 'PR back on me' });
 });

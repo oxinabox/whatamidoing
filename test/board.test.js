@@ -517,3 +517,14 @@ test('a context ticket does not bring in the stack of its PR: PR 8 is not shown'
   assert.equal(nodeNamed(built, 'pr:acme/rocket#7').extra, true);
   assert.equal(nodeNamed(built, 'pr:acme/rocket#8'), undefined);
 });
+
+test('a PR node carries its conflicts as the snapshot has them, and null for a snapshot saved before conflicts existed', () => {
+  const conflicts = { base: 'main', files: ['docs/setup.md'], count: 1 };
+  const withOne = { ...github, prs: github.prs.map((pr) => (pr.number === 121 ? { ...pr, conflicts } : pr)) };
+  const built = buildBoard({ github: withOne, linear, errors: { github: null, linear: null }, now: NOW });
+  const node = built.nodes.find((n) => n.id === 'pr:acme/rocket#121');
+  assert.deepEqual(node.conflicts, conflicts);
+  const older = { ...github, prs: github.prs.map((pr) => ({ ...pr, conflicts: undefined })) };
+  const built2 = buildBoard({ github: older, linear, errors: { github: null, linear: null }, now: NOW });
+  assert.ok(built2.nodes.filter((n) => n.kind === 'pr').every((n) => n.conflicts === null));
+});

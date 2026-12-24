@@ -23,6 +23,8 @@ const OCTICONS = {
   'git-merge': ['M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z'],
   'file-diff': ['M1 1.75C1 .784 1.784 0 2.75 0h7.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16H2.75A1.75 1.75 0 0 1 1 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V4.664a.25.25 0 0 0-.073-.177l-2.914-2.914a.25.25 0 0 0-.177-.073ZM8 3.25a.75.75 0 0 1 .75.75v1.5h1.5a.75.75 0 0 1 0 1.5h-1.5v1.5a.75.75 0 0 1-1.5 0V7h-1.5a.75.75 0 0 1 0-1.5h1.5V4A.75.75 0 0 1 8 3.25Zm-3 8a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1-.75-.75Z'],
   comment: ['M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z'],
+  // Octicons has no merge conflict icon, so this is its closest: the filled alert, a warning sign.
+  alert: ['M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575ZM8 5a.75.75 0 0 0-.75.75v2.5a.75.75 0 0 0 1.5 0v-2.5A.75.75 0 0 0 8 5Zm1 6a1 1 0 1 0-2 0 1 1 0 0 0 2 0Z'],
 };
 
 export const TURNS = {
@@ -85,12 +87,64 @@ function ciLines(state, checks) {
   return lines;
 }
 
-// What a screen reader hears first: kind, number, title, turn, CI and approval.
+// The merge conflict tooltip: the files git says conflict, from the base line on. Up to 5 files are listed by path. More
+// than 5 are grouped by folder when they sit in at most 3 folders, else by top-level folder, else only counted. A file
+// list cut short (over 1000 files) gives its count alone. Null files (not worked out) or no files leave the base line alone.
+const LIST_FILES = 5;
+const FOLDERS = 3;
+const PATH_MAX = 60;
+const ROOT = '(root)';
+const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const folderOf = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ROOT);
+const topFolderOf = (path) => (path.includes('/') ? path.slice(0, path.indexOf('/')) : ROOT);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// A long path keeps its first folder and its whole file name; the folders between them become an ellipsis.
+// shortcut: the middle is cut at whole folders, so a path with one huge folder name stays long. Upgrade if that shows.
+function shortPath(path) {
+  if (path.length <= PATH_MAX || !path.includes('/')) return path;
+  const parts = path.split('/');
+  const name = parts.pop();
+  let tail = name;
+  for (let i = parts.length - 1; i >= 1; i -= 1) {
+    const next = `${parts[i]}/${tail}`;
+    if (`${parts[0]}/\u2026/${next}`.length > PATH_MAX) break;
+    tail = next;
+  }
+  const kept = parts.length >= 2 ? `${parts[0]}/\u2026/${tail}` : `\u2026/${tail}`;
+  return kept.length <= PATH_MAX ? kept : `\u2026/${tail}`;
+}
+
+// The paths counted by a key, biggest count first, ties by key.
+function countBy(paths, keyOf) {
+  const counts = new Map();
+  for (const path of paths) {
+    const key = keyOf(path);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts].sort(([a, x], [b, y]) => y - x || byName(a, b));
+}
+
+const folderLines = (folders) => folders.map(([folder, n]) => `${shortPath(folder)}: ${plural(n, 'file')}`);
+
+export function conflictLines({ base, files, count }) {
+  const lines = [`Conflicts with ${base}`];
+  if (!files || !count) return lines;
+  if (files.length < count) return [...lines, plural(count, 'file')];
+  if (count <= LIST_FILES) return [...lines, 'In:', ...files.map(shortPath)];
+  const own = countBy(files, folderOf);
+  if (own.length <= FOLDERS) return [...lines, `${count} files:`, ...folderLines(own)];
+  const top = countBy(files, topFolderOf);
+  if (top.length <= FOLDERS) return [...lines, `${count} files:`, ...folderLines(top)];
+  return [...lines, `${count} files in ${own.length} folders`];
+}
+
+// What a screen reader hears first: kind, number, title, turn, CI, conflict, approval and auto-merge.
 function cardName(node) {
   const ci = ciOf(node.ci).text;
   if (node.kind === 'pr') {
     const turn = (TURNS[node.turn] ?? { text: node.turn }).text;
-    return `PR ${shortRepo(node.repo)} #${node.number}, ${node.title}. ${turn}. ${node.approved ? 'Approved. ' : ''}${ci}.${node.autoMerge ? ' Auto-merge on.' : ''}`;
+    return `PR ${shortRepo(node.repo)} #${node.number}, ${node.title}. ${turn}. ${node.approved ? 'Approved. ' : ''}${ci}.${node.conflicts ? ' Merge conflict.' : ''}${node.autoMerge ? ' Auto-merge on.' : ''}`;
   }
   if (node.kind === 'ticket') return `Ticket ${node.identifier}, ${node.title}. ${node.status}.`;
   const state = node.alreadyMerged ? 'Already merged' : 'No PR';
@@ -241,6 +295,7 @@ function fillPr(card, node) {
   if (node.approved) badges.append(stateIcon('approved', 'check-circle', [approvedText(node)]));
   const ci = ciOf(node.ci);
   if (ci.cls) badges.append(stateIcon(ci.cls, ci.icon, ciLines(ci, node.checks)));
+  if (node.conflicts) badges.append(stateIcon('conflict', 'alert', conflictLines(node.conflicts)));
   if (node.autoMerge) badges.append(stateIcon('auto-merge', 'git-merge', ['Auto-merge is on']));
 
   const foot = el('span', 'card-foot');

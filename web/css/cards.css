@@ -157,6 +157,8 @@
 .state--ci-pass { background: var(--ci-pass-bg); color: var(--ci-pass-ink); }
 .state--ci-fail { background: var(--ci-fail-bg); color: var(--ci-fail-ink); }
 .state--ci-run { background: var(--ci-run-bg); color: var(--ci-run-ink); }
+/* A merge conflict is a problem, so it takes the failing red; its alert shape tells it apart from a failed check. */
+.state--conflict { background: var(--ci-fail-bg); color: var(--ci-fail-ink); }
 /* Neutral grey, the no-CI pair: auto-merge is not a CI result, so it takes neither the green nor the red. */
 .state--auto-merge { background: var(--ci-none-bg); color: var(--ci-none-ink); }
 .state--merged { background: var(--merged-bg); color: var(--merged-ink); }

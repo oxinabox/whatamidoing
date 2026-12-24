@@ -76,5 +76,8 @@ export function prTurn(pr) {
   for (const { kind } of events) state = NEXT[state]?.[kind] ?? state;
 
   const approved = state === 'approved';
+  // An approved PR that conflicts cannot be merged as it is, so it waits for its author whatever CI says.
+  // Only GitHub's answer counts here: UNKNOWN and a missing answer are no conflict.
+  if (approved && pr.mergeable === 'CONFLICTING') return { turn: 'author', approved, reviews };
   return { turn: approved ? ciTurn(pr.ci) : state, approved, reviews };
 }
