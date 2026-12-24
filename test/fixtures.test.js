@@ -101,6 +101,37 @@ test('every GitHub PR and branch CI value is allowed', () => {
   for (const b of branches) assert.ok(CI_VALUES.includes(b.ci), `branch ${b.name} has ci ${b.ci}`);
 });
 
+test('every GitHub PR and branch has checks null exactly when it has no CI, and the checks agree with its ci', () => {
+  const LIST_CAP = 20;
+  for (const item of [...prs, ...branches]) {
+    const name = item.number ?? item.name;
+    if (item.ci === null) {
+      assert.equal(item.checks, null, `${name} has no CI but checks`);
+      continue;
+    }
+    const c = item.checks;
+    assert.ok(c, `${name} has CI but no checks`);
+    for (const key of ['passed', 'skipped', 'failedCount', 'runningCount']) assert.ok(Number.isInteger(c[key]), `${name} ${key}`);
+    assert.ok(c.failed.length <= LIST_CAP && c.running.length <= LIST_CAP, `${name} keeps more than ${LIST_CAP} names`);
+    assert.ok(c.failed.length <= c.failedCount && c.running.length <= c.runningCount, `${name} has more names than its count`);
+    if (item.ci === 'SUCCESS') assert.deepEqual([c.failedCount, c.runningCount], [0, 0], `${name} is SUCCESS with failing or running checks`);
+    if (item.ci === 'FAILURE') assert.ok(c.failedCount >= 1, `${name} is FAILURE with no failed check`);
+    if (item.ci === 'PENDING') assert.ok(c.runningCount >= 1, `${name} is PENDING with no running check`);
+  }
+});
+
+for (const [name, b] of Object.entries(boards)) {
+  test(`${name}: every PR and branch node carries the checks of its input`, () => {
+    const inputs = new Map([
+      ...prs.map((p) => [`pr:${p.repository.nameWithOwner}#${p.number}`, p.checks]),
+      ...branches.map((br) => [`branch:${br.repository.nameWithOwner}:${br.name}`, br.checks]),
+    ]);
+    const kinds = b.nodes.filter((n) => n.kind === 'pr' || n.kind === 'branch');
+    assert.ok(kinds.length > 0);
+    for (const n of kinds) assert.deepEqual(n.checks, inputs.get(n.id), `node ${n.id}`);
+  });
+}
+
 test('only PR #102 has auto-merge on, and every PR has the flag as a boolean', () => {
   for (const p of prs) assert.equal(typeof p.autoMerge, 'boolean', `PR ${p.number}`);
   assert.deepEqual(prs.filter((p) => p.autoMerge).map((p) => p.number), [102]);

@@ -159,19 +159,21 @@ test('every state and reviewer mark draws its own Octicon, not a blank', () => {
 
 test('an approved PR with CI passing shows a check-circle and a check, each with its tooltip', () => {
   const card = render('pr:acme/rocket#101');
-  assert.deepEqual(statesOf(card), [['check-circle', 'Approved by alex'], ['check', 'CI passing']]);
+  assert.deepEqual(statesOf(card), [['check-circle', 'Approved by alex'], ['check', 'CI passing\n9 passed, 2 skipped']]);
   const svg = withClass(card, 'state')[0].children[0];
   assert.equal(svg.getAttribute('viewBox'), '0 0 16 16', 'Octicons are 16 px');
   assert.ok(svg.className.includes('icon--filled'), 'Octicons are filled, not stroked');
 });
 
 test('CI failing shows an x with its tooltip', () => {
-  assert.deepEqual(statesOf(render('pr:acme/rocket#103')), [['check-circle', 'Approved by alex'], ['x', 'CI failing']]);
+  assert.deepEqual(statesOf(render('pr:acme/rocket#103')), [
+    ['check-circle', 'Approved by alex'], ['x', 'CI failing\nFailed: lint, test (macos)\n6 passed'],
+  ]);
 });
 
 test('CI running shows a dot, and auto-merge on shows a merge icon with its tooltip', () => {
   assert.deepEqual(statesOf(render('pr:acme/rocket#102')), [
-    ['check-circle', 'Approved by sam'], ['dot-fill', 'CI running'], ['git-merge', 'Auto-merge is on'],
+    ['check-circle', 'Approved by sam'], ['dot-fill', 'CI running\nRunning: build\n4 passed'], ['git-merge', 'Auto-merge is on'],
   ]);
 });
 
@@ -196,7 +198,7 @@ test('the state icons are hidden from a screen reader; their lines are carried i
   const card = render('pr:acme/rocket#108');
   assert.equal(withClass(card, 'state').length, 1, '#108 is not approved: CI passing is its one state');
   for (const state of withClass(card, 'state')) assert.equal(state.getAttribute('aria-hidden'), 'true');
-  assert.deepEqual(tipLines(withClass(card, 'state')[0]), ['CI passing']);
+  assert.deepEqual(tipLines(withClass(card, 'state')[0]), ['CI passing', '4 passed']);
 });
 
 test('no card draws a tooltip of its own: the canvas shows the one tooltip for the whole board', () => {
@@ -228,6 +230,82 @@ test('the comment count carries 1 comment or N comments', () => {
   assert.deepEqual(linesOf('pr:acme/engine#104'), ['0 comments']);
 });
 
+// The CI tooltip: the state, then the failed names, then the running names, then the passed and skipped counts.
+// A list shows 5 names and then how many more there are, from the full count. Zero parts are left out.
+const withCi = (id, ci, checks) => renderCard({ ...byId(id), ci, checks });
+const ciLinesOf = (card) => {
+  const state = withClass(card, 'state').find((item) => ['check', 'x', 'dot-fill'].includes(item.children[0].getAttribute('data-icon')));
+  return tipLines(state);
+};
+const noChecks = { passed: 0, skipped: 0, failed: [], failedCount: 0, running: [], runningCount: 0 };
+const counted = (extra) => ({ ...noChecks, ...extra });
+
+test('a passing CI tooltip gives the passed and skipped counts under its state', () => {
+  const checks = counted({ passed: 12, skipped: 2 });
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#101', 'SUCCESS', checks)), ['CI passing', '12 passed, 2 skipped']);
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#101', 'SUCCESS', counted({ passed: 10 }))), ['CI passing', '10 passed']);
+});
+
+test('a zero count or an empty list leaves out its part, and a card with nothing to count shows only the state', () => {
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#103', 'FAILURE', counted({ failed: ['lint'], failedCount: 1, skipped: 3 }))),
+    ['CI failing', 'Failed: lint', '3 skipped']);
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#101', 'SUCCESS', noChecks)), ['CI passing']);
+});
+
+test('failed names are listed in one line, and with 5 or fewer nothing more is said', () => {
+  const failed = ['lint', 'test (macos)'];
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#103', 'FAILURE', counted({ failed, failedCount: 2, passed: 10 }))),
+    ['CI failing', 'Failed: lint, test (macos)', '10 passed']);
+  const five = ['lint', 'test (macos)', 'build', 'e2e', 'docs'];
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#103', 'FAILURE', counted({ failed: five, failedCount: 5 }))),
+    ['CI failing', 'Failed: lint, test (macos), build, e2e, docs']);
+});
+
+test('with more than 5 failed names it shows the first 5 and then how many more, from the full count', () => {
+  const seven = ['lint', 'test (macos)', 'build', 'e2e', 'docs', 'types', 'audit'];
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#103', 'FAILURE', counted({ failed: seven, failedCount: 7 }))),
+    ['CI failing', 'Failed: lint, test (macos), build, e2e, docs, and 2 more']);
+  // The list holds at most 20 names, so the count can be larger than the list.
+  const many = Array.from({ length: 20 }, (_, index) => `check ${index + 1}`);
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#103', 'FAILURE', counted({ failed: many, failedCount: 25 }))),
+    ['CI failing', 'Failed: check 1, check 2, check 3, check 4, check 5, and 20 more']);
+});
+
+test('a running CI with a check already failed shows Failed first, then Running, then the counts', () => {
+  const checks = counted({ passed: 10, skipped: 2, failed: ['lint'], failedCount: 1, running: ['build'], runningCount: 1 });
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#102', 'PENDING', checks)),
+    ['CI running', 'Failed: lint', 'Running: build', '10 passed, 2 skipped']);
+});
+
+test('running names get the same 5-then-more rule', () => {
+  const running = ['a', 'b', 'c', 'd', 'e', 'f'];
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#102', 'PENDING', counted({ running, runningCount: 6 }))),
+    ['CI running', 'Running: a, b, c, d, e, and 1 more']);
+});
+
+test('with checks null, a CI state shows only its first line', () => {
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#103', 'FAILURE', null)), ['CI failing']);
+  assert.deepEqual(ciLinesOf(withCi('pr:acme/rocket#102', 'PENDING', null)), ['CI running']);
+});
+
+test('a check name is shown as text, never read as markup', () => {
+  const checks = counted({ failed: ['<img src=x onerror="alert(1)">'], failedCount: 1 });
+  const card = withCi('pr:acme/rocket#103', 'FAILURE', checks);
+  const state = withClass(card, 'state').find((item) => item.children[0].getAttribute('data-icon') === 'x');
+  assert.ok(!findAll(state, (item) => item.tagName === 'img').length);
+  assert.deepEqual(tipLines(state).filter((line) => line.startsWith('Failed:')), ['Failed: <img src=x onerror="alert(1)">']);
+  assert.equal(state.children.length, 1, 'the state holds its icon only, and the name never reaches it');
+});
+
+test('the CI tooltip works on a branch card too, and the spoken name does not change', () => {
+  const checks = counted({ failed: ['lint'], failedCount: 1, passed: 4 });
+  const branch = 'branch:acme/rocket:feat/done-thing';
+  assert.deepEqual(ciLinesOf(withCi(branch, 'FAILURE', checks)), ['CI failing', 'Failed: lint', '4 passed']);
+  assert.equal(withCi(branch, 'FAILURE', checks).getAttribute('aria-label'), withCi(branch, 'FAILURE', null).getAttribute('aria-label'));
+  assert.equal(withCi('pr:acme/rocket#103', 'FAILURE', checks).getAttribute('aria-label'),
+    withCi('pr:acme/rocket#103', 'FAILURE', null).getAttribute('aria-label'));
+});
+
 test('every tooltip line is plain text: a login is never read as markup', () => {
   const node = { ...byId('pr:acme/rocket#108'), reviews: [{ login: '<b>x</b>', avatarUrl: null, verdict: 'approved', isBot: false }] };
   const card = renderCard(node);
@@ -242,7 +320,7 @@ test('a reviewer mark shows its verdict icon: file-diff for changes, comment for
 });
 
 test('a merged branch shows a git-merge icon with Already merged; a branch with no PR shows its No PR text', () => {
-  assert.deepEqual(statesOf(render('branch:acme/rocket:feat/done-thing')), [['git-merge', 'Already merged'], ['check', 'CI passing']]);
+  assert.deepEqual(statesOf(render('branch:acme/rocket:feat/done-thing')), [['git-merge', 'Already merged'], ['check', 'CI passing\n7 passed']]);
   const open = render('branch:acme/engine:feat/old-api');
   assert.deepEqual(statesOf(open), []);
   assert.equal(withClass(open, 'pill')[0].textContent, 'No PR');

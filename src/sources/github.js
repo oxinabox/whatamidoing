@@ -32,9 +32,20 @@ const LIST = `query($q: String!, $cursor: String) {
   }
 }`;
 
-// The details of listed PRs, a group at a time. `state` is only checked, never put in the snapshot.
+// A commit's check runs and statuses, a page at a time. A job that ran again is listed once per run. Each run
+// carries what tells it apart from other jobs (its app, workflow and event) and which run is the later one:
+// a check run's databaseId, a status's createdAt.
+const contextSelection = (after = '') => `contexts(first: 100${after}) {
+  pageInfo { hasNextPage endCursor }
+  nodes { __typename ... on CheckRun { databaseId name status conclusion checkSuite { app { slug name databaseId } workflowRun { event workflow { databaseId name } } } } ... on StatusContext { context state createdAt } }
+}`;
+const CHECKS_PAGE = `query($id: ID!, $cursor: String) {
+  node(id: $id) { ... on Commit { statusCheckRollup { ${contextSelection(', after: $cursor')} } } }
+}`;
+
 const commentSelection = (after = '') => `comments(first: 100${after}) { totalCount pageInfo { hasNextPage endCursor } nodes { author { __typename login } } }`;
 
+// The details of listed PRs, a group at a time. `state` is only checked, never put in the snapshot.
 const DETAILS = `query($ids: [ID!]!) {
   nodes(ids: $ids) { ... on PullRequest {
     id state number title url bodyText isDraft createdAt updatedAt additions deletions
@@ -44,7 +55,7 @@ const DETAILS = `query($ids: [ID!]!) {
     labels(first: 100) { nodes { name color } }
     repository { name nameWithOwner defaultBranchRef { name } }
     autoMergeRequest { enabledAt }
-    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    commits(last: 1) { nodes { commit { id statusCheckRollup { state ${contextSelection()} } } } }
     ${timeline()}
     stack { number size baseRefName entries(first: 100) { pageInfo { hasNextPage endCursor } nodes { position pullRequest { number } } } }
   } }
@@ -69,10 +80,11 @@ const STACK_PAGE = `query($id: ID!, $cursor: String) {
 const BRANCH = `query($owner: String!, $name: String!, $qualified: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
     ref(qualifiedName: $qualified) { target { ... on Commit {
+      id
       message
       author { name user { login avatarUrl } }
       committedDate
-      statusCheckRollup { state }
+      statusCheckRollup { state ${contextSelection()} }
     } } }
     pullRequests(headRefName: $branch, states: MERGED, first: 20, orderBy: { field: CREATED_AT, direction: DESC }) {
       nodes { number url isCrossRepository }
@@ -82,6 +94,145 @@ const BRANCH = `query($owner: String!, $name: String!, $qualified: String!, $bra
 
 const key = (repo, name) => `${repo} ${name}`; // git forbids spaces in both names
 const ciOf = (rollup) => CI_STATE[rollup?.state] ?? null;
+
+const LIST_CAP = 20; // names kept per list: the count still holds the full number
+// Every state GitHub gives a check, under the bucket it counts in. A state not listed counts as failed, so nothing unknown passes.
+const BUCKET = new Map([
+  ['SUCCESS', 'passed'],
+  ['NEUTRAL', 'skipped'],
+  ['SKIPPED', 'skipped'],
+  ['FAILURE', 'failed'], ['ERROR', 'failed'], ['TIMED_OUT', 'failed'], ['CANCELLED', 'failed'],
+  ['ACTION_REQUIRED', 'failed'], ['STARTUP_FAILURE', 'failed'],
+  ['STALE', 'running'], // gh shows a stale check as running, so it is not a failure
+  ['REQUESTED', 'running'], ['QUEUED', 'running'], ['IN_PROGRESS', 'running'], ['WAITING', 'running'],
+  ['PENDING', 'running'], ['EXPECTED', 'running'],
+]);
+const bucketOf = (state) => BUCKET.get(state) ?? 'failed';
+// A check run is judged by its conclusion once it is complete, and by its status until then.
+const stateOfCheck = (node) => {
+  if (node.__typename === 'StatusContext') return node.state;
+  return node.status === 'COMPLETED' ? node.conclusion : node.status;
+};
+const nameOfCheck = (node) => (node.__typename === 'StatusContext' ? node.context : node.name);
+
+// The job a check run belongs to: its app, workflow, event and name. A job that ran again in the same workflow and
+// event has all four the same. The same name in another workflow or event is another job. JSON keeps the parts apart,
+// whatever characters a name holds. A run from an app with no workflow run has a null workflow and event.
+// Null when GitHub gave no app, or a workflow run with no workflow id or event: then nothing says which job the run is,
+// so it is never merged with another. The display name is never used as an id.
+const jobOf = (node) => {
+  const suite = node.checkSuite;
+  const app = suite?.app?.slug;
+  if (!app) return null;
+  const run = suite.workflowRun;
+  if (run && (typeof run.workflow?.databaseId !== 'number' || typeof run.event !== 'string')) return null;
+  return JSON.stringify(['check', app, run ? run.workflow.databaseId : null, run?.event ?? null, node.name]);
+};
+// Where a run sits in time, larger for a later run. Null when GitHub gave none: a check run's databaseId, a status's createdAt.
+const orderOf = (node) => {
+  if (node.__typename === 'StatusContext') {
+    const t = Date.parse(node.createdAt);
+    return Number.isNaN(t) ? null : t;
+  }
+  return typeof node.databaseId === 'number' ? node.databaseId : null;
+};
+// The worse of two runs of one job that ended at the same time: a failure over a running check, over a skip, over a pass.
+const WORSE = { failed: 3, running: 2, skipped: 1, passed: 0 };
+const worseOf = (a, b) => (WORSE[bucketOf(stateOfCheck(b))] > WORSE[bucketOf(stateOfCheck(a))] ? b : a);
+// Where a check ran: its workflow, else its app. Null when GitHub gives neither.
+const whoOf = (node) => node.checkSuite?.workflowRun?.workflow?.name ?? node.checkSuite?.app?.name ?? null;
+const eventOf = (node) => node.checkSuite?.workflowRun?.event ?? null;
+// The names to show for failed and running checks, in the same order. A name two of them share gets its workflow (or
+// app) in front: "workflow / name". If two labels still match, the event goes in too. Other names stay as they are.
+function labelsFor(nodes) {
+  const countOf = (values) => {
+    const counts = new Map();
+    for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+    return counts;
+  };
+  const names = nodes.map(nameOfCheck);
+  const sameName = countOf(names);
+  const withWho = names.map((name, i) => (sameName.get(name) > 1 && whoOf(nodes[i]) ? `${whoOf(nodes[i])} / ${name}` : name));
+  const sameLabel = countOf(withWho);
+  return withWho.map((label, i) => (sameLabel.get(label) > 1 && whoOf(nodes[i]) && eventOf(nodes[i])
+    ? `${whoOf(nodes[i])} (${eventOf(nodes[i])}) / ${names[i]}`
+    : label));
+}
+// The runs that count, one per job where that can be shown. A run replaces an earlier run of the same job only when
+// both have a job and a time, and the earlier run is the older one. Equal times keep the worse run. Everything else is
+// kept, so a failure is never lost to something GitHub left out. A status is one job by its context.
+function latestRuns(nodes) {
+  const groups = new Map();
+  const kept = [];
+  for (const node of nodes) {
+    const job = node.__typename === 'StatusContext' ? JSON.stringify(['status', node.context]) : jobOf(node);
+    if (job === null) {
+      kept.push(node);
+      continue;
+    }
+    const runs = groups.get(job) ?? [];
+    groups.set(job, runs);
+    const at = orderOf(node);
+    const i = at === null ? -1 : runs.findIndex((run) => orderOf(run) !== null);
+    if (i === -1) {
+      runs.push(node);
+      continue;
+    }
+    const cmp = at - orderOf(runs[i]);
+    if (cmp > 0) runs[i] = node;
+    else if (cmp === 0) runs[i] = worseOf(runs[i], node);
+    // else this run is the older one, and the kept run already says where the job ended
+  }
+  return [...groups.values()].flat().concat(kept);
+}
+
+// The checks of one commit, or null when it has no CI. Each job counts once, by its latest run, as GitHub's own
+// checks list shows it. Names are text from GitHub, so they are kept as they are. Every page is read, since the latest
+// run of a job may be on any page. An extra page that fails leaves this commit with no details (null), and the refresh
+// goes on: `ci` is still GitHub's own verdict.
+// shortcut: a commit with thousands of checks costs one request per 100 of them. Upgrade if refreshes slow down.
+// A page is used only whole: every node is a check or status with a name, and the page says whether another follows.
+// A part that is missing or broken gives no details at all, never a count that leaves a check out.
+const readable = (page) => Array.isArray(page?.nodes)
+  && page.nodes.every((node) => node && (node.__typename === 'CheckRun' || node.__typename === 'StatusContext') && typeof nameOfCheck(node) === 'string')
+  && typeof page.pageInfo?.hasNextPage === 'boolean'
+  && (!page.pageInfo.hasNextPage || typeof page.pageInfo.endCursor === 'string');
+async function checksOf(soft, commit) {
+  const rollup = commit?.statusCheckRollup;
+  if (!rollup) return null;
+  const nodes = [];
+  try {
+    let page = rollup.contexts;
+    for (;;) {
+      if (!readable(page)) return null;
+      nodes.push(...page.nodes);
+      if (!page.pageInfo.hasNextPage) break;
+      page = await soft(CHECKS_PAGE, { id: commit.id, cursor: page.pageInfo.endCursor }, (d) => d.node.statusCheckRollup.contexts);
+    }
+  } catch {
+    return null;
+  }
+  const all = latestRuns(nodes);
+  const kinds = all.map((node) => bucketOf(stateOfCheck(node)));
+  // Labels are made over every failed and running check, not only the ones kept, so a name shared by two is told apart.
+  const shown = all.map((_, i) => i).filter((i) => kinds[i] === 'failed' || kinds[i] === 'running');
+  const labelOf = new Map(labelsFor(shown.map((i) => all[i])).map((label, j) => [shown[j], label]));
+  const counts = { passed: 0, skipped: 0, failed: 0, running: 0 };
+  const names = { failed: [], running: [] };
+  all.forEach((_, i) => {
+    const kind = kinds[i];
+    counts[kind] += 1;
+    if ((kind === 'failed' || kind === 'running') && names[kind].length < LIST_CAP) names[kind].push(String(labelOf.get(i)));
+  });
+  return {
+    passed: counts.passed,
+    skipped: counts.skipped,
+    failed: names.failed,
+    failedCount: counts.failed,
+    running: names.running,
+    runningCount: counts.running,
+  };
+}
 
 // The newest merged PR from this repo whose head was the branch. A fork PR with the same head name does not count.
 // shortcut: only the newest 20 merged PRs with this head are read, so a local merge older than 20 fork merges is missed. Page further if that happens.
@@ -121,7 +272,7 @@ function authorsOf(comments) {
   return [...byLogin.values()].sort((a, b) => (a.login < b.login ? -1 : 1));
 }
 
-async function prOf(graphql, node) {
+async function prOf(graphql, soft, node) {
   const timelineNodes = await allNodes(graphql, TIMELINE_PAGE, node.id, node.timelineItems, (d) => d.node.timelineItems);
   const commentNodes = await allNodes(graphql, COMMENTS_PAGE, node.id, node.comments, (d) => d.node.comments);
   return {
@@ -143,6 +294,7 @@ async function prOf(graphql, node) {
     labels: node.labels,
     repository: node.repository,
     ci: ciOf(node.commits.nodes[0]?.commit.statusCheckRollup),
+    checks: await checksOf(soft, node.commits.nodes[0]?.commit),
     autoMerge: Boolean(node.autoMergeRequest), // GitHub answers null when no auto-merge is set
     timelineItems: { nodes: timelineNodes },
     stack: node.stack && await stackOf(graphql, node),
@@ -162,14 +314,15 @@ function runner() {
   const halt = { failure: null };
   let free = MAX_IN_FLIGHT;
   const queue = [];
-  async function turn(send, read) {
+  // A soft call (an extra page of detail) does not stop the others when it fails: its caller decides what that means.
+  async function turn(send, read, soft = false) {
     if (free > 0) free -= 1;
     else await new Promise((resolve) => queue.push(resolve));
     try {
       if (halt.failure) throw halt.failure.err;
       return read(await send());
     } catch (err) {
-      halt.failure ??= { err };
+      if (!soft) halt.failure ??= { err };
       throw err;
     } finally {
       if (queue.length > 0) queue.shift()(); // the slot goes straight to the next waiter
@@ -201,11 +354,11 @@ async function mapAll(items, halt, fn) {
 }
 
 // The details of the listed PRs, in groups. A PR no longer open, or no longer there, is left out.
-async function detailsOf(graphql, listed, halt) {
+async function detailsOf(graphql, soft, listed, halt) {
   const groups = [];
   for (let i = 0; i < listed.length; i += DETAIL_GROUP) groups.push(listed.slice(i, i + DETAIL_GROUP).map((pr) => pr.id));
   const answers = await mapAll(groups, halt, (ids) => graphql(DETAILS, { ids }, (d) => d.nodes.filter((n) => n?.state === 'OPEN')));
-  return mapAll(answers.flat(), halt, (node) => prOf(graphql, node));
+  return mapAll(answers.flat(), halt, (node) => prOf(graphql, soft, node));
 }
 
 // Pushes to one head branch. The activity API filters by ref, so only that branch's events come back.
@@ -248,7 +401,7 @@ async function pushesByBranch(rest, prs, halt) {
 }
 
 // One base branch: its head commit and CI, and its newest merged PR. Null when the branch does not exist.
-function branchOf(found, pr) {
+async function branchOf(soft, found, pr) {
   const commit = found.repository.ref?.target;
   if (!commit) return null;
   return {
@@ -264,12 +417,13 @@ function branchOf(found, pr) {
       committedDate: commit.committedDate,
     },
     ci: ciOf(commit.statusCheckRollup),
+    checks: await checksOf(soft, commit),
     mergedPr: mergedPrOf(found.repository.pullRequests.nodes),
   };
 }
 
 // A base branch is a candidate when an open PR merges into it, no open PR has it as head, and it is not the default branch.
-async function baseBranches(graphql, prs, halt) {
+async function baseBranches(graphql, soft, prs, halt) {
   const openHeads = new Set(prs
     .filter((pr) => !pr.isCrossRepository)
     .map((pr) => key(pr.repository.nameWithOwner, pr.headRefName)));
@@ -282,9 +436,11 @@ async function baseBranches(graphql, prs, halt) {
     seen.add(k);
     candidates.push(pr);
   }
-  const found = await mapAll(candidates, halt, (pr) => {
+  const found = await mapAll(candidates, halt, async (pr) => {
     const [owner, name] = pr.repository.nameWithOwner.split('/');
-    return graphql(BRANCH, { owner, name, qualified: `refs/heads/${pr.baseRefName}`, branch: pr.baseRefName }, (data) => branchOf(data, pr));
+    // The branch's checks may take more requests, so they run after this one has returned, not inside its slot.
+    const data = await graphql(BRANCH, { owner, name, qualified: `refs/heads/${pr.baseRefName}`, branch: pr.baseRefName });
+    return branchOf(soft, data, pr);
   });
   return found.filter((branch) => branch !== null);
 }
@@ -310,6 +466,7 @@ async function listOpenPrs(graphql, org) {
 export async function fetchGithub({ org, graphql: send, rest: sendRest }) {
   const { halt, turn } = runner();
   const graphql = (query, variables, read = (data) => data) => turn(() => send(query, variables), read);
+  const softGraphql = (query, variables, read = (data) => data) => turn(() => send(query, variables), read, true);
   const rest = (path, read = (answer) => answer) => turn(() => sendRest(path), read);
 
   const { viewer, listed } = await listOpenPrs(graphql, org);
@@ -317,11 +474,11 @@ export async function fetchGithub({ org, graphql: send, rest: sendRest }) {
   // The details and the pushes need only the list, so they run side by side. The base branches come from the PRs
   // that came back with their details, so they follow the details. The details start first, so their groups take
   // their slots first. A failure is the first one in time, reported once every step has settled.
-  const details = detailsOf(graphql, listed, halt);
+  const details = detailsOf(graphql, softGraphql, listed, halt);
   const settled = await Promise.allSettled([
     details,
     pushesByBranch(rest, listed, halt),
-    details.then((prs) => baseBranches(graphql, prs, halt)),
+    details.then((prs) => baseBranches(graphql, softGraphql, prs, halt)),
   ]);
   for (const result of settled) if (result.status === 'rejected') throw result.reason;
   const [prs, pushes, branches] = settled.map((result) => result.value);

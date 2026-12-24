@@ -48,7 +48,8 @@ Names are GitHub's GraphQL names.
 | `commentAuthors` | array of `{ __typename, login }` | no | One per distinct author of a plain comment, sorted by `login`. `__typename` is `User` or `Bot`. A deleted account has no author, so it is left out. May be empty. |
 | `labels` | `{ nodes: [{ name, color }] }` | no | `color` is six hex digits, no `#`. |
 | `repository` | `{ name, nameWithOwner, defaultBranchRef: { name } }` | no | |
-| `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | Status of the head commit. GitHub's `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. `null` means there is no CI. |
+| `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | GitHub's own verdict on the head commit, as on github.com: `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. Nothing in `checks` overrules it. `null` means there is no CI. |
+| `checks` | `{ passed, skipped, failed, failedCount, running, runningCount }` or null | yes | The head commit's checks, see [Checks](#checks). `null` means no CI, or no details: a page of checks failed to load, or could not be read whole. `ci` tells which: a `null` `ci` means no CI. |
 | `autoMerge` | bool | no | `true` when GitHub has an auto-merge request on the PR (`autoMergeRequest` is not null). |
 | `timelineItems` | `{ nodes: [...] }` | no | Only the four event types below. May be empty. |
 | `pushes` | array of string | no | Times of pushes to `headRefName`. May be empty. |
@@ -63,6 +64,28 @@ Timeline nodes, by `__typename`:
 | `ConvertToDraftEvent` | `createdAt` | Turned back into a draft. |
 | `ReviewRequestedEvent` | `createdAt` | Review asked for. |
 
+### Checks
+
+`checks` is what the head commit's checks say, read from GitHub's `statusCheckRollup`. Check runs and old commit statuses both count. A job is one check, found by its app, workflow, event and name (a check run's `checkSuite`). A run replaces an earlier run of the same job only when both have an app and a known time, and the earlier one is older: a check run by its `databaseId`, a status by its `createdAt`. A rerun of a job in the same workflow and event therefore counts once, by its newer run. The same name in another workflow or event is a different job. A run with no app, no time, or a workflow run with no workflow id or event is never replaced, so a failure is not lost to a missing field. Equal times keep the worse run. A status is one check by its context. Every page is read; if an extra page fails, or a page has a missing or unreadable part, the PR's `checks` is null, never a partial count, and the refresh goes on. A failed first request still fails the refresh. Names are text from GitHub: they are kept as they are, and never read as markup or keys.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `passed` | int | Checks that passed. |
+| `skipped` | int | Checks that were skipped or neutral. |
+| `failed` | array of string | Names of failed checks, at most 20, in GitHub's order. A name two failed or running checks share is `workflow / name`, or `workflow (event) / name` if the workflows match too. |
+| `failedCount` | int | Every failed check, not only the names kept. |
+| `running` | array of string | Names of checks still running or waiting, at most 20. Same labels as `failed`. |
+| `runningCount` | int | Every running check. |
+
+A check run is judged by its conclusion once it is complete, and by its status until then. A status context is judged by its state.
+
+- Passed: `SUCCESS`, state `SUCCESS`.
+- Skipped: `NEUTRAL`, `SKIPPED`.
+- Running: status `QUEUED`, `IN_PROGRESS`, `WAITING`, `PENDING` or `REQUESTED`, or conclusion `STALE` (gh shows it as running); state `PENDING` or `EXPECTED`.
+- Failed: `FAILURE`, `TIMED_OUT`, `CANCELLED`, `ACTION_REQUIRED`, `STARTUP_FAILURE`; state `FAILURE` or `ERROR`. Any state not listed here is failed, so an unknown state never reads as a pass.
+
+A snapshot saved before `checks` existed has no such field. It still loads, and its nodes get `checks` null.
+
 ### Branch
 
 | Field | Type | Null? | Meaning |
@@ -71,6 +94,7 @@ Timeline nodes, by `__typename`:
 | `name` | string | no | Branch name. |
 | `headCommit` | `{ message, author, committedDate }` | no | `author` is `{ name, login, avatarUrl }`. `login` and `avatarUrl` are null when the commit is not linked to a GitHub user. |
 | `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | As for PRs. |
+| `checks` | object or null | yes | As for PRs. |
 | `mergedPr` | `{ number, url }` or null | yes | The merged PR whose head was this branch. Non-null means `alreadyMerged`. |
 
 A branch is a candidate when it is the `baseRefName` of an open PR, has no open PR of its own, and is not the repository's default branch.
@@ -152,6 +176,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `additions`, `deletions` | int | no | |
 | `updatedAt` | string | no | |
 | `ci` | string or null | yes | As in the snapshot. |
+| `checks` | object or null | yes | As in the snapshot. |
 | `autoMerge` | bool | no | As in the snapshot. A card shows its auto-merge icon only when it is `true`. |
 | `approved` | bool | no | See [Turn](#turn). |
 | `turn` | string | no | `ready`, `ci-pending`, `ci-failing`, `reviewer`, `author` or `draft`. |
@@ -178,6 +203,7 @@ A ticket that is only a blocker outside the cycle is built from its inverse-rela
 |---|---|---|---|
 | `repo` | string | no | `owner/repo`. |
 | `ci` | string or null | yes | |
+| `checks` | object or null | yes | As in the snapshot. |
 | `author` | string | no | `headCommit.author.login`, or `headCommit.author.name` when there is no login, or `unknown` when neither is set. |
 | `alreadyMerged` | bool | no | `mergedPr` is not null. |
 
@@ -370,3 +396,4 @@ The test in `test/fixtures.test.js` finds each case by its input record (PR numb
 | My todo, not started, in `my-in-progress` | `ticket:ROCK-103` |
 | Someone else's todo, not shown | `ROCK-111` (in the Linear snapshot only) |
 | Base branch with no shown PR, not shown | `branch:acme/rocket:feat/stale` (its PR `#302` is not shown) |
+| Checks agree with `ci` and with `null` for no CI | Every PR and branch in `github.json`: `#101` SUCCESS, `#102` PENDING with one running check, `#103` FAILURE with two failed names, `#104` no CI (checks `null`). |
