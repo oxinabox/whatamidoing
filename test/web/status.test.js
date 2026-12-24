@@ -700,13 +700,21 @@ test('the sky reads the nodes of the view on screen: an empty Team board says so
   assert.match(t.sky.textContent, /^All quiet here: nothing on the board right now\./);
 });
 
-test('a body with no views is not a board: after a good board, the page keeps the board it has', async () => {
-  let body = boardOf({ github: fresh(2), linear: fresh(2) });
+test('a body with no views is not a board: after a good empty board, the page keeps the board it has', async () => {
+  let body = boardOf({ github: fresh(2), linear: fresh(2) }, []);
   const t = setup(() => reply(body));
   await t.api.load();
   assert.equal(t.onBoard.mock.callCount(), 1, 'the first good board is shown');
+  assert.match(t.sky.textContent, /^All quiet here/, 'the empty board says so');
   body = { builtAt: minsAgo(0), sources: { github: fresh(2), linear: fresh(2) }, nodes: [] };
   await t.api.load();
   assert.equal(t.onBoard.mock.callCount(), 1, 'the malformed body is not shown in its place');
-  assert.notEqual(t.text.textContent, 'Building the board…', 'the board on screen is still the first one');
+  assert.equal(t.sky.hidden, false, 'the empty board message is still on screen');
+  assert.match(t.sky.textContent, /^All quiet here/, 'it is still the first board, not a cleared one');
+});
+
+test('the details hang from the chrome, so they open below both rows of the pill and switch', () => {
+  const css = readFileSync(new URL('../../web/css/status.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.board-status \{[^}]*\}/)[0];
+  assert.doesNotMatch(rule, /position:\s*relative/, 'the box is not the containing block of the details');
 });

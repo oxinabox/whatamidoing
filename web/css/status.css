@@ -28,11 +28,10 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 6px;
-  max-width: min(calc(100vw - 232px), 320px);
+  max-width: min(calc(100vw - 232px), 480px); /* room for the pill's text and the switch on one row */
   font-family: var(--font-text);
 }
 .board-status {
-  position: relative; /* the details hang below the box */
   display: flex;
   align-items: flex-start;
   gap: 6px;
