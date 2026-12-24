@@ -42,15 +42,13 @@
 /* The layers themselves never take the pointer, so cards under them stay clickable. */
 .links-under, .links-front { pointer-events: none; }
 
-/* Blobs and tether arms: soft outlines, never boxes. They sit under the cards and take no pointer.
-   A rim is drawn under its paint, so only the part past the edge shows: the edge reads as one outline, and an arm joins
-   its cloud with no seam. A group's rim and arms sit under every body. A subgroup's body is its group's colour, and its
-   dashed rim sits over the group, under its own arms. Stroke widths are in world units. */
-.blob-rim, .arm-rim { fill: none; stroke: var(--outline); stroke-linejoin: round; stroke-width: 8px; pointer-events: none; }
+/* Blobs: soft outlines, never boxes. They sit under the cards and take no pointer.
+   A rim is drawn under its paint, so only the part past the edge shows: the edge reads as one outline. A subgroup's body
+   is its group's colour, and its dashed rim sits over the group. Stroke widths are in world units. */
+.blob-rim { fill: none; stroke: var(--outline); stroke-linejoin: round; stroke-width: 8px; pointer-events: none; }
 .blob-rim[data-sub="yes"] { stroke-width: 3px; stroke-dasharray: 10 7; }
-.arm-rim[data-sub="yes"] { stroke-width: 6px; stroke-dasharray: 10 7; }
 .paint { stroke: none; pointer-events: none; }
-/* A group's or subgroup's cloud and its title take the press: the grab cursor, and a light-up on hover. Arms do not. */
+/* A group's or subgroup's cloud and its title take the press: the grab cursor, and a light-up on hover. Blobs do not. */
 .blob-body, .blob-title { pointer-events: visiblePainted; cursor: grab; }
 .blob-body:hover, .blob-title:hover .pill { filter: brightness(1.06); }
 .paint[data-group="my-in-progress"] { fill: var(--group-my-in-progress-bg); }
