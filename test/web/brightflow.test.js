@@ -65,7 +65,7 @@ test('every colour token is a light-dark pair of six-digit hex colours', () => {
   }
 });
 
-// Blob edges and tethers are graphics, not text: 3:1 against the page and against every group fill.
+// Blob edges are graphics, not text: 3:1 against the page and against every group fill.
 test('the outline reaches 3:1 on the page and on every group fill in both schemes', () => {
   for (const scheme of ['light', 'dark']) {
     const line = hexes(declared.get('--outline'), scheme);

@@ -25,9 +25,9 @@ function caseOf(seed, width) {
   const groups = [{ id: 'G', title: 'G' }, { id: 'H', title: 'H' }];
   const cloud = (name) => {
     const home = siblings ? { group: 'G', subgroup: name } : { group: name, subgroup: null };
-    const first = { id: `${name}1`, ...home, ...sizeOf(rand, width), x: 0, y: 0, pinned: false, tether: 0 };
+    const first = { id: `${name}1`, ...home, ...sizeOf(rand, width), x: 0, y: 0, pinned: false };
     if (rand() < 0.7) return [first];
-    const second = { id: `${name}2`, ...home, ...sizeOf(rand, width), pinned: false, tether: 0 };
+    const second = { id: `${name}2`, ...home, ...sizeOf(rand, width), pinned: false };
     return [first, { ...second, x: (rand() - 0.5) * 200, y: (first.height + second.height) / 2 + 12 + rand() * 60 }];
   };
   const a = cloud(siblings ? 'S' : 'G'), b = cloud(siblings ? 'T' : 'H');
@@ -47,7 +47,7 @@ function caseOf(seed, width) {
   for (let i = 0; i < 14; i++) {
     const mid = (lo + hi) / 2;
     put(mid);
-    if (crossingPairs(nodes, groups, new Set(), 1).includes(ids.join('|'))) lo = mid; else hi = mid;
+    if (crossingPairs(nodes, groups, 1).includes(ids.join('|'))) lo = mid; else hi = mid;
   }
   put(hi + (rand() < 0.5 ? -1 : 1) * rand() * rand() * 30);
   return { nodes, groups, gap: gap() };
@@ -59,8 +59,8 @@ for (const width of [240, 328]) {
     for (let seed = 1; seed <= CASES; seed++) {
       const { nodes, groups, gap } = caseOf(seed, width);
       const label = `seed ${seed}, ${gap.toFixed(1)} px apart`;
-      const shortcut = crossingPairs(nodes, groups, new Set(), 1);
-      assert.deepEqual(shortcut, crossingPairs(nodes, groups, new Set(), 1, { exact: true }), `${label}: the checker's short cut`);
+      const shortcut = crossingPairs(nodes, groups, 1);
+      assert.deepEqual(shortcut, crossingPairs(nodes, groups, 1, { exact: true }), `${label}: the checker's short cut`);
       if (overlappingPairs(nodes).length) continue;
       const layout = createLayout({ reduced: true });
       layout.setGraph(nodes, [], groups);
@@ -68,7 +68,7 @@ for (const width of [240, 328]) {
       layout.setGraph(nodes, [], groups);
       const before = nodes.map(({ x, y }) => [x, y]);
       layout.separate();
-      assert.deepEqual(crossingPairs(nodes, groups, new Set(), 1, { exact: true }), [], `${label}: clouds still cross`);
+      assert.deepEqual(crossingPairs(nodes, groups, 1, { exact: true }), [], `${label}: clouds still cross`);
       if (gap > CLEAR) {
         clear += 1;
         assert.deepEqual(nodes.map(({ x, y }) => [x, y]), before, `${label}: moved although clear`);

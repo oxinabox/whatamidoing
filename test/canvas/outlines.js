@@ -24,19 +24,29 @@ const boxOf = (poly) => {
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 };
 
-// Every blob's real outline, as drawn: the cards it holds (tethered cards left out), padded as blobs.js pads. `poly` and `box`
+// Every blob's real outline, as drawn: the cards it holds, padded as blobs.js pads. `poly` and `box`
 // are the coarse polygon, within `err` of the curve; curveOf gives the fine one, computed once when it is first asked for.
-export function realOutlines(nodes, groups, away = new Set()) {
-  return blobsFor(nodes, groups, away).filter((b) => b.rects.length).map((b) => {
-    const pad = b.parent === null ? GROUP_PAD : SUB_PAD;
-    const poly = blobPolygon(b.rects, pad, COARSE_STEPS);
-    const bend = bendOf(b.rects, pad);
-    return { id: b.id, parent: b.parent, bundles: b.rects.length, poly, box: boxOf(poly), bend, err: errorOf(bend, COARSE_STEPS), rects: b.rects, pad };
-  });
+export function realOutlines(nodes, groups) {
+  return blobsFor(nodes, groups).filter((b) => b.rects.length).map((b) => outlineOf(b.id, b.parent, b.rects, b.parent === null ? GROUP_PAD : SUB_PAD));
+}
+
+// One cloud's outline as realOutlines makes it: `rects` padded by `pad`.
+export function outlineOf(id, parent, rects, pad) {
+  const poly = blobPolygon(rects, pad, COARSE_STEPS);
+  const bend = bendOf(rects, pad);
+  return { id, parent, bundles: rects.length, poly, box: boxOf(poly), bend, err: errorOf(bend, COARSE_STEPS), rects, pad };
+}
+
+// A bare card as it is drawn: its rectangle, not a blob with bulges round it.
+export function flatOutline(id, rect) {
+  const { x, y, width: w, height: h } = rect;
+  const poly = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  return { id, parent: null, bundles: 1, poly, box: boxOf(poly), bend: 0, err: 0, rects: [rect], pad: 0, flat: true };
 }
 
 const curves = new WeakMap();
 export function curveOf(o) {
+  if (o.flat) return o;
   if (!curves.has(o)) {
     const steps = Math.max(CURVE_STEPS, Math.ceil(Math.sqrt((6 * o.bend) / (8 * CURVE_ERROR))));
     const poly = blobPolygon(o.rects, o.pad, steps);
@@ -85,6 +95,11 @@ const toSegment = (p, a, b) => {
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1)));
   return Math.hypot(p[0] - a[0] - t * x, p[1] - a[1] - t * y);
 };
+// Whether two outlines' coarse boxes are further apart than their errors: then their curves are apart too, so no gap is 0.
+export function apartBoxes(a, b) {
+  const reach = a.err + b.err;
+  return a.box.x1 + reach < b.box.x0 || b.box.x1 + reach < a.box.x0 || a.box.y1 + reach < b.box.y0 || b.box.y1 + reach < a.box.y0;
+}
 // The gap between two drawn outlines, on their curves: 0 when they cross or one holds the other.
 export function drawnGap(a, b) {
   const [A, B] = [curveOf(a), curveOf(b)];
@@ -112,12 +127,12 @@ function near(a, b) {
 // The pairs of blobs whose real outlines cross. A group and its own subgroup may nest; nothing else may touch. A cloud
 // of one card may cross any other: it goes with its card, so it is not checked, unless `min` is 1. Every pair is checked
 // on its curves; the coarse polygons decide the pairs far enough apart, and `exact` checks every pair on its curves.
-export function crossingPairs(nodes, groups, away = new Set(), min = 2, { exact = false } = {}) {
-  const list = realOutlines(nodes, groups, away).filter((b) => b.bundles >= min);
+export function crossingPairs(nodes, groups, min = 2, { exact = false } = {}) {
+  const list = realOutlines(nodes, groups).filter((b) => b.bundles >= min);
   const out = [];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i], b = list[j];
-    const nested = (a.id === b.parent && !away.has(b.id)) || (b.id === a.parent && !away.has(a.id)); // a detached subgroup is not nested
+    const nested = a.id === b.parent || b.id === a.parent;
     const fine = exact || near(a, b);
     if (outlinesClash(fine ? curveOf(a) : a, fine ? curveOf(b) : b, nested)) out.push(`${a.id}|${b.id}`);
   }
