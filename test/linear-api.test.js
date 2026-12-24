@@ -168,7 +168,8 @@ test('each selection asks for the fields the snapshot needs, inside the selectio
   expectFields(own(block(node, 'project {')), ['name'], 'a project');
   const labels = block(node, 'labels(first: 10) {');
   expectFields(own(block(labels, 'pageInfo {')), ['hasNextPage', 'endCursor'], 'the labels pageInfo');
-  expectFields(own(block(labels, 'nodes {')), ['name', 'color'], 'a label');
+  expectFields(own(block(labels, 'nodes {')), ['name', 'color', 'parent'], 'a label');
+  expectFields(own(block(block(labels, 'nodes {'), 'parent {')), ['name'], 'a label group');
   const relations = block(node, 'inverseRelations(first: 20) {');
   expectFields(own(block(relations, 'pageInfo {')), ['hasNextPage', 'endCursor'], 'the inverse relations pageInfo');
   const blocker = block(relations, 'nodes {');
@@ -214,7 +215,8 @@ test('two pages of issues are read to the end, the second asked with the first c
 });
 
 test('a nested list with more than its first page is read in full, each page asked with its cursor', async () => {
-  const labels = Array.from({ length: 25 }, (_, i) => ({ name: `label-${i}`, color: '#000000' }));
+  // Every other label is in the Triage group, so both pages carry a group and one without.
+  const labels = Array.from({ length: 25 }, (_, i) => ({ name: `label-${i}`, color: '#000000', parent: i % 2 ? { name: 'Triage' } : null }));
   const attachments = Array.from({ length: 12 }, (_, i) => ({ sourceType: 'github', title: `acme/rocket#${i}`, url: `https://github.com/acme/rocket/pull/${i}` }));
   const { fetch, calls } = scripted([
     cyclesAnswer(),
@@ -231,7 +233,23 @@ test('a nested list with more than its first page is read in full, each page ask
   assert.deepEqual(node.attachments.nodes, attachments);
   assert.deepEqual(calls.slice(2).map((c) => c.body.variables.after), ['l10', 'l20', 'a10']);
   assert.match(calls[2].body.query, /labels\(first: 10, after: \$after\)/);
+  assert.match(calls[2].body.query, /nodes \{ name color parent \{ name \} \}/);
   assert.equal(calls[2].body.variables.id, 'lin_1');
+});
+
+test('a label keeps the name of its group, and a label with no group keeps null', async () => {
+  const labels = conn([
+    { name: '1. needs-more-info', color: '#aaaaaa', parent: { name: 'Triage' } },
+    { name: 'backend', color: '#4ea7fc', parent: null },
+  ]);
+  const { fetch } = scripted([cyclesAnswer(), issuesAnswer([issueNode(1, { labels })])]);
+
+  const snapshot = await fetchLinear({ apiKey: KEY, fetch });
+
+  assert.deepEqual(snapshot.data.issues.nodes[0].labels.nodes, [
+    { name: '1. needs-more-info', color: '#aaaaaa', parent: { name: 'Triage' } },
+    { name: 'backend', color: '#4ea7fc', parent: null },
+  ]);
 });
 
 test('more than 20 blockers are read in full, and the last one is kept', async () => {

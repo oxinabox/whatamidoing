@@ -13,6 +13,8 @@ const statusType = (v) => str(v) && v.length > 0;
 const nullable = (rule) => ({ nullable: rule });
 const list = (rule) => ({ list: rule });
 const optional = (rule) => ({ optional: rule });
+// Kept when the answer has it, and may be missing: a snapshot saved before the field existed.
+const whenPresent = (rule) => ({ whenPresent: rule });
 
 const status = { name: str, type: statusType };
 const ticketRef = { id: str, identifier: str, title: str, url: str, state: status };
@@ -29,7 +31,7 @@ const issue = {
   updatedAt: str,
   state: status,
   assignee: nullable({ id: str, name: str, displayName: str, avatarUrl: nullable(str) }),
-  labels: { nodes: list({ name: str, color: str }) },
+  labels: { nodes: list({ name: str, color: str, parent: whenPresent(nullable({ name: str })) }) },
   project: nullable({ name: str }),
   relations: optional(nullable({ nodes: list(obj) })),
   inverseRelations: { nodes: list({ type: str, issue: ticketRef }) },
@@ -79,6 +81,10 @@ const check = (source, value, rule, where, top) => {
     if (value !== undefined) check(source, value, rule.optional, where, top);
     return;
   }
+  if ('whenPresent' in rule) {
+    if (value !== undefined) check(source, value, rule.whenPresent, where, top);
+    return;
+  }
   if ('list' in rule) {
     if (!Array.isArray(value)) fail(source, where || top, 'should be a list');
     value.forEach((item, i) => check(source, item, rule.list, `${where}[${i}]`, top));
@@ -101,6 +107,7 @@ export function pick(raw, rule) {
   if (typeof rule === 'function') return raw;
   if ('nullable' in rule) return raw === null ? null : pick(raw, rule.nullable);
   if ('optional' in rule) return undefined;
+  if ('whenPresent' in rule) return raw === undefined ? undefined : pick(raw, rule.whenPresent);
   if ('list' in rule) return Array.isArray(raw) ? raw.map((item) => pick(item, rule.list)) : raw;
   if (!obj(raw)) return raw;
   const out = {};
