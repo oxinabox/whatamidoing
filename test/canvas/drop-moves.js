@@ -51,10 +51,24 @@ export function coveredMates(nodes, n, atRelease) {
     && separation(here, solidOf([rect(m)], 0), PUSH_AIR) !== null).map((m) => m.id));
 }
 
+// The bundles the drop's soft pull takes along, as the layout pulls them: each of `followers` (the held bundle's linked,
+// unpinned neighbours, see followersOf), or, for one in another subgroup, its whole subgroup.
+const pulledBy = (nodes, n, followers) => new Set(followers.flatMap((f) => {
+  const ownSub = f.group === n.group && f.subgroup != null && f.subgroup === n.subgroup;
+  const members = f.subgroup == null || ownSub ? [f] : nodes.filter((m) => m.group === f.group && m.subgroup === f.subgroup);
+  return members.filter((m) => m !== n).map((m) => m.id);
+}));
+
+// The held bundle's direct links that the drop pulls: the linked neighbours that are not pinned.
+export function followersOf(nodes, links, n) {
+  const ids = links.filter((l) => l.source === n.id || l.target === n.id).map((l) => (l.source === n.id ? l.target : l.source));
+  return nodes.filter((m) => m !== n && ids.includes(m.id) && !m.pinned);
+}
+
 // The faults of a drop of `n`, how many cards moved, and how many of those moved on their own. `snap` maps each bundle's id
 // to its state before the drag began: {id, x, y, group, subgroup}.
-// `covered` are the mates of `n` that may step aside (see coveredMates).
-export function dropMoves(snap, nodes, groups, n, covered = new Set()) {
+// `covered` are the mates of `n` that may step aside (see coveredMates). `followers` are the bundles the drop pulls (followersOf).
+export function dropMoves(snap, nodes, groups, n, covered = new Set(), followers = []) {
   const faults = [];
   const others = nodes.filter((m) => m !== n);
   const moved = others.filter((m) => movedAt(shift(m, snap)));
@@ -67,14 +81,18 @@ export function dropMoves(snap, nodes, groups, n, covered = new Set()) {
     if (u) u.members.push(m); else units.push({ v, members: [m] });
   }
 
-  // A unit the soft pull carried (its bundles moved FOLLOW of the dropped bundle's move) is the drag's, not the drop's.
+  // A bundle the soft pull carried (it moved FOLLOW of the dropped bundle's move, and the drop pulls it) is the drag's, not the
+  // drop's. Any other bundle that moved by that vector is checked like the rest.
   const dropMove = shift(n, snap);
+  const pullV = [dropMove[0] * FOLLOW, dropMove[1] * FOLLOW];
+  const pulled = pulledBy(nodes, n, followers);
   for (const u of units) {
-    if (sameVector(u.v, [dropMove[0] * FOLLOW, dropMove[1] * FOLLOW], 1)) continue;
-    const memberIds = new Set(u.members.map((m) => m.id));
-    const now = u.members.map((m) => ({ m, x: m.x, y: m.y }));
-    for (const m of u.members) { const s = snap.get(m.id); m.x = s.x; m.y = s.y; }
-    const touch = touchesAir(nodes, groups, u.members);
+    const members = u.members.filter((m) => !(pulled.has(m.id) && sameVector(u.v, pullV, 1)));
+    if (!members.length) continue;
+    const memberIds = new Set(members.map((m) => m.id));
+    const now = members.map((m) => ({ m, x: m.x, y: m.y }));
+    for (const m of members) { const s = snap.get(m.id); m.x = s.x; m.y = s.y; }
+    const touch = touchesAir(nodes, groups, members);
     for (const { m, x, y } of now) { m.x = x; m.y = y; }
     if (!touch) faults.push(`${[...memberIds].join(',')} moved without need: put back alone it touches nothing`);
   }
