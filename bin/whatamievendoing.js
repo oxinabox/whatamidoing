@@ -11,6 +11,7 @@ import { createConflictFiles } from '../src/sources/conflict-files.js';
 import { installShutdown } from '../src/shutdown.js';
 import { linearSource } from '../src/linear-source.js';
 import { buildBoard } from '../src/model/board.js';
+import { readHidden } from '../src/hidden-labels.js';
 import { browserEnv } from '../src/browser.js';
 import { createStore } from '../src/store.js';
 import { startServer } from '../src/server.js';
@@ -52,6 +53,8 @@ async function main() {
 
   const org = process.env.WHATAMIEVENDOING_ORG;
   if (!org) throw new Error('Set WHATAMIEVENDOING_ORG to the GitHub organisation to watch, in the environment or in .env.');
+  // Read once here, so a change to config.json needs a restart, as the README says.
+  const hidden = await readHidden({ path: join(root, 'config.json') });
 
   const token = await githubToken();
   const { graphql, rest } = createGithubClient({ token, fetch: globalThis.fetch });
@@ -70,7 +73,7 @@ async function main() {
   const store = createStore({
     loadGithub: () => fetchGithub({ org, graphql, rest, conflictFiles }),
     loadLinear,
-    build: buildBoard,
+    build: (args) => buildBoard({ ...args, hidden }),
     intervalMs: refreshMs,
   });
 

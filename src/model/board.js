@@ -1,6 +1,7 @@
 import { prTurn } from './turn.js';
 import { findStacks } from './stacks.js';
 import { chooseGroup, chooseTeamGroup, isFinished } from './grouping.js';
+import { NOTHING_HIDDEN, nameKey } from '../hidden-labels.js';
 
 const GROUPS = [
   { id: 'my-in-progress', title: 'My Inprogress/TODO' },
@@ -39,6 +40,11 @@ const encodeRef = (name) => name.split('/').map(encodeURIComponent).join('/');
 const withTurn = (pr) => ({ ...pr, ...prTurn(pr) });
 
 const isMine = (issue, viewerId) => !!issue.assignee && issue.assignee.id === viewerId;
+
+// A label is hidden by its own name or by the name of its group. What stays is only its name and colour.
+const visibleLabels = (labels, hidden) => labels
+  .filter((label) => !hidden.labels.has(nameKey(label.name)) && !(label.parent && hidden.groups.has(nameKey(label.parent.name))))
+  .map(({ name, color }) => ({ name, color }));
 const blockersOf = (issue) => issue.inverseRelations.nodes.filter((rel) => rel.type === 'blocks');
 
 const groupedPlace = (choice) => ({ ...choice, extra: false });
@@ -371,14 +377,17 @@ function buildView(shared, { groups, choose, who }) {
 
 // The bundles, turns and stacks are worked out once. Each view then groups them: the me view and the team view differ only
 // in the grouping and in who counts as mine.
-export function buildBoard({ github, linear, errors, now }) {
+export function buildBoard({ github, linear, errors, now, hidden = NOTHING_HIDDEN }) {
   const viewer = {
     id: linear?.data ? linear.data.viewer.id : null,
     login: github ? github.viewer.login : null,
   };
   const prs = github ? github.prs.map(withTurn) : [];
   const branches = github ? github.branches : [];
-  const cycle = linear?.data ? linear.data.issues.nodes : [];
+  // Hidden labels are taken out here, once, so neither view ever sees them.
+  const cycle = linear?.data
+    ? linear.data.issues.nodes.map((issue) => ({ ...issue, labels: { nodes: visibleLabels(issue.labels.nodes, hidden) } }))
+    : [];
   const cycleById = new Map(cycle.map((issue) => [ticketId(issue.identifier), issue]));
   const bestKnownStateOf = bestKnownBlockerState(cycle, cycleById);
   const stackLinks = findStacks(prs, branches);
