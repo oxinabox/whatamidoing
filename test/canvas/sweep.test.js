@@ -47,7 +47,6 @@ function arrange(variant) {
   return {
     nodes, groups, layout, card, followers, start, y: card.y,
     right: Math.max(...cluster.map((n) => n.x + n.width / 2)),
-    away: () => new Set(layout.away()),
   };
 }
 
@@ -66,7 +65,7 @@ function sweepOut(s, step) {
 }
 
 // The clouds of the final board: each body and away cloud, with its bundles.
-const cloudsOf = (s) => piecesOf(s.nodes, s.groups, s.away())
+const cloudsOf = (s) => piecesOf(s.nodes, s.groups)
   .filter((p) => p.kind === 'body' || p.kind === 'away')
   .map((p) => ({ members: p.bundles, solid: solidOf(p.bundles.map(rectOf), p.pad) }));
 const solidAt = (m, x, y) => solidOf([rectOf({ ...m, x, y })], 0);

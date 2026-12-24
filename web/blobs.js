@@ -3,7 +3,6 @@
 // scallops that bulge outward. So it holds every card and has no long straight side.
 // The title sits on the outline's top, at the middle of the cards. It is a candy pill sized in screen pixels:
 // update(blobs, scale) gets the zoom. A subgroup's title hides when it would touch its group's title.
-// A card outside the group is joined by a tether arm: a fluffy arm of the same outline, growing out of the cloud.
 
 const NS = 'http://www.w3.org/2000/svg';
 // Room between a group's outline and its cards, and the same for a subgroup.
@@ -29,8 +28,6 @@ const TITLE_MIN_PX = 11;
 // by up to a quarter of their chord. The height comes from the plain outline, so scallops never move it.
 const TITLE_LIFT = 14;
 const CROWD_GAP = 4; // screen px a subgroup title keeps clear of its group's title
-// A tether arm is a capsule of this radius, from a card of the group to the far card, with a small cloud round the far card.
-const ARM_PAD = 30;
 const f =(v) => Math.round(v * 10) / 10;
 const add = (p, v, s) => [p[0] + v[0] * s, p[1] + v[1] * s];
 const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
@@ -82,7 +79,7 @@ function bump(p, q, nrm) {
 }
 
 // Adds the scallop from p to q, unless it is under a pixel: a stub that short is invisible, and its rounding can
-// give NaN. Every scallop, on a cloud or an arm, is drawn here.
+// give NaN. Every scallop of a cloud is drawn here.
 function pushScallop(pieces, p, q, nrm) {
   if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1) return;
   pieces.push(bump(p, q, nrm));
@@ -206,7 +203,7 @@ function toPath(start, pieces) {
   return `${d} Z`;
 }
 
-// The outline of the cards' core corners grown by pad, with its hull and radius. Shared by a blob and an arm's cloud.
+// The outline of the cards' core corners grown by pad, with its hull and radius. Shared by the blobs and the one-card outlines.
 function outlineOf(rects, pad, prev) {
   const centres = [];
   const idOf = new Map();
@@ -308,57 +305,6 @@ export function crowded(a, b, scale) {
   return dx < (a.box[0] + b.box[0]) / 2 + CROWD_GAP && dy < (a.box[1] + b.box[1]) / 2 + CROWD_GAP;
 }
 
-const centreOf = (r) => [r.x + r.width / 2, r.y + r.height / 2];
-
-// The point of a convex hull nearest to p: p itself when p is inside, else the nearest point of an edge. It moves
-// continuously with p, so a tether's start never jumps. A hull of one or two points has no inside.
-export function nearestOnHull(poly, p) {
-  if (poly.length === 1) return poly[0];
-  let inside = poly.length >= 3;
-  let best = null;
-  let bestDist = Infinity;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    const ex = b[0] - a[0];
-    const ey = b[1] - a[1];
-    if (ex * (p[1] - a[1]) - ey * (p[0] - a[0]) < 0) inside = false;
-    const t = Math.min(1, Math.max(0, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / (ex * ex + ey * ey || 1)));
-    const q = [a[0] + ex * t, a[1] + ey * t];
-    const dist = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = q;
-    }
-  }
-  return inside ? p : best;
-}
-
-// The capsule from a to b, of radius ARM_PAD. Its edges are cut every SCALLOP from a, so a longer capsule only adds
-// scallops at b, which the far cloud covers. Empty when a and b coincide: the far cloud is then the whole arm.
-function capsulePath(a, b) {
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (len < 1e-6) return '';
-  const u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-  const n = [u[1], -u[0]];
-  const count = Math.ceil(len / SCALLOP);
-  const at = (d, side) => [a[0] + u[0] * d + n[0] * side * ARM_PAD, a[1] + u[1] * d + n[1] * side * ARM_PAD];
-  const cut = (j) => Math.min(j * SCALLOP, len);
-  const pieces = [];
-  for (let j = 0; j < count; j++) pushScallop(pieces, at(cut(j), 1), at(cut(j + 1), 1), n);
-  pieces.push(arcPiece(b, ARM_PAD, at(len, 1), at(len, -1), Math.PI));
-  for (let j = count - 1; j >= 0; j--) pushScallop(pieces, at(cut(j + 1), -1), at(cut(j), -1), [-n[0], -n[1]]);
-  pieces.push(arcPiece(a, ARM_PAD, at(0, -1), at(0, 1), Math.PI));
-  return toPath(at(0, 1), pieces);
-}
-
-// A tether arm as one d: the capsule from its start to the far card's centre, and a small cloud round the far card.
-// Both fill as one shape. Nothing here depends on the last draw, so an arm never inherits another's geometry.
-export function armPath(start, far) {
-  const cloud = outlineOf([far], SUB_PAD, null);
-  return `${capsulePath(start, centreOf(far))} ${toPath(cloud.start, cloud.pieces)}`.trimStart();
-}
-
 // Whether the rects and the padding are the ones an entry was last drawn with. Allocates nothing.
 function sameRects(key, rects, pad) {
   if (key === null || key.length !== rects.length * 4 + 1 || key[key.length - 1] !== pad) return false;
@@ -389,25 +335,20 @@ function el(doc, tag, attrs = {}, children = []) {
   return node;
 }
 
-// svg holds the outlines and the arms, under the links. Bottom to top: the group rims and arms, the group bodies,
-// the subgroup arm rims, the subgroup bodies and dashed rims, and the subgroup arms. A group's arms sit under every
-// body. A subgroup's arm rim sits over the group bodies, so its outline shows where it crosses another cloud, and
-// its arm paint sits over its own rim. titles is a second svg, placed by the caller between the links and the cards:
-// the titles sit above the links and below the cards. Clouds and titles take the press, arms do not.
+// svg holds the outlines, under the links: the group rims and bodies, then the subgroup bodies and dashed rims. titles is a
+// second svg, placed by the caller between the links and the cards: the titles sit above the links and below the cards.
+// Clouds and titles take the press.
 export function createBlobs(svg, { titles } = {}) {
   if (!titles) throw new TypeError('createBlobs needs { titles }: the svg for the titles, above the links');
   const doc = svg.ownerDocument;
   svg.style.pointerEvents = 'none';
   titles.style.pointerEvents = 'none';
   const rimLayer = el(doc, 'g', { class: 'blobs-rims' });
-  const groupArmLayer = el(doc, 'g', { class: 'blobs-group-arms' });
   const groupLayer = el(doc, 'g', { class: 'blobs-groups' });
-  const subArmRimLayer = el(doc, 'g', { class: 'blobs-sub-arm-rims' });
   const subLayer = el(doc, 'g', { class: 'blobs-subs' });
-  const subArmLayer = el(doc, 'g', { class: 'blobs-sub-arms' });
   const groupTitles = el(doc, 'g', { class: 'blobs-group-titles' });
   const subTitles = el(doc, 'g', { class: 'blobs-sub-titles' });
-  svg.append(rimLayer, groupArmLayer, groupLayer, subArmRimLayer, subLayer, subArmLayer);
+  svg.append(rimLayer, groupLayer, subLayer);
   titles.append(groupTitles, subTitles);
   const entries = new Map();
   let frame = 0;
@@ -427,26 +368,7 @@ export function createBlobs(svg, { titles } = {}) {
       rimLayer.append(rim);
     }
     (sub ? subTitles : groupTitles).append(title);
-    return { body, rim, title, pill, text, size, arms: [], hull: null, key: null, geom: null, counts: null, kept: false, scale: 0, crest: null, width: 0, box: [0, 0], seen: 0 };
-  }
-
-  // An arm is a rim, under the bodies, and a paint, at its own level. The rim is what shows past the arm's edge.
-  function newArm(sub, group) {
-    const rim = el(doc, 'path', { class: 'arm-rim', 'data-sub': sub ? 'yes' : 'no' });
-    const paint = el(doc, 'path', { class: 'paint', 'data-group': group });
-    (sub ? subArmRimLayer : rimLayer).append(rim);
-    (sub ? subArmLayer : groupArmLayer).append(paint);
-    return { rim, paint, far: null };
-  }
-
-  function removeArm(arm) {
-    arm.rim.remove();
-    arm.paint.remove();
-  }
-
-  // Whether an arm was last drawn to this far card. Allocates nothing.
-  function sameFar(far, rect) {
-    return far !== null && far[0] === rect.x && far[1] === rect.y && far[2] === rect.width && far[3] === rect.height;
+    return { body, rim, title, pill, text, size, key: null, geom: null, counts: null, kept: false, scale: 0, crest: null, width: 0, box: [0, 0], seen: 0 };
   }
 
   // Redraws only what changed: the outline when the cards move, the title's transform when the zoom does. Scallop counts are
@@ -485,21 +407,6 @@ export function createBlobs(svg, { titles } = {}) {
     }
     entry.title.classList.toggle('is-hidden', blob.parent !== null && scale < SUB_TITLE_MIN_SCALE);
 
-    // An arm needs a card to start from, so a blob with no shape has none. Its start is on the cards' hull, which is
-    // only worked out again when the cards moved. An arm whose far card did not move is skipped before that.
-    const far = (entry.geom && blob.tethers) || [];
-    while (entry.arms.length > far.length) removeArm(entry.arms.pop());
-    while (entry.arms.length < far.length) entry.arms.push(newArm(blob.parent !== null, blob.group));
-    if (moved) entry.hull = null;
-    far.forEach((rect, i) => {
-      const arm = entry.arms[i];
-      if (!moved && sameFar(arm.far, rect)) return;
-      entry.hull ??= hull(blob.rects.map(centreOf));
-      arm.far = Float64Array.of(rect.x, rect.y, rect.width, rect.height);
-      const d = armPath(nearestOnHull(entry.hull, centreOf(rect)), rect);
-      arm.rim.setAttribute('d', d);
-      arm.paint.setAttribute('d', d);
-    });
   }
 
   function update(blobs, scale, { keep = false } = {}) {
@@ -527,7 +434,6 @@ export function createBlobs(svg, { titles } = {}) {
       entry.body.remove();
       entry.rim.remove();
       entry.title.remove();
-      for (const arm of entry.arms) removeArm(arm);
       entries.delete(id);
     }
   }

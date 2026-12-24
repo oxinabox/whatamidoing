@@ -26,7 +26,7 @@
 <body>
 <h1>Links and blobs (made-up data)</h1>
 <p>Tab moves through the links. Enter or a click follows one; here it only shows which. Hover a card to see its links come to the front.</p>
-<p>The two lower stages are at zoom 0.3: lines, labels, ticks and titles keep their size on screen. Clouds and titles take the press, and the arms do not.</p>
+<p>The two lower stages are at zoom 0.3: lines, labels, ticks and titles keep their size on screen. Clouds and titles take the press, and the lines do not.</p>
 <p id="log" role="status">No link followed yet.</p>
 <div class="stage" id="stage-light" data-scheme="light"></div>
 <div class="stage dark" id="stage-dark" data-scheme="dark"></div>
@@ -59,11 +59,11 @@
   ];
 
   const blobs = [
-    { id: 'group:my-in-progress', title: 'My Inprogress/TODO', group: 'my-in-progress', parent: null, rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121'), rect('pr:acme/rocket#101')], tethers: [] },
-    { id: 'sub:my-in-progress:acme-rocket', title: 'acme/rocket', group: 'my-in-progress', parent: 'group:my-in-progress', rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121')], tethers: [] },
-    { id: 'group:my-other-prs', title: 'My Other CBH PRs', group: 'my-other-prs', parent: null, rects: [rect('ticket:ROCK-130')], tethers: [] },
-    { id: 'group:my-in-review', title: 'My stuff in review', group: 'my-in-review', parent: null, rects: [rect('ticket:ROCK-101')], tethers: [] },
-    { id: 'group:could-pick-up', title: 'Could pick up', group: 'could-pick-up', parent: null, rects: [rect('ticket:ROCK-110')], tethers: [] },
+    { id: 'group:my-in-progress', title: 'My Inprogress/TODO', group: 'my-in-progress', parent: null, rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121'), rect('pr:acme/rocket#101')] },
+    { id: 'sub:my-in-progress:acme-rocket', title: 'acme/rocket', group: 'my-in-progress', parent: 'group:my-in-progress', rects: [rect('pr:acme/rocket#120'), rect('pr:acme/rocket#121')] },
+    { id: 'group:my-other-prs', title: 'My Other CBH PRs', group: 'my-other-prs', parent: null, rects: [rect('ticket:ROCK-130')] },
+    { id: 'group:my-in-review', title: 'My stuff in review', group: 'my-in-review', parent: null, rects: [rect('ticket:ROCK-101')] },
+    { id: 'group:could-pick-up', title: 'Could pick up', group: 'could-pick-up', parent: null, rects: [rect('ticket:ROCK-110')] },
   ];
 
   const svgNs = 'http://www.w3.org/2000/svg';
