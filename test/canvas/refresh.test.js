@@ -520,6 +520,15 @@ test('a tab that has not heard of a drag takes it over before the board changes 
   assert.deepEqual(saved(a.storage).nodes['pr:mine'].slice(0, 4), [b.at()['pr:mine'][0], b.at()['pr:mine'][1], false, 'could-pick-up/']);
 });
 
+test("another tab's camera is not overwritten by a drag", () => {
+  const view = open(sourced(CARDS), MINE_AT);
+  const other = saved(view.storage);
+  other.view = { x: -300, y: 50, k: 0.5 };
+  view.storage.setItem(KEY, JSON.stringify(other));
+  drag(view, 'pr:mine', 40, 30);
+  assert.deepEqual(saved(view.storage).view, { x: -300, y: 50, k: 0.5 });
+});
+
 test('a board that arrives during a drag takes over the other tab after the drop', () => {
   const a = open(sourced(CARDS), MINE_AT);
   const b = open(sourced(CARDS), null, a.storage);

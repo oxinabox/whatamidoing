@@ -180,14 +180,14 @@ function runSeed(env, seed, width) {
   });
   assertSettled(afterM, groups, `seed ${seed} after three bundles changed group`);
   assert.deepEqual(newOverlaps(before, afterM, groups), [], `seed ${seed} after three bundles changed group: an overlap the refresh made`);
-  const faultsM = [...drawnFaults(afterM, groups).keys()];
+  const faultsM = [...drawnFaults(afterM, groups)].map(([text, { kind }]) => ({ text, kind }));
   for (const b of movers) {
     const was = before.find((n) => n.id === b.id), now = afterM.find((n) => n.id === b.id);
     const sub = subOf(target.get(b.id));
     assert.equal(storedM[b.id][3], `${target.get(b.id)}/${sub ?? ''}`, `seed ${seed}: ${b.id} is saved in its new subgroup`);
     assert.ok(Math.hypot(now.x - was.x, now.y - was.y) > MOVED, `seed ${seed}: ${b.id} did not move to its new cloud`);
-    assert.deepEqual(faultsM.filter((f) => f.startsWith(`${b.id} `) && f.includes('is neither inside its cloud')), [], `seed ${seed}: ${b.id} is not in its new cloud`);
-    assert.deepEqual(faultsM.filter((f) => f.startsWith(`${b.id} `) && f.includes('is drawn inside')), [], `seed ${seed}: ${b.id} is drawn inside another subgroup`);
+    assert.deepEqual(faultsM.filter((f) => f.text.startsWith(`${b.id} `) && f.kind === 'home'), [], `seed ${seed}: ${b.id} is not in its new cloud`);
+    assert.deepEqual(faultsM.filter((f) => f.text.startsWith(`${b.id} `) && f.kind === 'foreign'), [], `seed ${seed}: ${b.id} is drawn inside another subgroup`);
   }
   before = afterM;
 

@@ -465,12 +465,12 @@ function* placeBoard(list, links, groups) {
   }
 }
 
-// A bundle with no group floats: the free spot nearest the middle of its linked bundles (or nearest `from`, when given),
+// A bundle with no group floats: the free spot nearest the middle of its linked bundles,
 // outside every cloud and clear of every bundle. With no linked bundle it goes to the right of the board. Yields every few spots, so a search is never long.
-function* floatSpot(node, others, clouds, links, from = null) {
+function* floatSpot(node, others, clouds, links) {
   const linked = others.filter((o) => links.some((l) => (l.source === node.id && l.target === o.id)
     || (l.target === node.id && l.source === o.id)));
-  const anchor = from ?? (linked.length ? centreOf(linked) : cornerRight(others));
+  const anchor = linked.length ? centreOf(linked) : cornerRight(others);
   for (let i = 0; i < FAR; i++) {
     if (i % 16 === 15) yield;
     const spot = spiralAt(i, SPIRAL, anchor);

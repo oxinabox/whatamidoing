@@ -52,7 +52,7 @@ export function touchingPairs(nodes, groups) {
 // from where `start` had it.
 export function faultsOf(before, now, start) {
   const moved = (n) => Math.hypot(n.x - start.get(n).x, n.y - start.get(n).y) > 1e-6;
-  return [...now].filter(([pair, cards]) => !before.has(pair) || cards.some(moved)).map(([pair]) => pair);
+  return [...now].filter(([pair, { cards }]) => !before.has(pair) || cards.some(moved)).map(([pair]) => pair);
 }
 
 // Cards with no group are outside every cloud.
@@ -87,14 +87,14 @@ export function drawnFaults(nodes, groups) {
     const ids = blobs.map((b) => b.id).filter((id) => inside({ x: n.x, y: n.y }, id));
     const own = `${n.group}/${n.subgroup}`;
     const foreign = blobs.filter((b) => ids.includes(b.id) && (b.group !== n.group || (b.parent !== null && b.id !== own)));
-    for (const b of foreign) faults.set(`${n.id} is drawn inside ${b.id}`, [n, ...cardsOf(nodes, b)]);
+    for (const b of foreign) faults.set(`${n.id} is drawn inside ${b.id}`, { kind: 'foreign', cards: [n, ...cardsOf(nodes, b)] });
     const drawnHome = ids.includes(n.group) || (n.subgroup != null && ids.includes(own));
-    if (!drawnHome) faults.set(`${n.id} is not inside its own cloud`, [n]);
+    if (!drawnHome) faults.set(`${n.id} is not inside its own cloud`, { kind: 'home', cards: [n] });
   }
   for (const b of blobs) {
     if (b.parent === null || !b.rects.length) continue;
     const outside = b.rects.some((r) => !inside({ x: r.x + r.width / 2, y: r.y + r.height / 2 }, b.parent));
-    if (outside) faults.set(`subgroup ${b.id} is outside its group`, cardsOf(nodes, b));
+    if (outside) faults.set(`subgroup ${b.id} is outside its group`, { kind: 'outside', cards: cardsOf(nodes, b) });
   }
   return faults;
 }

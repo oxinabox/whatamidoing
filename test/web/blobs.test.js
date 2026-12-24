@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import { hull, blobShape, createBlobs, crowded, groupTitleShare } from '../../web/blobs.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
@@ -278,6 +280,38 @@ test('at zoom 0.3 a group title is drawn at its shrunk size, and a subgroup titl
 
 // The font a group's title is drawn at on screen: its font, over the title's own transform, times the zoom.
 // A small stand-in for the DOM, enough for createBlobs: elements with attributes, classes and children.
+test('a cloud body and its title carry exactly their blob id, and a rim carries none', () => {
+  const doc = fakeDocument();
+  const svg = doc.createElementNS('svg', 'svg');
+  const titles = doc.createElementNS('svg', 'svg');
+  const draw = createBlobs(svg, { titles });
+  const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
+  draw.update([
+    { id: 'group:my-in-progress', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards },
+    { id: 'sub:my-in-progress:acme', title: 'Sub', group: 'my-in-progress', parent: 'group:my-in-progress', rects: [cards[0]] },
+  ], 1);
+  const all = (n) => [n, ...n.children.flatMap(all)];
+  const ids = (nodes) => nodes.map((n) => n.getAttribute('data-blob'));
+  assert.deepEqual(ids(all(svg).filter((n) => n.classes.has('blob-body'))), ['group:my-in-progress', 'sub:my-in-progress:acme']);
+  assert.deepEqual(ids(all(titles).filter((n) => n.classes.has('blob-title'))), ['group:my-in-progress', 'sub:my-in-progress:acme']);
+  assert.deepEqual(ids(all(svg).filter((n) => n.classes.has('blob-rim'))), [null, null]);
+});
+
+test('a cloud and its title take the press and the hover light-up; the rims and paints never do', () => {
+  const css = readFileSync(new URL('../../web/css/links.css', import.meta.url), 'utf8');
+  assert.match(css, /\.blob-body, \.blob-title \{ pointer-events: visiblePainted; cursor: grab; \}/);
+  assert.match(css, /\.blob-body:hover, \.blob-title:hover \.pill \{ filter: brightness\(1\.06\); \}/);
+  assert.match(css, /\.paint \{[^}]*pointer-events: none/);
+  assert.match(css, /\.blob-rim \{[^}]*pointer-events: none/);
+});
+
+test('a group cloud rim is solid, and only a subgroup rim is dashed', () => {
+  const css = readFileSync(new URL('../../web/css/links.css', import.meta.url), 'utf8');
+  const solid = css.match(/\.blob-rim \{[^}]*\}/)[0];
+  assert.doesNotMatch(solid, /dasharray/);
+  assert.match(css, /\.blob-rim\[data-sub="yes"\] \{[^}]*dasharray/);
+});
+
 function fakeDocument() {
   const doc = { writes: 0 };
   class Node {
