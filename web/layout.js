@@ -979,6 +979,10 @@ export function touchesAt(nodes, groups, at, ids) {
   return touchesIn(boardShapes(nodes, groups, at), ids);
 }
 
+// The body a bundle moved with: its group, or the bundle itself when it has none. Bundles of one body that moved by one vector are
+// one unit, and an ungrouped bundle is a unit of its own, so unrelated bundles that share a vector are not taken back together.
+export const bodyKey = (m) => (m.group == null ? `card:${m.id}` : `body:${m.group}`);
+
 // Each unit of bundles that moved by one vector (the soft pull's own move excepted) goes back to where it started, when that
 // touches nothing. Only movement is taken away, so no overlap comes back.
 function takeBackNeedless(nodes, groups, starts, at, n) {
@@ -991,8 +995,8 @@ function takeBackNeedless(nodes, groups, starts, at, n) {
     for (const m of nodes) {
       const v = shift(m);
       if (m === n || Math.hypot(v.x, v.y) < 0.5) continue;
-      const u = units.find((x) => Math.hypot(x.v.x - v.x, x.v.y - v.y) < 0.5);
-      if (u) u.members.push(m); else units.push({ v, members: [m] });
+      const u = units.find((x) => x.key === bodyKey(m) && Math.hypot(x.v.x - v.x, x.v.y - v.y) < 0.5);
+      if (u) u.members.push(m); else units.push({ key: bodyKey(m), v, members: [m] });
     }
     for (const u of units) {
       if (Math.hypot(u.v.x - drop.x * FOLLOW, u.v.y - drop.y * FOLLOW) < 1) continue;

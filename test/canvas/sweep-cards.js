@@ -65,7 +65,7 @@ function runSeed(env, seed, width) {
     stats.dragErr = Math.max(stats.dragErr, err);
     const check = dropMoves(before, nodes, groups, n, coveredMates(nodes, n, atRelease), followersOf(nodes, links, n));
     // Counted by vector, so cards that shift one by one inside a body still count: a body moved by a different vector per card is not hidden.
-    stats.dragMoved.push(unitsOf(before, nodes, groups, n));
+    stats.dragMoved.push(unitsOf(before, nodes, n));
     assert.ok(err <= 0.5, `seed ${seed}: ${n.id} is ${err.toFixed(2)} px from where it was dropped`);
     assertSettled(nodes, groups, `seed ${seed} after dropping ${n.id}`);
     assert.deepEqual(touchingNow(nodes, groups), [], `seed ${seed} after dropping ${n.id}: things touch`);

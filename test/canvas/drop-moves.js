@@ -4,7 +4,7 @@
 // must touch something (a card overlaps one of them, or a cloud they are in comes within the air the layout keeps). The
 // soft pull's moves are the drag's, not the drop's, so they are not checked. A drop may push at most CARDS_ALONE cards on
 // their own and move at most CARDS_MOVED cards in all.
-import { FOLLOW, PUSH_AIR, piecesOf, rectOf, separation, solidOf, touchesAt } from '../../web/layout.js';
+import { bodyKey, FOLLOW, PUSH_AIR, piecesOf, rectOf, separation, solidOf, touchesAt } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 
 export const CARDS_MOVED = 25; // most cards one drop may move, counting whole clouds
@@ -77,8 +77,8 @@ export function dropMoves(snap, nodes, groups, n, covered = new Set(), followers
   const units = [];
   for (const m of moved) {
     const v = shift(m, snap);
-    const u = units.find((x) => sameVector(x.v, v));
-    if (u) u.members.push(m); else units.push({ v, members: [m] });
+    const u = units.find((x) => x.key === bodyKey(m) && sameVector(x.v, v));
+    if (u) u.members.push(m); else units.push({ key: bodyKey(m), v, members: [m] });
   }
 
   // A bundle the soft pull carried (it moved FOLLOW of the dropped bundle's move, and the drop pulls it) is the drag's, not the
@@ -117,19 +117,13 @@ export function dropMoves(snap, nodes, groups, n, covered = new Set(), followers
   return { faults, moved: moved.length, alone };
 }
 
-// The units a drop moved, for the share check: the cards of one body that moved by the same vector (within SAME px) are one unit,
-// a card with a vector of its own is a unit by itself, and a loose card is a unit. Counted by vector, not by body, so a body whose
-// cards shift one by one counts each of them.
-export function unitsOf(snap, nodes, groups, n) {
-  const others = nodes.filter((m) => m !== n);
-  let units = 0;
-  for (const g of groups) {
-    const vectors = [];
-    for (const m of others) {
-      const v = shift(m, snap);
-      if (m.group === g.id && movedAt(v) && !vectors.some((w) => sameVector(w, v))) vectors.push(v);
-    }
-    units += vectors.length;
+// The units a drop moved, for the share check: the bundles of one body that moved by one vector are one unit (bodyKey), and an
+// ungrouped bundle is a unit of its own. Counted by vector, not by body, so a body whose cards shift one by one counts each of them.
+export function unitsOf(snap, nodes, n) {
+  const units = [];
+  for (const m of nodes) {
+    const v = shift(m, snap);
+    if (m !== n && movedAt(v) && !units.some((u) => u.key === bodyKey(m) && sameVector(u.v, v))) units.push({ key: bodyKey(m), v });
   }
-  return units + others.filter((m) => m.group == null && movedAt(shift(m, snap))).length;
+  return units.length;
 }
