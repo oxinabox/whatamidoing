@@ -75,13 +75,51 @@ const serviceFor = (root, s, options = {}) => createConflictFiles({
   ...options,
 });
 
-// A stand-in for git that logs what it is asked and then runs the real git, or a given body instead.
-async function fakeGit(root, body) {
-  const path = join(root, 'fake-git');
-  await writeFile(path, `#!/bin/sh\n${body}\n`);
+// The real git, wrapped. Each call is logged as "start <ns> <pid> <args>" and "end <ns> <pid>" (no end if it was killed),
+// and the GIT_CONFIG entries it was given are logged too. Tests count and time calls from that log, so the module keeps
+// no counts. `match` and `instead`: for a call whose arguments contain `match`, run the shell snippet `instead` in place of git.
+async function gitWrapper(root, { match = null, instead = '' } = {}) {
+  const calls = join(root, 'git-calls.txt');
+  const envs = join(root, 'git-env.txt');
+  const path = join(root, 'git-wrapper');
+  const special = match ? `case "$*" in *${match}*) ${instead} ;; esac` : '';
+  await writeFile(path, `#!/bin/sh
+env | grep '^GIT_CONFIG' >> "${envs}"
+echo "start $(date +%s%N) $$ $*" >> "${calls}"
+${special}
+git "$@"
+rc=$?
+echo "end $(date +%s%N) $$" >> "${calls}"
+exit $rc
+`);
   await chmod(path, 0o755);
-  return path;
+  return { path, calls: () => callsOf(calls), envs: () => readFile(envs, 'utf8').catch(() => '') };
 }
+
+async function callsOf(file) {
+  const lines = (await readFile(file, 'utf8').catch(() => '')).split('\n').filter(Boolean);
+  const ends = new Map(lines.filter((l) => l.startsWith('end ')).map((l) => { const [, t, pid] = l.split(' '); return [pid, Number(t)]; }));
+  return lines.filter((l) => l.startsWith('start ')).map((l) => {
+    const [, t, pid, ...args] = l.split(' ');
+    return { start: Number(t), end: ends.get(pid) ?? null, args: args.join(' ') };
+  });
+}
+
+// The most git processes that were running at one time.
+function mostAtOnce(calls) {
+  const events = calls.flatMap((c) => [[c.start, 1], ...(c.end === null ? [] : [[c.end, -1]])]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let now = 0;
+  let most = 0;
+  for (const [, d] of events) {
+    now += d;
+    most = Math.max(most, now);
+  }
+  return most;
+}
+
+const merges = async (wrapper) => (await wrapper.calls()).filter((c) => c.args.includes('merge-tree')).length;
+// The calls that fetch or merge, not the version check that every start makes.
+const workCalls = async (wrapper) => (await wrapper.calls()).filter((c) => /fetch|merge-tree|clone/.test(c.args));
 
 test('the files git says conflict come out sorted, and a clean merge is left out', async () => {
   const root = await tempRoot();
@@ -100,13 +138,12 @@ test('the same commits again run no fetch and no merge: the answer is kept', asy
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    const service = serviceFor(root, s);
+    const wrapper = await gitWrapper(root);
+    const service = serviceFor(root, s, { gitCommand: wrapper.path });
     const first = await service.filesOf([itemOf(s)]);
-    const fetches = service.stats.fetches;
-    const merges = service.stats.merges;
+    const before = (await wrapper.calls()).length;
     assert.deepEqual(await service.filesOf([itemOf(s)]), first);
-    assert.equal(service.stats.fetches, fetches);
-    assert.equal(service.stats.merges, merges);
+    assert.equal((await wrapper.calls()).length, before);
     await service.close();
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -117,9 +154,10 @@ test('a new head commit is worked out again, and the base moving on is worked ou
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    const service = serviceFor(root, s);
+    const wrapper = await gitWrapper(root);
+    const service = serviceFor(root, s, { gitCommand: wrapper.path });
     await service.filesOf([itemOf(s)]);
-    const merges = service.stats.merges;
+    const before = await merges(wrapper);
     await git(s.remote, 'checkout', '-q', 'feature');
     await writeFile(join(s.remote, 'b.txt'), 'new\n');
     await git(s.remote, 'add', '-A');
@@ -127,7 +165,7 @@ test('a new head commit is worked out again, and the base moving on is worked ou
     const newHead = await git(s.remote, 'rev-parse', 'HEAD');
     await git(s.remote, 'update-ref', 'refs/pull/1/head', newHead);
     const [files] = await service.filesOf([itemOf(s, { headSha: newHead })]);
-    assert.ok(service.stats.merges > merges);
+    assert.ok((await merges(wrapper)) > before);
     assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
     await service.close();
   } finally {
@@ -151,17 +189,17 @@ test('a half-made clone, left by a stop, is made again', async () => {
   }
 });
 
-test('a new service on the same folder keeps the answers, and runs no fetch', async () => {
+test('a new service on the same folder keeps the answers, and runs no git at all', async () => {
   const root = await tempRoot();
   try {
     const s = await scenario(root);
     const first = serviceFor(root, s);
     const answer = await first.filesOf([itemOf(s)]);
     await first.close();
-    const second = serviceFor(root, s);
+    const wrapper = await gitWrapper(root);
+    const second = serviceFor(root, s, { gitCommand: wrapper.path });
     assert.deepEqual(await second.filesOf([itemOf(s)]), answer);
-    assert.equal(second.stats.fetches, 0);
-    assert.equal(second.stats.merges, 0);
+    assert.deepEqual(await workCalls(wrapper), []);
     await second.close();
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -184,21 +222,30 @@ test('git older than 2.38 gives files null, and merge-tree is never asked', asyn
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    const old = await fakeGit(root, 'if [ "$1" = "--version" ]; then echo "git version 2.37.1"; exit 0; fi\nexit 1');
-    const service = serviceFor(root, s, { gitCommand: old });
+    const old = await gitWrapper(root, { match: '--version', instead: 'echo "git version 2.37.1"; exit 0' });
+    const service = serviceFor(root, s, { gitCommand: old.path });
     assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
-    assert.equal(service.stats.merges, 0);
+    assert.equal(await merges(old), 0);
     await service.close();
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
+// A stand-in for git with a given body, for the calls the tests make by hand.
+async function fakeGit(root, body) {
+  const path = join(root, 'fake-git');
+  await writeFile(path, `#!/bin/sh\n${body}\n`);
+  await chmod(path, 0o755);
+  return path;
+}
+
 test('a repo name, a branch name or a commit id that is not well formed gives null, and git is not run', async () => {
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    const service = serviceFor(root, s);
+    const wrapper = await gitWrapper(root);
+    const service = serviceFor(root, s, { gitCommand: wrapper.path });
     const bad = [
       itemOf(s, { repo: '../rocket' }),
       itemOf(s, { repo: 'acme/rocket/x' }),
@@ -209,7 +256,7 @@ test('a repo name, a branch name or a commit id that is not well formed gives nu
       itemOf(s, { number: 0 }),
     ];
     assert.deepEqual(await service.filesOf(bad), bad.map(() => null));
-    assert.equal(service.stats.fetches, 0);
+    assert.deepEqual(await workCalls(wrapper), []);
     await service.close();
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -235,15 +282,13 @@ test('the token reaches git only in its environment, never in its arguments', as
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    const log = join(root, 'log.txt');
-    const wrapper = await fakeGit(root, `echo "$@" >> ${log}\n[ -n "$GIT_CONFIG_VALUE_0" ] && echo header-in-env >> ${log}\nexec git "$@"`);
-    const service = serviceFor(root, s, { gitCommand: wrapper, token: TOKEN });
+    const wrapper = await gitWrapper(root);
+    const service = serviceFor(root, s, { gitCommand: wrapper.path, token: TOKEN });
     const [files] = await service.filesOf([itemOf(s)]);
     assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
     await service.close();
-    const text = await readFile(log, 'utf8');
-    assert.match(text, /header-in-env/);
-    assert.doesNotMatch(text, new RegExp(TOKEN));
+    assert.match(await wrapper.envs(), /GIT_CONFIG_VALUE_0=Authorization: Basic /);
+    assert.doesNotMatch(JSON.stringify(await wrapper.calls()), new RegExp(TOKEN));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -267,7 +312,7 @@ test('a clone not used for 30 days is removed, and a recently used one stays', a
   }
 });
 
-test('a git that is slow gives files null when the deadline passes, and close stops it', async () => {
+test('a git that is slow gives files null when the deadline passes, and the refresh does not wait for it', async () => {
   const root = await tempRoot();
   try {
     const s = await scenario(root);
@@ -279,7 +324,6 @@ test('a git that is slow gives files null when the deadline passes, and close st
     const closing = Date.now();
     await service.close();
     assert.ok(Date.now() - closing < 3000, 'close stopped the git it started');
-    assert.equal(service.running(), 0);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -289,10 +333,11 @@ test('no more than 4 git processes run at once, even over many repos', async () 
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    const service = serviceFor(root, s);
+    const wrapper = await gitWrapper(root);
+    const service = serviceFor(root, s, { gitCommand: wrapper.path });
     const items = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => itemOf(s, { repo: `acme/${name}` }));
     const answers = await service.filesOf(items);
-    assert.ok(service.stats.maxRunning <= 4, `ran ${service.stats.maxRunning} at once`);
+    assert.ok(mostAtOnce(await wrapper.calls()) <= 4, `ran ${mostAtOnce(await wrapper.calls())} at once`);
     assert.deepEqual(answers.map((a) => a?.length), items.map(() => 3));
     await service.close();
   } finally {

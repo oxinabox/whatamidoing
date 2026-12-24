@@ -67,8 +67,6 @@ export function createConflictFiles({
 }) {
   const env = gitEnv(token);
   const children = new Map(); // child process -> the promise of its answer
-  const stats = { fetches: 0, merges: 0, maxRunning: 0 };
-  let running = 0;
   let slots = parallel;
   const waiting = [];
   let closed = false;
@@ -77,12 +75,9 @@ export function createConflictFiles({
   async function slot(task) {
     if (slots > 0) slots -= 1;
     else await new Promise((resolve) => waiting.push(resolve));
-    running += 1;
-    stats.maxRunning = Math.max(stats.maxRunning, running);
     try {
       return await task();
     } finally {
-      running -= 1;
       if (waiting.length > 0) waiting.shift()();
       else slots += 1;
     }
@@ -164,7 +159,6 @@ export function createConflictFiles({
   }
 
   async function mergeFiles(dir, item) {
-    stats.merges += 1;
     const merged = await git(['--git-dir', dir, 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', item.baseSha, item.headSha]);
     if (merged.code !== 0 && merged.code !== 1) return null; // 1 means files conflict; anything else is an error
     const names = merged.stdout.split('\0').slice(1).filter(Boolean); // the first entry is the merged tree
@@ -195,7 +189,6 @@ export function createConflictFiles({
           `+refs/heads/${item.base}:refs/cw/heads/${item.base}`,
           `+refs/pull/${item.number}/head:refs/cw/pull/${item.number}`,
         ]);
-        stats.fetches += 1;
         const fetched = await git(['--git-dir', dir, 'fetch', '--quiet', '--no-tags', '--filter=blob:none', remoteOf(repo), ...new Set(refs)]);
         for (const item of items) {
           finish(item, fetched.code === 0 ? await mergeFiles(dir, item) : null);
@@ -285,5 +278,5 @@ export function createConflictFiles({
     await saving;
   }
 
-  return { filesOf, sweep, close, stats, running: () => children.size };
+  return { filesOf, sweep, close };
 }
