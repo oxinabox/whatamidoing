@@ -14,9 +14,12 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const fresh = (min) => ({ fetchedAt: minsAgo(min), error: null });
 const failing = (fetchedAt, error) => ({ fetchedAt, error });
 // A board built `builtMinsAgo` minutes before `now`. Boards with a later builtAt are newer.
-const boardOf = (sources, nodes = [{ id: 'pr:acme/rocket#101' }], builtMinsAgo = 0) => ({
-  builtAt: minsAgo(builtMinsAgo), sources, nodes, groups: [], links: [],
+const viewOfNodes = (nodes) => ({ nodes, groups: [], bundles: [], links: [] });
+const boardOf = (sources, nodes = [{ id: 'pr:acme/rocket#101' }], builtMinsAgo = 0, teamNodes = nodes) => ({
+  builtAt: minsAgo(builtMinsAgo), sources, views: { me: viewOfNodes(nodes), team: viewOfNodes(teamNodes) },
 });
+// Every link in the pill's box, in order.
+const anchorsOf = (node) => [node, ...node.children.flatMap(anchorsOf)].filter((n) => n.localName === 'a');
 const SERVER_DOWN = "The board's server has stopped. Start it again in your terminal.";
 const NOTICE = 'Linear has no active cycle right now.';
 const settle = () => new Promise((done) => globalThis.setImmediate(done));
@@ -48,7 +51,8 @@ function setup(answer, extra = {}) {
     pollMs: 0,
     ...extra,
   });
-  const box = document.body.children[0];
+  const chrome = document.body.children[0]; // the pill's box and the view switch, side by side
+  const box = chrome.children[0];
   const sky = document.body.children[1];
   const live = find(box, 'status-live');
   // Every text the live region is given, so a test can count the writes and not only read the last one.
@@ -59,7 +63,7 @@ function setup(answer, extra = {}) {
     set: (value) => { liveText = value; liveWrites.push(value); },
   });
   return {
-    api, calls, onBoard, box, sky, liveWrites, document,
+    api, calls, onBoard, box, chrome, sky, liveWrites, document,
     text: find(box, 'status-text'),
     pill: find(box, 'status-pill'),
     refresh: find(box, 'status-refresh'),
@@ -194,8 +198,8 @@ test('the canvas is asked to redraw when the pill changes size, and not on a tic
   assert.equal(onResize.mock.callCount(), 0, 'the first measure is only a baseline');
   mock.timers.tick(60_000);
   assert.equal(onResize.mock.callCount(), 0, 'the age counting on does not change the size');
-  t.box.clientWidth = 300;
-  t.box.clientHeight = 40;
+  t.chrome.clientWidth = 300; // the chrome is what is measured: the pill and the switch together
+  t.chrome.clientHeight = 40;
   mock.timers.tick(10_000);
   assert.equal(onResize.mock.callCount(), 1);
   mock.timers.tick(10_000);
@@ -654,4 +658,63 @@ test('status.css and status.js paint only with tokens: no colour literal, no fon
 
 test('the status text is set as text, never as HTML', () => {
   assert.doesNotMatch(js, /innerHTML|insertAdjacentHTML/);
+});
+
+test('the view switch is two links in the pill box, Me to / and Team to /?view=team', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  const anchors = anchorsOf(t.chrome);
+  assert.deepEqual(anchors.map((a) => [a.textContent, a.getAttribute('href')]), [['Me', '/'], ['Team', '/?view=team']]);
+});
+
+test('the link of the view on screen is marked aria-current="page", and the other is not', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })), { view: 'team' });
+  await t.api.load();
+  assert.deepEqual(anchorsOf(t.chrome).map((a) => a.getAttribute('aria-current')), [null, 'page']);
+});
+
+test('the Me view marks Me as the page, and Team has no mark', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  assert.deepEqual(anchorsOf(t.chrome).map((a) => a.getAttribute('aria-current')), ['page', null]);
+});
+
+test('the view switch is outside the hover box, so moving onto it does not open the details', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  await t.api.load();
+  assert.deepEqual(anchorsOf(t.box), [], 'no link inside the box that opens the details on hover');
+  assert.equal(anchorsOf(t.chrome).length, 2, 'both links are in the chrome the canvas keeps clear of');
+});
+
+test('the room the canvas keeps clear is the chrome, with the switch in it', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: fresh(2) })));
+  t.chrome.getBoundingClientRect = () => ({ left: 12, top: 12, width: 230, height: 34, right: 242, bottom: 46 });
+  await t.api.load();
+  assert.deepEqual(t.api.rect(), { x: 12, y: 12, width: 230, height: 34 });
+});
+
+test('the sky reads the nodes of the view on screen: an empty Team board says so, though Me has cards', async () => {
+  const t = setup(() => reply(boardOf({ github: fresh(2), linear: failing(null, 'HTTP 503') }, [{ id: 'pr:acme/rocket#101' }], 0, [])), { view: 'team' });
+  await t.api.load();
+  assert.equal(t.sky.hidden, false);
+  assert.match(t.sky.textContent, /^All quiet here: nothing on the board right now\./);
+});
+
+test('a body with no views is not a board: after a good empty board, the page keeps the board it has', async () => {
+  let body = boardOf({ github: fresh(2), linear: fresh(2) }, []);
+  const t = setup(() => reply(body));
+  await t.api.load();
+  assert.equal(t.onBoard.mock.callCount(), 1, 'the first good board is shown');
+  assert.match(t.sky.textContent, /^All quiet here/, 'the empty board says so');
+  body = { builtAt: minsAgo(0), sources: { github: fresh(2), linear: fresh(2) }, nodes: [] };
+  await t.api.load();
+  assert.equal(t.onBoard.mock.callCount(), 1, 'the malformed body is not shown in its place');
+  assert.equal(t.sky.hidden, false, 'the empty board message is still on screen');
+  assert.match(t.sky.textContent, /^All quiet here/, 'it is still the first board, not a cleared one');
+});
+
+test('the details hang from the chrome, so they open below both rows of the pill and switch', () => {
+  const css = readFileSync(new URL('../../web/css/status.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.board-status \{[^}]*\}/)[0];
+  assert.doesNotMatch(rule, /position:\s*relative/, 'the box is not the containing block of the details');
 });

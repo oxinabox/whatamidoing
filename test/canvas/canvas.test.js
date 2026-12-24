@@ -776,3 +776,84 @@ test('a pan whose release was lost stops panning', () => {
   held(2, 300, 300, 0, 20);
   assert.equal(root.classList.contains('panning'), false, 'the pan ended');
 });
+
+test('a pan just before the page is hidden is saved then, not left to the pause, so following the other view keeps it', () => {
+  const storage = storageOf();
+  const { canvas, root } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  const before = saved(storage).view;
+  root.dispatchEvent(new FakeEvent('wheel', { deltaX: 0, deltaY: 60, deltaMode: 0, ctrlKey: false, clientX: 10, clientY: 10 }));
+  assert.deepEqual(saved(storage).view, before, 'the pan is not saved yet: the pause has not run out');
+  env.window.dispatchEvent(new FakeEvent('pagehide'));
+  assert.notDeepEqual(saved(storage).view, before, 'the pan is in storage when the page is hidden');
+});
+
+const wheelPan = (root) => root.dispatchEvent(new FakeEvent('wheel', { deltaX: 0, deltaY: 60, deltaMode: 0, ctrlKey: false, clientX: 10, clientY: 10 }));
+const pageHide = () => env.window.dispatchEvent(new FakeEvent('pagehide'));
+const pageShow = () => env.window.dispatchEvent(new FakeEvent('pageshow'));
+
+test('a save whose pause has already run is not run again when the page is hidden mid-glide', async () => {
+  const storage = storageOf();
+  const { canvas, root, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  const before = storage.map.get(KEY);
+  root.dispatchEvent(new FakeEvent('pointerdown', { pointerId: 2, button: 1, clientX: 100, clientY: 100, timeStamp: 0, target: cardIn(bundleOf(cards, 'a')) }));
+  env.window.dispatchEvent(new FakeEvent('pointermove', { pointerId: 2, buttons: 1, clientX: 160, clientY: 130, timeStamp: 10 }));
+  env.window.dispatchEvent(new FakeEvent('pointermove', { pointerId: 2, buttons: 1, clientX: 220, clientY: 160, timeStamp: 20 }));
+  env.window.dispatchEvent(new FakeEvent('pointerup', { pointerId: 2, clientX: 220, clientY: 160, timeStamp: 30 }));
+  env.flush(16);
+  env.flush(32);
+  await new Promise((r) => setTimeout(r, 350)); // the pause after the pan runs, mid-glide: it saves the view then
+  const paused = storage.map.get(KEY);
+  assert.notEqual(paused, before, 'the pause saved the view mid-glide');
+  env.flush(48);
+  env.flush(64);
+  assert.ok(env.pending() > 0, 'the glide is still going, with nothing pending');
+  pageHide();
+  assert.equal(storage.map.get(KEY), paused, 'the view the glide has reached since is not saved');
+});
+
+test('a save pending during a card drag is not written when the page is hidden; the drop still saves', async () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [0, 450, false, 0], b: [400, 450, false, 0] } });
+  const { canvas, root, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  down(root, bundleOf(cards, 'a'), 0, 450);
+  moveTo(90, 450);
+  env.runFrames();
+  const during = storage.map.get(KEY);
+  wheelPan(root);
+  pageHide();
+  assert.equal(storage.map.get(KEY), during, 'the drag is not written');
+  up(90, 450);
+  env.runFrames();
+  assert.equal(saved({ map: storage.map }).nodes.a[2], true, 'the drop saved the card');
+});
+
+test('a save pending while cards with no saved place are being placed is not written when the page is hidden', () => {
+  const storage = storageOf();
+  const { canvas, root } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  const before = storage.map.get(KEY);
+  canvas.show(boardOf([node('c', 'g'), node('d', 'g')])); // all new: placed again, hidden until drawn
+  wheelPan(root);
+  pageHide();
+  assert.equal(storage.map.get(KEY), before, 'the cards still being placed are not saved');
+});
+
+test('after the page is hidden and shown again, the next pan is saved', async () => {
+  const storage = storageOf();
+  const { canvas, root } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  wheelPan(root);
+  pageHide();
+  pageShow();
+  const afterHide = storage.map.get(KEY);
+  wheelPan(root);
+  await new Promise((r) => setTimeout(r, 350));
+  assert.notEqual(storage.map.get(KEY), afterHide, 'the pan after showing again is saved');
+});

@@ -227,6 +227,11 @@
 .canvas-minimap-svg .card-dot[data-group="could-pick-up"] { fill: var(--group-could-pick-up-bg); }
 .canvas-minimap-svg .card-dot[data-group="my-other-prs"] { fill: var(--group-my-other-prs-bg); }
 .canvas-minimap-svg .card-dot[data-group="my-done"] { fill: var(--group-my-done-bg); }
+.canvas-minimap-svg .card-dot[data-group="team-in-progress"] { fill: var(--group-my-in-progress-bg); }
+.canvas-minimap-svg .card-dot[data-group="team-in-review"] { fill: var(--group-my-in-review-bg); }
+.canvas-minimap-svg .card-dot[data-group="team-sprint-backlog"] { fill: var(--group-could-pick-up-bg); }
+.canvas-minimap-svg .card-dot[data-group="team-other-prs"] { fill: var(--group-my-other-prs-bg); }
+.canvas-minimap-svg .card-dot[data-group="team-done"] { fill: var(--group-my-done-bg); }
 .canvas-minimap-svg .card-dot[data-group="none"] { fill: var(--ink-soft); }
 .canvas-minimap-svg .frame {
   fill: none;

@@ -146,16 +146,23 @@ Issue:
 
 ## Board
 
-`test/fixtures/board.json` is what `buildBoard` must produce from the two fixtures and `now`.
+`buildBoard` returns `{ builtAt, sources, views: { me, team } }` from the two snapshots and `now`. The bundles, turns and stacks are worked out once and shared. Each view then groups them and works out what follows from its grouping (context, cards, links, column order). Only the grouping differs.
+
+`test/fixtures/board.json` holds the me view, with `builtAt` and `sources`, in the shape the board had before the team view. The test in `test/board.test.js` checks the me view against it, and that fixture is not regenerated. The team view is checked by the tests in the same file, from the team chart.
 
 | Field | Type | Null? | Meaning |
 |---|---|---|---|
 | `builtAt` | string | no | Equal to `now`. |
 | `sources` | `{ github, linear }` | no | Each is `{ fetchedAt, error, notice? }`. `fetchedAt` is the snapshot's own `fetchedAt`, or null when there is no snapshot. `error` is the error message string, or null. `notice` is a string, left out when the source has nothing to say (see the Linear snapshot). |
+| `views` | `{ me, team }` | no | Each view has `groups`, `bundles`, `nodes` and `links`, as below. |
 
-| `groups` | array of `{ id, title }` | no | In this order: `my-in-progress` "My Inprogress/TODO", `my-in-review` "My stuff in review", `could-review` "Could review", `could-pick-up` "Could pick up", `my-other-prs` "My Other CBH PRs", `my-done` "My Done". |
+Each view, in `views.me` and `views.team`:
+
+| Field | Type | Null? | Meaning |
+|---|---|---|---|
+| `groups` | array of `{ id, title }` | no | The me view, in this order: `my-in-progress` "My Inprogress/TODO", `my-in-review` "My stuff in review", `could-review` "Could review", `could-pick-up` "Could pick up", `my-other-prs` "My Other CBH PRs", `my-done` "My Done". The team view, in this order: `team-in-progress` "In Progress/TODO", `team-in-review` "In Review", `team-sprint-backlog` "Sprint backlog", `team-other-prs` "Other CBH PRs", `team-done` "Done". See [Team view](#team-view). |
 | `bundles` | array of `{ id, tickets, prs }` | no | One per shown bundle, sorted by `id`. See [Board](#board) below. |
-| `nodes` | array | no | Each item appears once. |
+| `nodes` | array | no | Each item appears once. In the team view no node is `mine`: a ticket of the viewer's reads like anyone's. |
 | `links` | array | no | |
 
 Source failures. A source module throws an `Error` whose message a person can read. The server keeps the last good snapshot for each source. `buildBoard` receives a snapshot or null for each source, plus `errors`, which holds a message or null for each source.
@@ -179,7 +186,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `number` | int | no | |
 | `repo` | string | no | `owner/repo`. |
 | `author` | string | no | Login. A PR whose snapshot author is null shows `ghost`, with `avatarUrl` null. |
-| `mine` | bool | no | Author is the viewer. |
+| `mine` | bool | no | Author is the viewer. In the me view only: always false in the team view. |
 | `description` | string | no | `bodyText`. |
 | `labels` | array of `{ name, color }` | no | |
 | `comments` | int | no | `comments.totalCount`. |
@@ -201,7 +208,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `status` | string | no | State name, such as `In Review`. |
 | `statusType` | string | no | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
 | `assignee` | string or null | yes | Assignee's name. Null means nobody. A blocker outside the cycle has no `assignee` field at all, because its assignee is not known. |
-| `mine` | bool | no | Assignee is the viewer. |
+| `mine` | bool | no | Assignee is the viewer. In the me view only: always false in the team view. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
 | `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. |
 | `description` | string or null | yes | Null only for a blocker outside the cycle. |
@@ -299,10 +306,7 @@ The tree:
 - **Mine?**
   - **In the current cycle?** No: `my-other-prs`, with the PR's repo as subgroup.
   - Yes, and **in progress or to do?** That is a PR whose turn is not `reviewer`, or a ticket with no open PR that is unfinished and not In Review. A ticket with an open PR goes by the PR, never by its status.
-    - **PR back on me?** A PR with turn `author` or `ci-failing`: `my-in-progress`, "PR back on me".
-    - **PR ready to merge?** A PR with turn `ready` or `ci-pending`: `my-in-progress`, "PR ready to merge".
-    - **Started?** A PR with turn `draft`, or a ticket with no open PR whose state type is `started` and that is not In Review: `my-in-progress`, "In progress".
-    - Otherwise: `my-in-progress`, "Not started".
+    - Then: `my-in-progress`, with no subgroup. A PR back on me (turn `author` or `ci-failing`), a PR ready to merge (turn `ready` or `ci-pending`), a started one (a PR with turn `draft`, or a ticket with no open PR whose state type is `started` and that is not In Review) and one not started all go here alike.
   - Otherwise, **does it have any open PRs?**
     - **Any PR not reviewed by a person?** `my-in-review`, "Needs first review".
     - Otherwise: `my-in-review`, "Needs re-review".
@@ -326,6 +330,22 @@ A bundle with no group is still shown, as context, if one of these holds. Each h
 - **Blocked**: an unfinished ticket of this cycle that is blocked by an unfinished ticket in a grouped bundle, whoever it belongs to.
 
 A context bundle is shown whole, and its nodes have `group` null, `subgroup` null and `extra` true. A finished blocker never brings its bundle onto the board. If its bundle is there for another reason, for example it shares a bundle with a grouped PR, its card shows, and the blocked-by link to it is resolved (`resolved` true). Anything that is neither grouped nor context is not on the board.
+
+### Team view
+
+The team view is built from the same snapshots and the same bundles, turns and stacks as the me view, but it is a different selection: it shows every ticket in the current cycle and every open PR, grouped for the whole team, so nothing in it asks who is looking. `chooseTeamGroup(bundle)` in `src/model/grouping.js` answers the team chart's questions in order. The chart is `.village/grouping-chart/team.py`. It shares the questions of the me view that mean the same thing, such as a PR back with its author (the me view's PRs back on me).
+
+- **No ticket in the current cycle?** If the bundle has an open PR: `team-other-prs`, with the PR's repo as subgroup. Otherwise the bundle is not grouped.
+- **Any ticket or PR in progress or still to do?** The same test as the me view.
+  - **A PR back with its author, a PR ready to merge, a started one, or a ticket someone is assigned to?** `team-in-progress`, with no subgroup.
+  - Otherwise, nothing is started and nobody has it: `team-sprint-backlog`, with no subgroup.
+- Otherwise, **does it have any open PRs?**
+  - **Any PR not reviewed by a person?** `team-in-review`, "Needs first review".
+  - Otherwise: `team-in-review`, "Needs re-review".
+- Otherwise, **is any ticket In Review?** `team-in-review`, "Outside of github".
+- Otherwise: `team-done`, with no subgroup.
+
+Every ticket of the cycle and every open PR is grouped, so each is on the team board once. A bundle with no group is not on the board, unless it is context (see [Context](#context)), as in the me view. A blocker outside the cycle, and the rest of the context, work the same in both views.
 
 ### Stacks
 
@@ -364,8 +384,8 @@ Names and arguments only.
 - `src/sources/linear.js`: `readLinear({ path })`, returns the Linear snapshot. Throws an `Error` with a readable message on failure.
 - `src/model/turn.js`: `prTurn(pr)`, returns `{ turn, approved, reviews }`.
 - `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids. Matches within one repository only.
-- `src/model/grouping.js`: `chooseGroup(bundle)`, returns `{ group, subgroup }`, or null. `bundle` is `{ viewer: { id, login }, tickets, prs }`, where each ticket carries `prs` (its open PRs) and each PR carries `turn` and `reviews`. `isFinished(ticket)`, returns whether the ticket is finished.
-- `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns the board. `github` and `linear` are a snapshot or null; for Linear, a snapshot with no `data` gives no nodes. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
+- `src/model/grouping.js`: `chooseGroup(bundle)`, returns `{ group, subgroup }`, or null. `bundle` is `{ viewer: { id, login }, tickets, prs }`, where each ticket carries `prs` (its open PRs) and each PR carries `turn` and `reviews`. `isFinished(ticket)`, returns whether the ticket is finished. `chooseTeamGroup(bundle)`, the team view's grouping, with the same arguments and return.
+- `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns `{ builtAt, sources, views: { me, team } }`. `github` and `linear` are a snapshot or null; for Linear, a snapshot with no `data` gives no nodes. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
 - `src/server.js`: `startServer({ port, store, webDir })`, serves the files of `webDir`, `GET /api/board` and `POST /api/refresh`. `POST /api/refresh` answers 500 with `{ error }` when the board cannot be built, and `GET /api/board` keeps the last good board. The last good snapshot per source is kept by `createStore` in `src/store.js`.
 
 ## Fixture cases
@@ -407,4 +427,9 @@ The test in `test/fixtures.test.js` finds each case by its input record (PR numb
 | My todo, not started, in `my-in-progress` | `ticket:ROCK-103` |
 | Someone else's todo, not shown | `ROCK-111` (in the Linear snapshot only) |
 | Base branch with no shown PR, not shown | `branch:acme/rocket:feat/stale` (its PR `#302` is not shown) |
+| Team view: Sprint backlog | `ticket:ROCK-110` (unassigned, not started) |
+| Team view: In Progress/TODO, not started | `ticket:ROCK-111` (someone's, not started) |
+| Team view: Outside of github | `ticket:ROCK-121` (In Review, no PR) |
+| Team view: Other CBH PRs | `pr:acme/rocket#160`, a PR with no ticket in the cycle |
+| Team view: a PR back with its author, mixed with its ticket | `ticket:ROCK-102`, `#102` and `#103` (`#103` is `ci-failing`) |
 | Checks agree with `ci` and with `null` for no CI | Every PR and branch in `github.json`: `#101` SUCCESS, `#102` PENDING with one running check, `#103` FAILURE with two failed names, `#104` no CI (checks `null`). |

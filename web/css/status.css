@@ -17,16 +17,26 @@
   outline-offset: 2px;
   box-shadow: 0 0 0 6px var(--focus-halo);
 }
-.board-status {
+/* The chrome is the pill's box and the view switch side by side, wrapping onto a second line when the window is narrow.
+   The pill sits beside the canvas, not inside it, so it does not inherit the canvas font. */
+.board-chrome {
   position: fixed;
   top: 12px;
   left: 12px;
   z-index: 6;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 6px;
-  max-width: min(calc(100vw - 232px), 320px);
-  font-family: var(--font-text); /* the pill sits beside the canvas, not inside it, so it does not inherit the canvas font */
+  max-width: min(calc(100vw - 232px), 480px); /* room for the pill's text and the switch on one row */
+  font-family: var(--font-text);
+}
+.board-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 .board-status .status-pill {
   text-align: left;
@@ -51,6 +61,29 @@
   line-height: 1;
 }
 .board-status.busy .status-refresh { opacity: 0.6; cursor: progress; }
+/* The view switch looks like the buttons beside it, one row of the same height. The view on screen is bold and
+   underlined, so it does not depend on colour. */
+.board-chrome .view-switch { flex: none; display: flex; gap: 4px; }
+.board-chrome .view-link {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--button-ink);
+  background: var(--button-bg);
+  border: var(--button-border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  text-decoration: none;
+}
+.board-chrome .view-link[aria-current="page"] { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.board-chrome .view-link:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--focus-halo);
+}
 .status-icon { display: inline-block; }
 @media (prefers-reduced-motion: no-preference) {
   .board-status.busy .status-icon { animation: status-turn 900ms linear infinite; }
@@ -90,7 +123,7 @@
 /* A narrow window has no room beside the zoom buttons and the minimap, which stack at the top right. So the pill goes
    to the bottom left, and its details open upward. Nothing else lives there. */
 @media (max-width: 480px) {
-  .board-status {
+  .board-chrome {
     top: auto;
     bottom: 12px;
     max-width: calc(100vw - 24px);

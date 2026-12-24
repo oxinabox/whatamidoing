@@ -27,7 +27,7 @@ function threeTickets() {
 const PR_URL = 'https://github.com/acme/rocket/pull/301';
 const attach = (linear, identifier, url) => linear.data.issues.nodes.find((i) => i.identifier === identifier).attachments.nodes.push({ url });
 const build = (github, linear, minute) => {
-  const board = buildBoard({ github, linear, errors: { github: null, linear: null }, now: `2026-12-22T10:0${minute}:00.000Z` });
+  const board = buildBoard({ github, linear, errors: { github: null, linear: null }, now: `2026-12-22T10:0${minute}:00.000Z` }).views.me;
   return { ...board, nodes: board.nodes.map((n) => ({ ...n, ...(n.kind === 'ticket' ? TICKET : PR) })) };
 };
 // Saves each bundle's place as pinned, as the page saves a drag: [x, y, pinned, tether, home, width, height, away],

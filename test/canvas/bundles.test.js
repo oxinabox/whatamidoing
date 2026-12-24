@@ -20,10 +20,11 @@ const boardOf = (nodes, bundles, links = []) => ({ builtAt: '2026-12-22T10:00:00
 const link = (source, target) => ({ id: `stack:${source}->${target}`, source, target, kind: 'stack' });
 
 // A fresh canvas on `storage`. The rectangles the links are drawn at are kept in `seen`.
-function open(storage = memoryStorage()) {
+function open(storage = memoryStorage(), extra = {}) {
   const root = env.newRoot();
   const seen = {};
   const canvas = createCanvas({
+    ...extra,
     root,
     renderCard: (data) => {
       const el = env.document.createElement('a');
@@ -372,4 +373,14 @@ test('a focused link stop keeps the focus when its card moves to another bundle 
   view.show(boardOf(nodes, [{ id: 'P2', tickets: [], prs: ['P2'] }, { id: 'P3', tickets: [], prs: ['P3', 'P1'] }], [link('P1', 'P2')]));
   assert.ok(stop(), 'the link stop is still there');
   assert.equal(env.document.activeElement, stop(), 'the same link stop has the focus after the refresh');
+});
+
+test("the team view saves its places under its own key, and the me view's key is left alone", () => {
+  const storage = memoryStorage();
+  const team = open(storage, { storageKey: 'whatamievendoing.canvas.3.team' });
+  team.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
+  dragCard(team.root, cardEl(bundleOf(team.cards, 'T1'), 'P1'), 80, 40);
+  env.runFrames();
+  assert.equal(storage.getItem(KEY), null, 'nothing under the me key');
+  assert.deepEqual(Object.keys(JSON.parse(storage.getItem('whatamievendoing.canvas.3.team')).nodes), ['T1']);
 });

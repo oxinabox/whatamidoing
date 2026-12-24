@@ -57,6 +57,16 @@ test('the centre group is placed at the origin', () => {
   assert.ok(Math.abs(nodes[0].x) < 1e-9 && Math.abs(nodes[0].y) < 1e-9);
 });
 
+test('the team view centres its own group, team-in-progress, and not my-in-progress', () => {
+  const nodes = [card('a', 'my-in-progress', 0, 0), card('b', 'team-in-progress', 0, 0)];
+  const layout = createLayout({ centre: 'team-in-progress' });
+  layout.setGraph(nodes, [], groups('my-in-progress', 'team-in-progress'));
+  layout.placeAll(nodes);
+  rest(layout);
+  assert.ok(Math.abs(nodes[1].x) < 1e-9 && Math.abs(nodes[1].y) < 1e-9);
+  assert.ok(Math.hypot(nodes[0].x, nodes[0].y) > 1, 'the Me group is not at the origin');
+});
+
 test('a held card goes exactly under the pointer, and a card with no overlap does not move', () => {
   const a = card('a', 'g', 0, 0), b = card('b', 'g', 300, 0), far = card('far', 'g', 2000, 2000);
   const layout = createLayout();

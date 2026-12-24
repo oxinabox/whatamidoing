@@ -2,8 +2,8 @@ import js from '@eslint/js';
 
 // The page's scripts run in a browser: name the browser globals they use.
 const browser = Object.fromEntries([
-  'cancelAnimationFrame', 'clearTimeout', 'console', 'document', 'fetch', 'localStorage',
-  'matchMedia', 'requestAnimationFrame', 'setInterval', 'setTimeout', 'window',
+  'cancelAnimationFrame', 'clearTimeout', 'console', 'document', 'fetch', 'localStorage', 'location',
+  'matchMedia', 'requestAnimationFrame', 'setInterval', 'setTimeout', 'URLSearchParams', 'window',
 ].map((name) => [name, 'readonly']));
 
 export default [

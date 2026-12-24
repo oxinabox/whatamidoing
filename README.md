@@ -36,6 +36,15 @@ LINEAR_API_KEY=your-read-only-key
 
 `.env` is in `.gitignore`. Never commit the key, and never paste it into an issue.
 
+## Two views
+
+The board has two views, built from the same tickets and PRs.
+
+- **Me** (`http://127.0.0.1:8787/`) groups the board around you: your own tickets and PRs first, then what you could review or pick up.
+- **Team** (`http://127.0.0.1:8787/?view=team`) is the same board for anyone, so it does not depend on who is looking. It shows every ticket in the current cycle and every open PR, in five groups: In Progress/TODO, In Review, Sprint backlog, Other CBH PRs and Done. Your own tickets look like anyone's.
+
+Switch with the Me and Team links beside the status pill at the top left. The current view is in bold and underlined. Each view keeps its own card positions, zoom and pan, so switching back finds the board where you left it.
+
 ## Move around
 
 - Drag a card to move it. Drag a cloud (a group, or a subgroup inside one) to move all its cards together.
