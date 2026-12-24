@@ -3,7 +3,7 @@
 // where the bundles started and where the pointer is, never on the path or the number of frames.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayout } from '../../web/layout.js';
+import { createLayout, PUSH_AIR } from '../../web/layout.js';
 import { cloudClashes } from './clashes.js';
 import { overlappingPairs } from './sweep-board.js';
 import { settle } from './sweep-helpers.js';
@@ -130,4 +130,20 @@ test('a bundle dragged with a pulled neighbour in its body stays at the pointer,
   assert.deepEqual([c2.x, c2.y], [target.x, target.y], 'after the release, c2 is where it was dropped');
   assert.deepEqual(overlappingPairs(nodes), [], 'cards overlap after the release');
   assert.deepEqual(cloudClashes(nodes, bodies), [], 'clouds touch after the release');
+});
+
+// Found in review: two loose cards of G, the first dropped on the second's left: the second must keep PUSH_AIR from the first.
+test('a drop that pushes a card aside leaves 10 px between it and the loose card it was pushed against', () => {
+  const nodes = [card('a', 'G', 0, 0), card('b', 'G', 500, 0)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], [{ id: 'G', title: 'G' }]);
+  settle(layout);
+  const [a, b] = nodes;
+  layout.hold(a);
+  layout.move(a, 295, 0);
+  settle(layout);
+  layout.release(a);
+  settle(layout);
+  const apart = Math.abs(a.x - b.x) >= a.width + PUSH_AIR || Math.abs(a.y - b.y) >= a.height + PUSH_AIR;
+  assert.ok(apart, `a and b are ${Math.abs(a.x - b.x)} px apart across, less than ${a.width + PUSH_AIR}`);
 });

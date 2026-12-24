@@ -915,36 +915,39 @@ function placeDrag(nodes, groups, starts, n, target, follow) {
   return at;
 }
 
-// The pieces of the board at `at`, each with its shape: the bodies, the subgroups inside them, and the cards with no group.
-function piecesAt(nodes, groups, at) {
-  const out = piecesOf(nodes, groups).map((p) => ({ kind: p.kind, group: p.group, bundles: p.bundles, pad: p.pad, cloud: p.kind === 'body' }));
+// The board as the rollback and the drop's checks see it: every bundle as a card, and each body and subgroup as a cloud.
+// A card's shape is its rectangle, a cloud's its drawn outline, so the same crowding() decides for placing and for taking back.
+const shapeAt = (p, at) => shapeOf(p.bundles, at, p.pad, p.pad > 0, p.pad === 0);
+function boardShapes(nodes, groups, at) {
+  const out = [];
   for (const g of groups) {
-    for (const s of subgroupsOf(nodes.filter((n) => n.group === g.id))) {
-      out.push({ kind: 'sub', group: g.id, bundles: nodes.filter((m) => m.group === g.id && m.subgroup === s), pad: SUB_PAD, cloud: true });
-    }
+    const body = nodes.filter((m) => m.group === g.id);
+    if (!body.length) continue;
+    out.push({ bundles: body, pad: GROUP_PAD });
+    for (const s of subgroupsOf(body)) out.push({ bundles: body.filter((m) => m.subgroup === s), pad: SUB_PAD });
   }
-  for (const p of out) p.shape = shapeOf(p.bundles, at, p.pad, p.cloud);
+  for (const m of nodes) out.push({ bundles: [m], pad: 0 });
+  for (const p of out) p.shape = shapeAt(p, at);
   return out;
 }
 
-// A body and its own subgroups lie inside one another: they are not checked against each other.
-const insideEachOther = (c, o) => c.group === o.group && c.group != null && ((c.kind === 'body' && o.kind === 'sub') || (c.kind === 'sub' && o.kind === 'body'));
+// A cloud and what it holds (a body, its subgroups, its cards) are not checked against one another.
+const within = (a, b) => (a.pad > 0 || b.pad > 0) && (a.bundles.every((m) => b.bundles.includes(m)) || b.bundles.every((m) => a.bundles.includes(m)));
 
-// Whether putting the bundles `ids` at `back` (the others as in `at`) makes a card overlap another, or a piece with one of them
-// crowd another piece. Only pieces that hold one of `ids` have their shape worked out again; the others keep theirs.
-function touchesAt(nodes, pieces, at, ids) {
-  const box = (m) => ({ x: at.get(m).x, y: at.get(m).y, width: m.width, height: m.height });
-  if (ids.some((a) => nodes.some((b) => b !== a && overlaps(box(a), box(b))))) return true;
-  const moved = pieces.filter((p) => p.bundles.some((b) => ids.includes(b)));
-  const now = new Map(moved.map((p) => [p, shapeOf(p.bundles, at, p.pad, p.cloud)]));
-  const shapeNow = (p) => now.get(p) ?? p.shape;
-  return moved.some((c) => pieces.some((o) => o !== c && !insideEachOther(c, o) && crowding(shapeNow(c), shapeNow(o))));
+// Whether the bundles `ids` touch another piece of the board: a card within PUSH_AIR of another card, or a cloud that holds
+// one of them within the air of another piece. Only the pieces holding `ids` are checked; they are compared with every piece.
+function touchesIn(shapes, ids) {
+  return shapes.some((c) => c.bundles.some((b) => ids.includes(b))
+    && shapes.some((o) => o !== c && !within(c, o) && crowding(c.shape, o.shape)));
+}
+export function touchesAt(nodes, groups, at, ids) {
+  return touchesIn(boardShapes(nodes, groups, at), ids);
 }
 
 // Each unit of bundles that moved by one vector (the soft pull's own move excepted) goes back to where it started, when that
 // touches nothing. Only movement is taken away, so no overlap comes back.
 function takeBackNeedless(nodes, groups, starts, at, n) {
-  const pieces = piecesAt(nodes, groups, at);
+  const shapes = boardShapes(nodes, groups, at);
   const shift = (m) => ({ x: at.get(m).x - starts.get(m).x, y: at.get(m).y - starts.get(m).y });
   const drop = shift(n);
   for (let again = true; again;) {
@@ -960,9 +963,10 @@ function takeBackNeedless(nodes, groups, starts, at, n) {
       if (Math.hypot(u.v.x - drop.x * FOLLOW, u.v.y - drop.y * FOLLOW) < 1) continue;
       const back = new Map(at);
       for (const m of u.members) back.set(m, starts.get(m));
-      if (touchesAt(nodes, pieces, back, u.members)) continue;
+      const holding = (p) => p.bundles.some((b) => u.members.includes(b));
+      if (touchesIn(shapes.map((p) => (holding(p) ? { ...p, shape: shapeAt(p, back) } : p)), u.members)) continue;
       for (const m of u.members) at.set(m, starts.get(m));
-      for (const p of pieces) if (p.bundles.some((b) => u.members.includes(b))) p.shape = shapeOf(p.bundles, at, p.pad, p.cloud);
+      for (const p of shapes) if (holding(p)) p.shape = shapeAt(p, at);
       again = true;
     }
   }
