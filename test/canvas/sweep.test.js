@@ -68,19 +68,27 @@ function sweepOut(s, step) {
 // The clouds of the final board: each body and away cloud, with its bundles.
 const cloudsOf = (s) => piecesOf(s.nodes, s.groups)
   .filter((p) => p.kind === 'body' || p.kind === 'away')
-  .map((p) => ({ members: p.bundles, solid: solidOf(p.bundles.map(rectOf), p.pad), outline: outlineOf(p.id, null, p.bundles.map(rectOf), p.pad) }));
+  .map((p) => ({ members: p.bundles, pad: p.pad, solid: solidOf(p.bundles.map(rectOf), p.pad), outline: outlineOf(p.id, null, p.bundles.map(rectOf), p.pad) }));
 const solidAt = (m, x, y) => solidOf([rectOf({ ...m, x, y })], 0);
 const shiftOf = (m, start) => [m.x - start.get(m).x, m.y - start.get(m).y];
-// A card that started free may move only with its whole body, by the body's vector, and only when that body holds a card that
-// started covered: the cloud moved as one, and the covered card is why it moved.
-function movesWithBody(s, m, covered) {
-  if (m.group == null) return false;
-  const v = shiftOf(m, s.start);
-  const body = s.nodes.filter((n) => n.group === m.group && n !== s.card);
-  return body.some((n) => covered.includes(n)) && body.every((n) => {
+// The vector a body moved by, when every card of it (but the dropped one) moved by that same vector; null otherwise.
+function wholeMoveOf(s, group) {
+  const body = s.nodes.filter((n) => n.group === group && n !== s.card);
+  if (!body.length) return null;
+  const v = shiftOf(body[0], s.start);
+  if (Math.hypot(...v) <= 0.5) return null;
+  return body.every((n) => {
     const w = shiftOf(n, s.start);
-    return Math.hypot(...w) > 0.5 && Math.hypot(w[0] - v[0], w[1] - v[1]) <= 0.5;
-  });
+    return Math.hypot(w[0] - v[0], w[1] - v[1]) <= 0.5;
+  }) ? v : null;
+}
+// The way out of the clouds for a body as one piece: its cards' start rectangles as one solid, pushed out of the other clouds.
+function bodyWayOf(s, group, clouds) {
+  const body = s.nodes.filter((n) => n.group === group && n !== s.card);
+  const own = clouds.find((c) => c.members.includes(body[0]));
+  const solid = solidOf(body.map((n) => rectOf({ ...n, ...s.start.get(n) })), own.pad);
+  const pushes = clouds.filter((c) => c !== own).map((c) => separation(solid, c.solid, PUSH_AIR)).filter(Boolean);
+  return Math.max(0, ...pushes.map((v) => Math.hypot(...v)));
 }
 // The clouds that cover a card's start, with the usual air. A card's own cloud does not count.
 const coveringOf = (s, m, clouds) => clouds.filter((c) => !c.members.includes(m)
@@ -99,18 +107,25 @@ for (const variant of Object.keys(CASES)) {
       const free = rest.filter((m) => coveringOf(s, m, clouds).length === 0);
       const covered = rest.filter((m) => !free.includes(m));
       assert.ok(free.length >= 15, `${free.length} untouched cards have a free start, so the check is not empty`);
+      // A body that holds a covered card may move as one piece, by one vector: then it may go no further than its own way out.
+      const bodies = [...new Set(covered.map((m) => m.group).filter((g) => g != null))].filter((g) => wholeMoveOf(s, g));
+      for (const g of bodies) {
+        const v = wholeMoveOf(s, g), way = bodyWayOf(s, g, clouds);
+        assert.ok(Math.hypot(...v) <= way + TOLERANCE, `${g} moved ${Math.hypot(...v).toFixed(1)} px as one piece, its shortest way out as one piece is ${way.toFixed(1)} px`);
+      }
+      // A free card may move only with such a body: the same vector, the whole body moved, and the body holds a covered card.
       for (const m of free) {
         if (moved(m, s.start) < 0.5) continue;
-        assert.ok(movesWithBody(s, m, covered), `${m.id} has a free start and moved ${moved(m, s.start).toFixed(1)} px, not with a whole body that holds a covered card`);
+        assert.ok(bodies.includes(m.group), `${m.id} has a free start and moved ${moved(m, s.start).toFixed(1)} px, not with a whole body that holds a covered card`);
       }
       if (variant !== 'subgroup') assert.ok(covered.some((m) => m.id === 'f4'), 'f4, a loose card, has its start covered by the final cloud');
       for (const m of covered) {
-        const at = s.start.get(m);
-        const way = Math.max(...coveringOf(s, m, clouds).map((c) => Math.hypot(...separation(solidAt(m, at.x, at.y), c.solid, PUSH_AIR))));
         // The drawn gap, as random-boards measures it: a card outside a cloud keeps BLOB_GAP of drawn air from it.
         assert.ok(clouds.every((c) => c.members.includes(m) || drawnGap(flatOutline(m.id, rectOf(m)), c.outline) >= BLOB_GAP), `${m.id} ends outside every cloud`);
-        // A covered card whose whole body moved as one (the same exception as a free card's) moved with its cloud, not its way out.
-        assert.ok(movesWithBody(s, m, covered) || moved(m, s.start) <= way + TOLERANCE, `${m.id} moved ${moved(m, s.start).toFixed(1)} px, its shortest way out is ${way.toFixed(1)} px`);
+        if (bodies.includes(m.group)) continue; // its body moved as one piece, bounded above
+        const at = s.start.get(m);
+        const way = Math.max(...coveringOf(s, m, clouds).map((c) => Math.hypot(...separation(solidAt(m, at.x, at.y), c.solid, PUSH_AIR))));
+        assert.ok(moved(m, s.start) <= way + TOLERANCE, `${m.id} moved ${moved(m, s.start).toFixed(1)} px, its shortest way out is ${way.toFixed(1)} px`);
       }
     });
 

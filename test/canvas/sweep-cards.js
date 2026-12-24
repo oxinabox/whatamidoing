@@ -12,12 +12,12 @@ import {
   assertFloatingPlaced, assertSettled, CALL_MS, cpuMs, drawnFaults, drawnOverlaps, memoryStorage, mount, newOverlaps, settle,
 } from './sweep-helpers.js';
 import { touchingNow } from './clashes.js';
-import { CARDS_ALONE, CARDS_MOVED, coveredMates, dropMoves, followersOf } from './drop-moves.js';
+import { CARDS_ALONE, CARDS_MOVED, coveredMates, dropMoves, followersOf, unitsOf } from './drop-moves.js';
 
 const DRAG = 250; // px each card is dragged, then dropped
 const STEP = 10; // px per pointer move
 const MOVED = 5; // px: a card that moved more than this counts as moved
-const MAX_MOVED = CARDS_MOVED; // most other cards that may move during one drop, a whole cloud counted in full (drop-moves.js)
+const MAX_MOVED = CARDS_MOVED; // most other cards that may move during one drop (drop-moves.js)
 // most old bundles that may move when new cards arrive. The frame makes each bundle 14 px wider and 22 px taller, so more
 // neighbours are pushed apart: 16 on seed 3 and 19 on seed 13 with the frame, at most 15 before it.
 const MAX_MOVED_ON_NEW = 20;
@@ -64,7 +64,8 @@ function runSeed(env, seed, width) {
     const err = Math.hypot(n.x - want.x, n.y - want.y);
     stats.dragErr = Math.max(stats.dragErr, err);
     const check = dropMoves(before, nodes, groups, n, coveredMates(nodes, n, atRelease), followersOf(nodes, links, n));
-    stats.dragMoved.push(check.units);
+    // Counted by vector, so cards that shift one by one inside a body still count: a body moved by a different vector per card is not hidden.
+    stats.dragMoved.push(unitsOf(before, nodes, groups, n));
     assert.ok(err <= 0.5, `seed ${seed}: ${n.id} is ${err.toFixed(2)} px from where it was dropped`);
     assertSettled(nodes, groups, `seed ${seed} after dropping ${n.id}`);
     assert.deepEqual(touchingNow(nodes, groups), [], `seed ${seed} after dropping ${n.id}: things touch`);
@@ -239,7 +240,7 @@ export function runAndCheck(env, seeds, width = CARD_WIDTH) {
   const dragMs = Math.max(...all.map((s) => s.dragMs));
   const dragErr = Math.max(...all.map((s) => s.dragErr));
   console.log(`sweep: ${seeds.length} seeds, ${moved.length} drags`);
-  console.log(`sweep: units moved per drag (a whole cloud is one), average ${avg.toFixed(2)}, worst ${worst} (limit ${MAX_MOVED}), ${(within * 100).toFixed(1)}% at ${SHARE_MOVED} or fewer`);
+  console.log(`sweep: units moved per drag (cards of one body with one vector are one), average ${avg.toFixed(2)}, worst ${worst} (limit ${MAX_MOVED}), ${(within * 100).toFixed(1)}% at ${SHARE_MOVED} or fewer`);
   console.log(`sweep: worst share of a card in a row after placing ${Math.max(...all.map((s) => s.rows))} (limit ${ROWS_MAX})`);
   console.log(`sweep: slowest placement call (layout only) ${placeMs.toFixed(1)} ms, slowest drag, layout only ${dragMs.toFixed(1)} ms, worst drop error ${dragErr.toFixed(3)} px`);
   console.log(`sweep: total ${(total / 1000).toFixed(1)} s`);

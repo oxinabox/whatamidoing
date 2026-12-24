@@ -100,7 +100,6 @@ export function dropMoves(snap, nodes, groups, n, covered = new Set(), followers
   // Cards that moved on their own: a bundle with no group, or one whose cloud moved apart from the rest of it.
   // A whole cloud counts as one unit, a card pushed on its own as one; a subgroup inside a body that moved whole is in the body.
   const wholeOf = new Set();
-  const wholeClouds = [];
   for (const c of cloudsOf(nodes, groups)) {
     if (c.kind === 'float') continue;
     const ms = others.filter((m) => c.ids.includes(m.id));
@@ -108,13 +107,29 @@ export function dropMoves(snap, nodes, groups, n, covered = new Set(), followers
     const whole = ms.length && vs.every(movedAt) && vs.every((v) => sameVector(v, vs[0]));
     // The dropped bundle's own subgroup, when it covers a mate, may make room from mate to mate: it then counts as one cloud.
     const ownStepped = covered.size > 0 && c.kind !== 'body' && c.name === `${n.group}/${n.subgroup}` && vs.some(movedAt);
-    if (whole || ownStepped) { for (const m of ms) wholeOf.add(m.id); wholeClouds.push(c); }
+    if (whole || ownStepped) for (const m of ms) wholeOf.add(m.id);
     // Any other subgroup moves as a whole: its bundles moving apart from one another is a split, a fault. The dropped bundle's
     // own subgroup is not held to this: its linked cards follow the soft pull and the others are placed round the dropped one;
     // a move there that was not needed is the unit check's fault above.
     else if (c.kind !== 'body' && vs.some(movedAt) && c.name !== `${n.group}/${n.subgroup}`) faults.push(`${c.name} split: its bundles moved apart`);
   }
   const alone = moved.filter((m) => !wholeOf.has(m.id)).length;
-  const clouds = wholeClouds.filter((c) => !(c.kind === 'sub' && wholeClouds.some((o) => o.kind === 'body' && o.group === c.group))).length;
-  return { faults, moved: moved.length, alone, units: clouds + alone };
+  return { faults, moved: moved.length, alone };
+}
+
+// The units a drop moved, for the share check: the cards of one body that moved by the same vector (within SAME px) are one unit,
+// a card with a vector of its own is a unit by itself, and a loose card is a unit. Counted by vector, not by body, so a body whose
+// cards shift one by one counts each of them.
+export function unitsOf(snap, nodes, groups, n) {
+  const others = nodes.filter((m) => m !== n);
+  let units = 0;
+  for (const g of groups) {
+    const vectors = [];
+    for (const m of others) {
+      const v = shift(m, snap);
+      if (m.group === g.id && movedAt(v) && !vectors.some((w) => sameVector(w, v))) vectors.push(v);
+    }
+    units += vectors.length;
+  }
+  return units + others.filter((m) => m.group == null && movedAt(shift(m, snap))).length;
 }
