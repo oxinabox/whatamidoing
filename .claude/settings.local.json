@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git push --force:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git push -f:*)",
+      "Bash(gh *)"
+    ],
+    "deny": [
+      "Bash(gh repo delete)",
+      "Bash(gh repo delete *)"
+    ]
+  }
+}

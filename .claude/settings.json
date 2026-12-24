@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__claude-artifacts__guide",
+      "mcp__claude-artifacts__read_comments",
+      "mcp__claude-artifacts__db_query",
+      "mcp__claude-artifacts__db_list",
+      "mcp__claude-artifacts__describe_capabilities",
+      "mcp__claude-artifacts__get_artifact",
+      "mcp__github__search_pull_requests",
+      "mcp__linear__list_issues",
+      "mcp__github__issue_read",
+      "mcp__github__pull_request_read"
+    ]
+  }
+}
