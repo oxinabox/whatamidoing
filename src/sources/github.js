@@ -299,6 +299,7 @@ async function prOf(graphql, soft, node) {
     repository: node.repository,
     ci: ciOf(node.commits.nodes[0]?.commit.statusCheckRollup),
     checks: await checksOf(soft, node.commits.nodes[0]?.commit),
+    mergeable: node.mergeable, // GitHub's answer: MERGEABLE, CONFLICTING or UNKNOWN
     conflicts: null, // set after the other requests, for a PR GitHub says conflicts
     autoMerge: Boolean(node.autoMergeRequest), // GitHub answers null when no auto-merge is set
     timelineItems: { nodes: timelineNodes },
@@ -359,14 +360,14 @@ async function mapAll(items, halt, fn) {
 }
 
 // The details of the listed PRs, in groups. A PR no longer open, or no longer there, is left out. `facts` keeps what
-// the conflicts step needs and the snapshot does not: each PR's node id, its mergeable answer and its head commit.
+// the conflicts step needs and the snapshot does not: each PR's node id and its head commit.
 async function detailsOf(graphql, soft, listed, halt, facts) {
   const groups = [];
   for (let i = 0; i < listed.length; i += DETAIL_GROUP) groups.push(listed.slice(i, i + DETAIL_GROUP).map((pr) => pr.id));
   const answers = await mapAll(groups, halt, (ids) => graphql(DETAILS, { ids }, (d) => d.nodes.filter((n) => n?.state === 'OPEN')));
   return mapAll(answers.flat(), halt, async (node) => {
     const pr = await prOf(graphql, soft, node);
-    facts.set(pr, { id: node.id, mergeable: node.mergeable, headRefOid: node.headRefOid });
+    facts.set(pr, { id: node.id, headRefOid: node.headRefOid });
     return pr;
   });
 }
@@ -507,14 +508,14 @@ async function conflictsOf(graphql, rest, pr, headSha) {
 
 // A PR GitHub has not worked out yet is asked once more, in groups. Still unknown, it has no conflicts and no icon.
 async function recheckUnknown(graphql, prs, facts) {
-  const unknown = prs.filter((pr) => facts.get(pr).mergeable === 'UNKNOWN');
+  const unknown = prs.filter((pr) => pr.mergeable === 'UNKNOWN');
   const groups = [];
   for (let i = 0; i < unknown.length; i += DETAIL_GROUP) groups.push(unknown.slice(i, i + DETAIL_GROUP));
   await Promise.all(groups.map(async (group) => {
     try {
       const nodes = await graphql(RECHECK, { ids: group.map((pr) => facts.get(pr).id) }, (data) => data.nodes);
       group.forEach((pr, i) => {
-        if (nodes[i]?.id === facts.get(pr).id) facts.get(pr).mergeable = nodes[i].mergeable;
+        if (nodes[i]?.id === facts.get(pr).id) pr.mergeable = nodes[i].mergeable;
       });
     } catch {
       // Still unknown: the PR keeps no conflicts.
@@ -526,7 +527,7 @@ async function recheckUnknown(graphql, prs, facts) {
 async function conflictsFor(graphql, rest, prs, facts) {
   await recheckUnknown(graphql, prs, facts);
   await Promise.all(prs
-    .filter((pr) => facts.get(pr).mergeable === 'CONFLICTING')
+    .filter((pr) => pr.mergeable === 'CONFLICTING')
     .map(async (pr) => {
       pr.conflicts = await conflictsOf(graphql, rest, pr, facts.get(pr).headRefOid);
     }));

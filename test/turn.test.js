@@ -18,10 +18,12 @@ const review = (minute, state, author = user('sam')) => ({
 const ready = (minute) => ({ __typename: 'ReadyForReviewEvent', createdAt: t(minute) });
 const convert = (minute) => ({ __typename: 'ConvertToDraftEvent', createdAt: t(minute) });
 const requested = (minute) => ({ __typename: 'ReviewRequestedEvent', createdAt: t(minute) });
-const pr = ({ timeline = [], pushes = [], ci = null, isDraft = false } = {}) => ({
+const pr = ({ timeline = [], pushes = [], ci = null, isDraft = false, mergeable, conflicts } = {}) => ({
   number: 1,
   isDraft,
   ci,
+  mergeable,
+  conflicts,
   author: user('me-user'),
   timelineItems: { nodes: timeline },
   pushes,
@@ -210,4 +212,43 @@ test('reviews list: one entry per person, the latest counted review, bots and gh
     { login: 'review-bot[bot]', avatarUrl: 'https://avatars.example.com/u/review-bot', verdict: 'commented', isBot: true },
     { login: 'sam', avatarUrl: 'https://avatars.example.com/u/sam', verdict: 'changes', isBot: false },
   ]);
+});
+
+// ---- a conflict on an approved PR: it waits for its author, whatever its CI says ----
+
+const approvedTimeline = [requested(1), review(5, 'APPROVED', user('kim'))];
+const CONFLICT = { base: 'main', files: null, count: null };
+
+test('an approved PR that conflicts waits for its author, whatever CI says, and stays approved', () => {
+  for (const ci of ['SUCCESS', 'PENDING', 'FAILURE', null]) {
+    const got = prTurn(pr({ timeline: approvedTimeline, ci, mergeable: 'CONFLICTING' }));
+    assert.equal(got.turn, 'author', `CI ${ci}`);
+    assert.equal(got.approved, true, `CI ${ci}`);
+  }
+});
+
+test('an approved PR that does not conflict keeps its CI turn, and UNKNOWN or no answer counts as no conflict', () => {
+  const turns = { SUCCESS: 'ready', PENDING: 'ci-pending', FAILURE: 'ci-failing' };
+  for (const mergeable of ['MERGEABLE', 'UNKNOWN', undefined]) {
+    for (const [ci, turn] of Object.entries(turns)) {
+      const got = prTurn(pr({ timeline: approvedTimeline, ci, mergeable }));
+      assert.equal(got.turn, turn, `${mergeable} with CI ${ci}`);
+      assert.equal(got.approved, true);
+    }
+  }
+});
+
+test('a PR that conflicts but is not approved keeps reviewer, author, and draft turns', () => {
+  assert.equal(prTurn(pr({ timeline: [requested(1)], mergeable: 'CONFLICTING' })).turn, 'reviewer');
+  assert.equal(prTurn(pr({ timeline: [review(2, 'CHANGES_REQUESTED', user('kim'))], mergeable: 'CONFLICTING' })).turn, 'author');
+  const draft = prTurn(pr({ isDraft: true, mergeable: 'CONFLICTING' }));
+  assert.equal(draft.turn, 'draft');
+  assert.equal(draft.approved, false);
+});
+
+test('the turn of an approved conflict does not depend on the file list', () => {
+  const withFiles = prTurn(pr({ timeline: approvedTimeline, ci: 'SUCCESS', mergeable: 'CONFLICTING', conflicts: CONFLICT }));
+  const withoutFiles = prTurn(pr({ timeline: approvedTimeline, ci: 'SUCCESS', mergeable: 'CONFLICTING', conflicts: null }));
+  assert.equal(withFiles.turn, 'author');
+  assert.equal(withoutFiles.turn, 'author');
 });

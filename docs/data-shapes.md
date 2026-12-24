@@ -50,6 +50,7 @@ Names are GitHub's GraphQL names.
 | `repository` | `{ name, nameWithOwner, defaultBranchRef: { name } }` | no | |
 | `ci` | `SUCCESS`, `FAILURE`, `PENDING` or null | yes | GitHub's own verdict on the head commit, as on github.com: `ERROR` becomes `FAILURE`, `EXPECTED` becomes `PENDING`. Nothing in `checks` overrules it. `null` means there is no CI. |
 | `checks` | `{ passed, skipped, failed, failedCount, running, runningCount }` or null | yes | The head commit's checks, see [Checks](#checks). `null` means no CI, or no details: a page of checks failed to load, or could not be read whole. `ci` tells which: a `null` `ci` means no CI. |
+| `mergeable` | `MERGEABLE`, `CONFLICTING` or `UNKNOWN` | no | GitHub's own answer on whether the PR merges. `UNKNOWN` is asked once more at the end of the refresh. The turn uses only `CONFLICTING`, on an approved PR. |
 | `conflicts` | `{ base, files, count }` or null | yes | Set when GitHub says the PR conflicts (`mergeable` is `CONFLICTING`), else null, including when GitHub has not worked it out yet. `base` is the base branch. `files` is the sorted paths the PR changes that the base branch has changed since the merge base (at most 100), or null when they could not be worked out. `count` is the full number of those files, or null with `files`. See [Conflicts](#conflicts). |
 | `autoMerge` | bool | no | `true` when GitHub has an auto-merge request on the PR (`autoMergeRequest` is not null). |
 | `timelineItems` | `{ nodes: [...] }` | no | Only the four event types below. May be empty. |
@@ -265,7 +266,7 @@ A `blocked-by` link exists when both tickets are shown and the blocked one is un
 Any other pair leaves the state unchanged. In particular, a push while `reviewer` holds the turn keeps it with the reviewer. Fixture `pr:acme/rocket#106` covers this.
 
 5. `approved` is true when the final state is `approved` and `isDraft` is false.
-6. If `approved`, the turn comes from CI: `SUCCESS` or null is `ready`, `PENDING` is `ci-pending`, `FAILURE` is `ci-failing`.
+6. If `approved` and `mergeable` is `CONFLICTING`, the turn is `author`, whatever CI says: an approved PR that cannot merge waits for its author. `approved` stays true. `UNKNOWN` and a missing `mergeable` are no conflict. Otherwise, if `approved`, the turn comes from CI: `SUCCESS` or null is `ready`, `PENDING` is `ci-pending`, `FAILURE` is `ci-failing`.
 7. Otherwise the turn is the final state: `reviewer` or `author`.
 
 ### Reviews
