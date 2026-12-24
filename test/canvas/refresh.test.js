@@ -6,7 +6,7 @@ import { createCanvas } from '../../web/canvas.js';
 import { bundleLayoutNodes, floatingInClouds, makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
 import { drawnFaults, drawnOverlaps, memoryStorage, mount, newOverlaps } from './sweep-helpers.js';
 import { createBlobs } from '../../web/blobs.js';
-import { crossingPairs, drawnPaths, pathCrossings } from './outlines.js';
+import { crossingPairs, drawnPaths, pathCrossings, realOutlines } from './outlines.js';
 
 const env = installDom();
 const KEY = 'whatamievendoing.canvas.4';
@@ -387,6 +387,34 @@ for (const failed of ['github', 'linear']) {
       }
     }
   }
+}
+
+// The ids of the drawn clouds that are a whole group, one per group: a group split in two would list its id twice.
+const bodiesOf = (view) => realOutlines(view.nodes(), view.shown.groups).filter((o) => o.parent == null).map((o) => o.id).sort();
+
+test('the original board, both sources answered: nothing crosses or overlaps, each group is one cloud, and a reload moves nothing', () => {
+  const storage = memoryStorage();
+  storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: MINE_AT }));
+  const view = open(sourced(CARDS), null, storage);
+  assert.deepEqual(crossing(view), [], 'nothing crosses');
+  assert.deepEqual(overlapping(view), [], 'nothing overlaps');
+  assert.deepEqual(bodiesOf(view), ['could-pick-up', 'my-other-prs']);
+  const reload = open(sourced(CARDS), null, storage);
+  assert.deepEqual(reload.at(), view.at(), 'a reload moves nothing');
+});
+
+for (const pinnedId of ['pr:mine', 'ticket:MINE']) {
+  const otherId = pinnedId === 'pr:mine' ? 'ticket:MINE' : 'pr:mine';
+  test(`the original board with only ${pinnedId} pinned: it stays where it was saved, and the other cloud moves clear`, () => {
+    const [x2, y2, , home, w, h] = MINE_AT[otherId];
+    const storage = memoryStorage();
+    storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { [pinnedId]: MINE_AT[pinnedId], [otherId]: [x2, y2, false, home, w, h] } }));
+    const view = open(sourced(CARDS), null, storage);
+    assertPlaced(view, pinnedId, MINE_AT[pinnedId]);
+    assert.deepEqual(crossing(view), [], 'nothing crosses');
+    assert.deepEqual(overlapping(view), [], 'nothing overlaps');
+    assert.deepEqual(bodiesOf(view), ['could-pick-up', 'my-other-prs']);
+  });
 }
 
 test('when a saved card arrives during the first placing, the others are placed over later frames', () => {
