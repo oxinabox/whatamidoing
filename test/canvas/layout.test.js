@@ -320,6 +320,18 @@ test('a group dragged by its cloud moves exactly with the pointer, and the cloud
   assert.equal(a.pinned, true, 'the moved cards are saved as placed');
 });
 
+test('a dropped card that lands back in its group stays where it was dropped, and nothing overlaps', () => {
+  const members = [0, 1, 2, 3].map((i) => card(`a${i}`, 'A', 100 + (i % 2) * 220, 100 + Math.floor(i / 2) * 130));
+  const layout = createLayout();
+  layout.setGraph(members, [], groups('A'));
+  layout.hold(members[0]);
+  layout.move(members[0], 320, 290);
+  layout.release(members[0]);
+  rest(layout);
+  assert.deepEqual([members[0].x, members[0].y], [320, 290]);
+  assert.deepEqual(overlappingPairs(members), []);
+});
+
 test('a cancelled cloud drag puts every card back where it began', () => {
   const sa = card('a', 'g', 0, 0, { subgroup: 'r1' }), sb = card('b', 'g', 220, 0, { subgroup: 'r1' });
   const loose = card('l', 'g', 0, 300);

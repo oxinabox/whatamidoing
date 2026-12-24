@@ -120,6 +120,18 @@ test('a new card is placed near its group, and the settled cards do not move', (
   }
 });
 
+test('a card saved far from its mate comes back at its saved place on reload', () => {
+  const storage = storageOf({
+    view: { x: 0, y: 0, k: 1 },
+    nodes: { a: [5000, 2600, true], b: [0, 0, false] },
+  });
+  const { canvas, cards } = makeCanvas(storage);
+  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+  env.runFrames();
+  assert.deepEqual(saved({ map: storage.map }).nodes.a.slice(0, 3), [5000, 2600, true]);
+  assert.deepEqual(topLeft(bundleOf(cards, 'a')), { x: 5000 - CARD.width / 2, y: 2600 - CARD.height / 2 });
+});
+
 test('following a link to a card off screen ends with both ends in view at a readable zoom', () => {
   const storage = storageOf({
     view: { x: 0, y: 0, k: 1 },
@@ -601,14 +613,69 @@ test('the middle button\'s auxclick over a card is swallowed too, so no link ope
   assert.equal(aux.defaultPrevented, true);
 });
 
-test('a canvas that changes size redraws the minimap frame', () => {
-  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { a: [5000, 450, true], b: [300, 450, false] } });
-  const { canvas, root, controls } = makeCanvas(storage);
-  canvas.show(boardOf([node('a', 'g'), node('b', 'g')]));
+// The hints below are for group h, which lies off screen: its cards are the far card 'far'.
+test('an edge hint stays clear of the reserved rectangle in the top left, read when hints are drawn', () => {
+  const storage = storageOf({
+    view: { x: 0, y: 0, k: 1 },
+    nodes: { far: [-300, -102, true], b: [0, 0, false] },
+  });
+  const pill = { x: 0, y: 0, width: 300, height: 120 };
+  const { canvas, root } = makeCanvas(storage, { reserved: () => pill });
+  canvas.show(boardOf([node('far', 'h'), node('b', 'g')]));
   env.runFrames();
+  const hint = root.children.find((c) => c.dataset?.key === 'group:h');
+  assert.ok(hint, 'the group off screen to the left has an edge hint');
+  const m = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(hint.style.transform);
+  const y = Number(m[2]);
+  const HINT_HEIGHT = 24; // HINT.height in canvas.js
+  assert.ok(y >= pill.y + pill.height || y + HINT_HEIGHT <= pill.y, `hint at y ${y} clears the rectangle`);
+});
+
+test('a hint with no free place is not shown, and comes back when there is room', () => {
+  const storage = storageOf({
+    view: { x: 0, y: 0, k: 1 },
+    nodes: { far: [-300, -102, true], b: [0, 0, false] },
+  });
+  let pill = { x: 0, y: 0, width: 5000, height: 5000 };
+  const { canvas, root } = makeCanvas(storage, { reserved: () => pill });
+  canvas.show(boardOf([node('far', 'h'), node('b', 'g')]));
+  env.runFrames();
+  const hint = () => root.children.find((c) => c.dataset?.key === 'group:h');
+  assert.equal(hint(), undefined);
+  pill = null;
+  canvas.redraw();
+  env.runFrames();
+  assert.ok(hint(), 'with room again, the hint is back');
+});
+
+test('redraw re-reads the reserved rectangle, so a pill that changed size moves the hints without a pan', () => {
+  const storage = storageOf({
+    view: { x: 0, y: 0, k: 1 },
+    nodes: { far: [-300, -102, true], b: [0, 0, false] },
+  });
+  let pill = null;
+  const { canvas, root } = makeCanvas(storage, { reserved: () => pill });
+  canvas.show(boardOf([node('far', 'h'), node('b', 'g')]));
+  env.runFrames();
+  pill = { x: 0, y: 0, width: 300, height: 120 };
+  canvas.redraw();
+  env.runFrames();
+  const hint = root.children.find((c) => c.dataset?.key === 'group:h');
+  const y = Number(/translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec(hint.style.transform)[2]);
+  assert.ok(y >= pill.height || y + 24 <= pill.y, `hint at y ${y} clears the rectangle after redraw`);
+});
+
+test('a canvas that changes size redraws its hints and the minimap frame', () => {
+  const storage = storageOf({ view: { x: 0, y: 0, k: 1 }, nodes: { far: [5000, 450, true], b: [300, 450, false] } });
+  const { canvas, root, controls } = makeCanvas(storage);
+  canvas.show(boardOf([node('far', 'h'), node('b', 'g')]));
+  env.runFrames();
+  const hintX = () => Number(/translate\((-?[\d.e-]+)px/.exec(root.children.find((c) => c.dataset?.key === 'group:h').style.transform)[1]);
   const frame = controls.children.at(-1).children.at(-1);
+  assert.ok(hintX() > 1000, 'the hint is at the right edge');
   env.resize(root, 600, 700);
   env.runFrames();
+  assert.ok(hintX() < 600, `the hint is inside the new width, not at ${hintX()}`);
   assert.deepEqual([frame.getAttribute('width'), frame.getAttribute('height')], ['600', '700']);
 });
 
