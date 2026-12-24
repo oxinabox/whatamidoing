@@ -4,8 +4,9 @@
 // must touch something (a card overlaps one of them, or a cloud they are in comes within the air the layout keeps). The
 // soft pull's moves are the drag's, not the drop's, so they are not checked. A drop may push at most CARDS_ALONE cards on
 // their own and move at most CARDS_MOVED cards in all.
-import { BLOB_GAP, FOLLOW, NO_TETHER, PUSH_AIR, piecesOf, rectOf, separation, solidOf } from '../../web/layout.js';
+import { FOLLOW, NO_TETHER, PUSH_AIR, piecesOf, rectOf, separation, solidOf } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
+import { crossingPairs } from './outlines.js';
 import { overlappingPairs } from './sweep-board.js';
 
 export const CARDS_MOVED = 25; // most cards one drop may move, counting whole clouds
@@ -38,17 +39,12 @@ function cloudsOf(nodes, groups, away) {
   return out;
 }
 
-// The air the layout keeps between two clouds: BLOB_GAP, or PUSH_AIR between two single cards.
-const airOf = (a, b) => (a.kind === 'float' && b.kind === 'float' ? PUSH_AIR : BLOB_GAP);
-
-// Whether a card of `memberIds` overlaps a card, or a cloud holding one of them comes within the air of another cloud, as
-// the board now stands. The board is clean after a drop, so a touch found here is one the put-back made.
+// Whether a card of `memberIds` overlaps a card, or a cloud holding one of them crosses another, as the board now stands:
+// the same checker as the crossing search (exact). The board is clean after a drop, so a touch found here is one the put-back made.
 export function touchesNow(nodes, groups, away, memberIds) {
-  const all = cloudsOf(nodes, groups, away);
-  const nested = (top, x) => x.group === top.group && ((top.kind === 'body' && x.kind === 'sub') || (top.kind === 'sub' && x.kind === 'body'));
   if (overlappingPairs(nodes).some((p) => p.split('+').some((id) => memberIds.has(id)))) return true;
-  return all.some((top) => top.ids.some((id) => memberIds.has(id))
-    && all.some((x) => x !== top && !nested(top, x) && separation(top.solid, x.solid, airOf(top, x)) !== null));
+  const held = new Set(cloudsOf(nodes, groups, away).filter((c) => c.ids.some((id) => memberIds.has(id))).map((c) => c.name));
+  return crossingPairs(nodes, groups, away, 1, { exact: true }).some((p) => p.split('|').some((name) => held.has(name)));
 }
 
 // The mates of `n` in its own subgroup whose card, at release, lies within the card air of `n`'s card: they may step aside from

@@ -3,9 +3,8 @@
 // left it, every cloud it lands on moves as a whole, and a cloud nothing touches does not move.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayout, FOLLOW, GROUP_TETHER, NO_TETHER, rectOf } from '../../web/layout.js';
-import { blobPolygon, SUB_PAD } from '../../web/blobs.js';
-import { crossingPairs, drawnGap, realOutlines } from './outlines.js';
+import { createLayout, FOLLOW, GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
+import { cloudClashes } from './clashes.js';
 import { overlappingPairs } from './sweep-board.js';
 import { settle } from './sweep-helpers.js';
 
@@ -43,23 +42,6 @@ const PIECES = {
   'little': [['t'], ['c2']],
 };
 
-// The little cloud a tethered bundle draws round its card: the same outline armPath draws, as a polygon.
-function littleOf(n) {
-  const poly = blobPolygon([rectOf(n)], SUB_PAD);
-  const xs = poly.map(([x]) => x), ys = poly.map(([, y]) => y);
-  return { id: `little ${n.id}`, parent: null, bundles: 1, poly, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } };
-}
-// Every pair of clouds that touches as drawn: the groups' and subgroups' outlines, and each tethered bundle's little cloud.
-function cloudClashes(nodes, groups, away) {
-  const littles = nodes.filter((n) => n.group != null && n.tether !== NO_TETHER).map(littleOf);
-  const out = [...crossingPairs(nodes, groups, away, 1)];
-  littles.forEach((l, i) => {
-    for (const o of [...realOutlines(nodes, groups, away), ...littles.slice(i + 1)]) {
-      if (drawnGap(l, o) === 0) out.push(`${l.id}|${o.id}`);
-    }
-  });
-  return out;
-}
 
 // Drags `n` to the target, drops it there and settles, as the pointer does.
 function dropOn(layout, n, target) {

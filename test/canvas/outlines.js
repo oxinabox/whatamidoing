@@ -27,12 +27,14 @@ const boxOf = (poly) => {
 // Every blob's real outline, as drawn: the cards it holds (tethered cards left out), padded as blobs.js pads. `poly` and `box`
 // are the coarse polygon, within `err` of the curve; curveOf gives the fine one, computed once when it is first asked for.
 export function realOutlines(nodes, groups, away = new Set()) {
-  return blobsFor(nodes, groups, away).filter((b) => b.rects.length).map((b) => {
-    const pad = b.parent === null ? GROUP_PAD : SUB_PAD;
-    const poly = blobPolygon(b.rects, pad, COARSE_STEPS);
-    const bend = bendOf(b.rects, pad);
-    return { id: b.id, parent: b.parent, bundles: b.rects.length, poly, box: boxOf(poly), bend, err: errorOf(bend, COARSE_STEPS), rects: b.rects, pad };
-  });
+  return blobsFor(nodes, groups, away).filter((b) => b.rects.length).map((b) => outlineOf(b.id, b.parent, b.rects, b.parent === null ? GROUP_PAD : SUB_PAD));
+}
+
+// One cloud's outline as realOutlines makes it: `rects` padded by `pad`. Also used for a tethered bundle's little cloud.
+export function outlineOf(id, parent, rects, pad) {
+  const poly = blobPolygon(rects, pad, COARSE_STEPS);
+  const bend = bendOf(rects, pad);
+  return { id, parent, bundles: rects.length, poly, box: boxOf(poly), bend, err: errorOf(bend, COARSE_STEPS), rects, pad };
 }
 
 const curves = new WeakMap();

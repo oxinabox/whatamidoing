@@ -905,7 +905,7 @@ for (const [label, { nodes, places, to }] of Object.entries(KEPT)) {
 
 // Codex 15.4: the drop makes a crossing while the card is missing. The answer that confirms it is gone shows the same board,
 // so the crossing stays until the board differs: drops stop making crossings elsewhere.
-test('a crossing a drop made while a source was down stays while the board stays the same, and goes when it differs', () => {
+test('a drop made while a source was down leaves nothing crossing, the board stays the same, and a changed board is settled', () => {
   const nodes = [under('a', 'Not started'), card('gone', 'my-other-prs'), under('b', 'In progress'), card('far', 'could-pick-up')];
   const storage = memoryStorage();
   const view = open(good(nodes), { a: [0, 0, true, 0], gone: [1500, 0, true, 0], b: [400, 0, true, 0], far: [-1500, 0, true, 0] }, storage);
@@ -913,7 +913,7 @@ test('a crossing a drop made while a source was down stays while the board stays
   view.show(failing(without));
   dragTo(view, 'b', 280, 0);
   const dropped = view.at();
-  assert.equal(crossing(view).length, 1, 'the drop left the two subgroups crossing');
+  assert.deepEqual(crossing(view), [], 'the drop leaves the two subgroups clear');
   view.show(good(without));
   assert.deepEqual(view.at(), dropped, 'recovered without it: the board on the screen did not change');
   assert.equal(saved(storage).nodes.gone, undefined, 'its place is forgotten');

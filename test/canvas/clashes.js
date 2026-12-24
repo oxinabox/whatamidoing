@@ -2,22 +2,20 @@
 // included) and every pair of cards that overlaps. Pairs are 'a|b' for clouds and 'a+b' for cards. A tethered bundle's
 // little cloud is named 'little <bundle id>'.
 import { NO_TETHER } from '../../web/layout.js';
-import { blobPolygon, SUB_PAD } from '../../web/blobs.js';
-import { crossingPairs, drawnGap, realOutlines } from './outlines.js';
+import { SUB_PAD } from '../../web/blobs.js';
+import { crossingPairs, drawnGap, outlineOf, realOutlines } from './outlines.js';
 import { overlappingPairs, rectOfNode } from './sweep-board.js';
 
-// The little cloud a tethered bundle draws round its card: the same outline armPath draws, as a polygon.
+// The little cloud a tethered bundle draws round its card: the same outline armPath draws.
 export function littleOf(n) {
-  const poly = blobPolygon([rectOfNode(n)], SUB_PAD);
-  const xs = poly.map(([x]) => x), ys = poly.map(([, y]) => y);
-  return { id: `little ${n.id}`, parent: null, bundles: 1, poly, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } };
+  return outlineOf(`little ${n.id}`, null, [rectOfNode(n)], SUB_PAD);
 }
 
-// Every pair of clouds that touches as drawn: the groups' and subgroups' outlines (single-bundle ones too), and each
-// tethered bundle's little cloud against every other cloud.
+// Every pair of clouds that touches as drawn, by the checker that the crossing search uses (exact): the groups' and
+// subgroups' outlines (single-bundle ones too), and each tethered bundle's little cloud against every other cloud.
 export function cloudClashes(nodes, groups, away) {
   const littles = nodes.filter((n) => n.group != null && n.tether !== NO_TETHER).map(littleOf);
-  const out = [...crossingPairs(nodes, groups, away, 1)];
+  const out = [...crossingPairs(nodes, groups, away, 1, { exact: true })];
   littles.forEach((l, i) => {
     for (const o of [...realOutlines(nodes, groups, away), ...littles.slice(i + 1)]) {
       if (drawnGap(l, o) === 0) out.push(`${l.id}|${o.id}`);
