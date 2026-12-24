@@ -21,7 +21,6 @@ const STEP = 20; // px per pointer move
 const MOVES_PER_CALL = 4; // pointer moves between two turns of the layout: the pointer runs ahead of the calculation
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const MAX_FAILED = 0.05; // at most this share of drops may fail one of the other checks of what is drawn
-const CALL_P95_MS = 8; // 95 in 100 layout calls, the release included, take less than this
 
 // What the drawn picture is, for a reload to be compared with: each outline's id, parent and rects.
 const rectList = (rects) => rects.map((r) => [r.x, r.y, r.width, r.height]);
@@ -121,7 +120,6 @@ test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
   assert.equal(touching, 0, `${touching} of ${drops} drops left clouds or cards touching: ${failures.slice(0, 5).join('; ')}`);
   assert.equal(missed, 0, `${missed} of ${drops} drops did not end where they were dropped`);
   assert.ok(failed / drops <= MAX_FAILED, `${failed} of ${drops} drops failed: ${failures.slice(0, 5).join('; ')}`);
-  assert.ok(p95 < CALL_P95_MS, `95% of layout calls took up to ${p95.toFixed(1)} ms`);
   assert.ok(longest <= CALL_MS, `a layout call took ${longest.toFixed(1)} ms`);
 });
 

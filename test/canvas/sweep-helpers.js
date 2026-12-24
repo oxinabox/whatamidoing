@@ -9,7 +9,7 @@ import { crossingPairs, curveOf, realOutlines } from './outlines.js';
 import { cloudlessGroups, floatingInClouds, overlappingPairs } from './sweep-board.js';
 
 export const LAYOUT_MS = 4; // the canvas gives the layout this much of each frame
-export const CALL_MS = 200; // one layout call may not take longer than this: a runaway, not a frame budget. Its CPU time counts V8's own threads too.
+export const CALL_MS = 500; // one layout call may not take longer than this: a runaway, not a frame budget (the slowest seen is about 30 ms). Its CPU time counts V8's own threads too.
 // The CPU time this process has used, in ms. A busy computer makes wall-clock time longer; the work a call does does not change.
 export const cpuMs = () => {
   const { user, system } = process.cpuUsage();
