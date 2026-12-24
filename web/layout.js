@@ -912,18 +912,22 @@ function placeDrag(nodes, groups, starts, n, target, follow) {
     for (const h of heldHere) {
       if (!parts.some((Q) => Q.includes(h))) parts.push(partOf(h, body));
     }
-    // Inside a held subgroup, its other bundles are placed apart round the held ones there.
-    for (const P of parts) {
-      if (P[0].subgroup == null) continue;
-      const stay = P.filter((m) => heldHere.includes(m));
-      placeApart(stay.map((m) => shapeOf([m], at, 0, false, true)),
-        P.filter((m) => !stay.includes(m)).map((m) => shapeOf([m], at, 0, false, true)), at);
+    // Inside the held bundle's subgroup, the others are placed apart round it; a pulled one there is free, as below.
+    const own = parts.find((P) => P.includes(n));
+    if (own && own[0].subgroup != null) {
+      const one = (m) => shapeOf([m], at, 0, false, true);
+      const others = own.filter((m) => m !== n).map(one);
+      placeApart([one(n)], others, at, others.filter((s) => pulled.includes(s.bundles[0])));
     }
+    // The part that holds n stays; a part the drag pulled is free, so it is placed first and the rest move round it.
     const inner = body.filter((m) => !parts.flat().includes(m));
-    placeApart(parts.map(shapeOfPart), [
+    const fixed = parts.filter((P) => P.includes(n)).map(shapeOfPart);
+    const free = parts.filter((P) => !P.includes(n)).map(shapeOfPart);
+    placeApart(fixed, [
+      ...free,
       ...subgroupsOf(inner).map((s) => shapeOf(inner.filter((m) => m.subgroup === s), at, SUB_PAD, true)),
       ...inner.filter((m) => m.subgroup == null).map((m) => shapeOf([m], at, 0, false, true)),
-    ], at);
+    ], at, free);
   }
   placePieces(nodes, groups, at, [n], pulled);
   takeBackNeedless(nodes, groups, starts, at, n);

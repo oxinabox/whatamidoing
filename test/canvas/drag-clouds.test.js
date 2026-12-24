@@ -252,3 +252,30 @@ test('the order of two links from a dragged card to two loose cards of one group
   });
   assert.equal(endings[1], endings[0], `the other order ends at ${endings[1]}`);
 });
+
+// Found by the random-board check: the card c3 is pulled along by c1, which is held, and both are in group G. The body's solve
+// counted the pulled c3 as held, so the two lay over each other at the pointer. A pulled card is placed as a free piece, so
+// c3 is pushed clear of c1 and stays clear after the release.
+test("a card that the drag pulls, in the held card's group, is pushed clear of the held card and stays clear", () => {
+  const nodes = [
+    card('c0', 'G', 475.7, 414.2, { subgroup: 'q' }), card('c1', 'G', -21.5, 643), card('c2', 'G', 39.7, 298, { subgroup: 'q' }),
+    card('c3', 'G', -257.5, 643), card('c4', null, 695.7, -10.8), card('c5', 'H', -86.1, -10.8, { subgroup: 'q' }),
+    card('c6', 'G', -185.5, 497), card('c7', 'H', -629.3, 100.9), card('c8', 'H', -322.1, 1.4, { subgroup: 'q' }),
+  ];
+  const links = [
+    { id: 'c3>c1', source: 'c3', target: 'c1', kind: 'blocked-by', resolved: false },
+    { id: 'c6>c5', source: 'c6', target: 'c5', kind: 'blocked-by', resolved: false },
+    { id: 'c6>c1', source: 'c6', target: 'c1', kind: 'blocked-by', resolved: false },
+  ];
+  const [c1, c3] = [nodes.find((m) => m.id === 'c1'), nodes.find((m) => m.id === 'c3')];
+  const airOf = () => Math.max(Math.abs(c1.x - c3.x) - W, Math.abs(c1.y - c3.y) - H);
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, links, GROUPS);
+  layout.hold(c1);
+  layout.move(c1, -141.51375699742826, 722.9528392200639);
+  settle(layout);
+  assert.ok(airOf() >= PUSH_AIR - 1e-3, `held: c3 is ${airOf().toFixed(2)} px from c1`);
+  layout.release(c1);
+  settle(layout);
+  assert.ok(airOf() >= PUSH_AIR - 1e-3, `released: c3 is ${airOf().toFixed(2)} px from c1`);
+});
