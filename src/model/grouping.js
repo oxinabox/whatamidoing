@@ -137,12 +137,7 @@ export function chooseGroup(bundle) {
   if (anyTicketOrPrIsMine(bundle)) {
     if (!anyTicketInCurrentCycle(bundle)) return { group: 'my-other-prs', subgroup: repoOf(bundle) };
 
-    if (anyInProgressOrToDo(bundle)) {
-      if (anyPrBackWithAuthor(bundle)) return { group: 'my-in-progress', subgroup: 'PR back on me' };
-      if (anyPrReadyToMerge(bundle)) return { group: 'my-in-progress', subgroup: 'PR ready to merge' };
-      if (anyStarted(bundle)) return { group: 'my-in-progress', subgroup: 'In progress' };
-      return { group: 'my-in-progress', subgroup: 'Not started' };
-    }
+    if (anyInProgressOrToDo(bundle)) return { group: 'my-in-progress', subgroup: null };
 
     if (anyOpenPr(bundle)) {
       if (anyPrNotReviewedYet(bundle)) return { group: 'my-in-review', subgroup: 'Needs first review' };
@@ -171,10 +166,9 @@ export function chooseTeamGroup(bundle) {
   }
 
   if (anyInProgressOrToDo(bundle)) {
-    if (anyPrBackWithAuthor(bundle)) return { group: 'team-in-progress', subgroup: 'PR back with author' };
-    if (anyPrReadyToMerge(bundle)) return { group: 'team-in-progress', subgroup: 'PR ready to merge' };
-    if (anyStarted(bundle)) return { group: 'team-in-progress', subgroup: 'In progress' };
-    if (anyTicketAssigned(bundle)) return { group: 'team-in-progress', subgroup: 'Not started' };
+    if (anyPrBackWithAuthor(bundle) || anyPrReadyToMerge(bundle) || anyStarted(bundle) || anyTicketAssigned(bundle)) {
+      return { group: 'team-in-progress', subgroup: null };
+    }
     return { group: 'team-sprint-backlog', subgroup: null };
   }
 

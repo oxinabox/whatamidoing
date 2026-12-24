@@ -40,10 +40,9 @@ const GROUPS = [
   { id: 'my-done', title: 'My Done' },
 ];
 
-// The subgroups the real rules give (src/model/grouping.js). My Other CBH PRs groups by repo; My Done and Could pick up
-// have none.
+// The subgroups the real rules give (src/model/grouping.js). My Other CBH PRs groups by repo; My Inprogress/TODO, My Done
+// and Could pick up have none.
 const SUBGROUPS = {
-  'my-in-progress': ['PR back on me', 'PR ready to merge', 'In progress', 'Not started'],
   'my-in-review': ['Needs first review', 'Needs re-review', 'Outside of github'],
   'could-review': ['Needs reviewer', 'I am reviewer', 'Someone else'],
 };

@@ -875,6 +875,32 @@ test('codex 8: a bundle shown in an older board\'s subgroup comes back to its ow
   assert.ok(distance(view.at()['ticket:A-1'], view.at()['ticket:X-4']) < 600, `A is by X, at ${view.at()['ticket:A-1']}`);
 });
 
+// The in-progress groups have no subgroups now. A save from before still has the old subgroups in its homes: it must open
+// clean, with every card drawn, none overlapping, and no subgroup kept as a cloud of its own.
+test('a board saved with the old In progress subgroups opens clean: every card drawn, no overlap, no subgroup cloud kept', () => {
+  const g = 'my-in-progress';
+  const groups = [{ id: g, title: 'My Inprogress/TODO' }];
+  const ticket = (id) => card(id, g, 120, { kind: 'ticket', subgroup: null });
+  const nodes = [ticket('ticket:A-1'), ticket('ticket:B-2'), ticket('ticket:C-3'), ticket('ticket:D-4')];
+  const old = ['In progress', 'PR back on me', 'Not started', 'PR ready to merge'].map((s) => `${g}/${s}`);
+  const storage = memoryStorage();
+  storage.setItem(KEY, JSON.stringify({
+    builtAt: '2026-12-22T10:00:00Z', view: { x: 0, y: 0, k: 1 },
+    nodes: flagged({
+      'ticket:A-1': [0, 0, false, 0, old[0], 240, 120],
+      'ticket:B-2': [400, 0, false, 0, old[1], 240, 120],
+      'ticket:C-3': [0, 400, false, 0, old[2], 240, 120],
+      'ticket:D-4': [400, 400, false, 0, old[3], 240, 120],
+    }, old),
+  }));
+  const view = open(builtAt(2, boardOf(nodes, groups)), null, storage);
+  assert.equal(Object.keys(view.at()).length, 4, 'every card is drawn');
+  assert.deepEqual(overlapping(view), []);
+  const records = Object.values(saved(storage).nodes);
+  assert.ok(records.every((r) => r[4] === `${g}/`), 'every place is now in the group, with no subgroup');
+  assert.ok(records.every((r) => r[7] === false), 'no subgroup is kept as away');
+});
+
 // Codex's rounds 14 and 15. A source fails and a bundle goes missing, its place kept. The person drags another bundle up to
 // a third one. The same board shown again moves nothing, live or reopened, whatever records are kept.
 const dragTo = (view, id, x, y) => drag(view, id, x - view.at()[id][0], y - view.at()[id][1]);

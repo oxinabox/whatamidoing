@@ -577,8 +577,8 @@ test('team arrow: an unassigned to-do with nothing started is Sprint backlog, wi
   assert.deepEqual([teamNode('ticket:ROCK-110').group, teamNode('ticket:ROCK-110').subgroup], ['team-sprint-backlog', null]);
 });
 
-test('team arrow: a to-do assigned to someone else, not started, is In Progress/TODO, Not started', () => {
-  assert.deepEqual([teamNode('ticket:ROCK-111').group, teamNode('ticket:ROCK-111').subgroup], ['team-in-progress', 'Not started']);
+test('team arrow: a to-do assigned to someone else, not started, is team-in-progress, with no subgroup', () => {
+  assert.deepEqual([teamNode('ticket:ROCK-111').group, teamNode('ticket:ROCK-111').subgroup], ['team-in-progress', null]);
 });
 
 test('team arrow: an In Review ticket with no PR is In Review, Outside of github', () => {
@@ -591,9 +591,9 @@ test('team arrow: a PR with no ticket in the cycle is Other CBH PRs, with its re
     ['team-other-prs', fork.repository.nameWithOwner]);
 });
 
-test('team mixed: ROCK-102 and its two PRs, one of them back with its author, are In Progress/TODO, PR back with author', () => {
+test('team mixed: ROCK-102 and its two PRs, one of them back with its author, are team-in-progress', () => {
   for (const id of ['ticket:ROCK-102', 'pr:acme/rocket#102', 'pr:acme/rocket#103']) {
-    assert.deepEqual([teamNode(id).group, teamNode(id).subgroup], ['team-in-progress', 'PR back with author'], id);
+    assert.deepEqual([teamNode(id).group, teamNode(id).subgroup], ['team-in-progress', null], id);
   }
 });
 
@@ -632,7 +632,7 @@ test('team: every stack link the me board shows is on the team board too, since 
   assert.deepEqual(meStacks.filter((id) => !teamStacks.has(id)), []);
 });
 
-test('team mixed, on a real board: an unassigned to-do and an assigned one, both attached to one draft PR, are one In progress bundle', () => {
+test('team mixed, on a real board: an unassigned to-do and an assigned one, both attached to one draft PR, are one team-in-progress bundle', () => {
   const changed = JSON.parse(JSON.stringify(linear));
   const draft = { sourceType: 'github', title: 'acme/rocket#105', url: 'https://github.com/acme/rocket/pull/105' };
   for (const identifier of ['ROCK-110', 'ROCK-111']) issueOf(changed.data.issues.nodes, identifier).attachments.nodes.push(draft);
@@ -641,6 +641,6 @@ test('team mixed, on a real board: an unassigned to-do and an assigned one, both
   assert.ok(shared.tickets.includes('ticket:ROCK-110') && shared.tickets.includes('ticket:ROCK-111'), 'one bundle with both tickets');
   for (const id of ['ticket:ROCK-110', 'ticket:ROCK-111', 'pr:acme/rocket#105']) {
     const node = find(v.nodes, (n) => n.id === id, id);
-    assert.deepEqual([node.group, node.subgroup], ['team-in-progress', 'In progress'], id);
+    assert.deepEqual([node.group, node.subgroup], ['team-in-progress', null], id);
   }
 });

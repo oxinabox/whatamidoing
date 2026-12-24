@@ -306,10 +306,7 @@ The tree:
 - **Mine?**
   - **In the current cycle?** No: `my-other-prs`, with the PR's repo as subgroup.
   - Yes, and **in progress or to do?** That is a PR whose turn is not `reviewer`, or a ticket with no open PR that is unfinished and not In Review. A ticket with an open PR goes by the PR, never by its status.
-    - **PR back on me?** A PR with turn `author` or `ci-failing`: `my-in-progress`, "PR back on me".
-    - **PR ready to merge?** A PR with turn `ready` or `ci-pending`: `my-in-progress`, "PR ready to merge".
-    - **Started?** A PR with turn `draft`, or a ticket with no open PR whose state type is `started` and that is not In Review: `my-in-progress`, "In progress".
-    - Otherwise: `my-in-progress`, "Not started".
+    - Then: `my-in-progress`, with no subgroup. A PR back on me (turn `author` or `ci-failing`), a PR ready to merge (turn `ready` or `ci-pending`), a started one (a PR with turn `draft`, or a ticket with no open PR whose state type is `started` and that is not In Review) and one not started all go here alike.
   - Otherwise, **does it have any open PRs?**
     - **Any PR not reviewed by a person?** `my-in-review`, "Needs first review".
     - Otherwise: `my-in-review`, "Needs re-review".
@@ -336,14 +333,11 @@ A context bundle is shown whole, and its nodes have `group` null, `subgroup` nul
 
 ### Team view
 
-The team view is built from the same snapshots and the same bundles, turns and stacks as the me view, but it is a different selection: it shows every ticket in the current cycle and every open PR, grouped for the whole team, so nothing in it asks who is looking. `chooseTeamGroup(bundle)` in `src/model/grouping.js` answers the team chart's questions in order. The chart is `.village/grouping-chart/team.py`. It shares the questions of the me view that mean the same thing, such as "PR back with author" (the me view's "PR back on me").
+The team view is built from the same snapshots and the same bundles, turns and stacks as the me view, but it is a different selection: it shows every ticket in the current cycle and every open PR, grouped for the whole team, so nothing in it asks who is looking. `chooseTeamGroup(bundle)` in `src/model/grouping.js` answers the team chart's questions in order. The chart is `.village/grouping-chart/team.py`. It shares the questions of the me view that mean the same thing, such as a PR back with its author (the me view's PRs back on me).
 
 - **No ticket in the current cycle?** If the bundle has an open PR: `team-other-prs`, with the PR's repo as subgroup. Otherwise the bundle is not grouped.
 - **Any ticket or PR in progress or still to do?** The same test as the me view.
-  - **A PR back with its author?** `team-in-progress`, "PR back with author".
-  - **A PR ready to merge?** `team-in-progress`, "PR ready to merge".
-  - **Started?** `team-in-progress`, "In progress".
-  - **Is anyone assigned to a ticket in it?** `team-in-progress`, "Not started".
+  - **A PR back with its author, a PR ready to merge, a started one, or a ticket someone is assigned to?** `team-in-progress`, with no subgroup.
   - Otherwise, nothing is started and nobody has it: `team-sprint-backlog`, with no subgroup.
 - Otherwise, **does it have any open PRs?**
   - **Any PR not reviewed by a person?** `team-in-review`, "Needs first review".
@@ -434,8 +428,8 @@ The test in `test/fixtures.test.js` finds each case by its input record (PR numb
 | Someone else's todo, not shown | `ROCK-111` (in the Linear snapshot only) |
 | Base branch with no shown PR, not shown | `branch:acme/rocket:feat/stale` (its PR `#302` is not shown) |
 | Team view: Sprint backlog | `ticket:ROCK-110` (unassigned, not started) |
-| Team view: In Progress/TODO, Not started | `ticket:ROCK-111` (someone's, not started) |
+| Team view: In Progress/TODO, not started | `ticket:ROCK-111` (someone's, not started) |
 | Team view: Outside of github | `ticket:ROCK-121` (In Review, no PR) |
 | Team view: Other CBH PRs | `pr:acme/rocket#160`, a PR with no ticket in the cycle |
-| Team view: PR back with author, mixed with its ticket | `ticket:ROCK-102`, `#102` and `#103` (`#103` is `ci-failing`) |
+| Team view: a PR back with its author, mixed with its ticket | `ticket:ROCK-102`, `#102` and `#103` (`#103` is `ci-failing`) |
 | Checks agree with `ci` and with `null` for no CI | Every PR and branch in `github.json`: `#101` SUCCESS, `#102` PENDING with one running check, `#103` FAILURE with two failed names, `#104` no CI (checks `null`). |
