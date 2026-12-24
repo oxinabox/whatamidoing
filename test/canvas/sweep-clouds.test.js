@@ -23,9 +23,9 @@ const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const MAX_FAILED = 0.05; // at most this share of drops may fail one of the other checks of what is drawn
 const CALL_P95_MS = 8; // 95 in 100 layout calls, the release included, take less than this
 
-// What the drawn picture is, for a reload to be compared with: each outline's id, parent, rects and arms.
+// What the drawn picture is, for a reload to be compared with: each outline's id, parent and rects.
 const rectList = (rects) => rects.map((r) => [r.x, r.y, r.width, r.height]);
-const pictureOf = (blobs) => blobs.map((b) => ({ id: b.id, parent: b.parent, rects: rectList(b.rects), arms: rectList(b.tethers) }));
+const pictureOf = (blobs) => blobs.map((b) => ({ id: b.id, parent: b.parent, rects: rectList(b.rects) }));
 
 test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and what is drawn checked after each drop', () => {
   let drops = 0, failed = 0, touching = 0, stale = 0, missed = 0, pieces = 0, longestMount = 0;
@@ -43,24 +43,24 @@ test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
     layout.setGraph(nodes, board.links, groups);
     layout.placeAll(nodes);
     settle(layout);
-    assertDrawn(nodes, groups, layout.away(), `seed ${seed} placed`);
+    assertDrawn(nodes, groups, `seed ${seed} placed`);
 
-    const targets = blobsFor(nodes, groups, new Set(layout.away())).filter((b) => b.rects.length).map((b) => b.id);
+    const targets = blobsFor(nodes, groups).filter((b) => b.rects.length).map((b) => b.id);
     targets.forEach((id, k) => {
-      const shown = blobsFor(nodes, groups, new Set(layout.away())).find((b) => b.id === id);
+      const shown = blobsFor(nodes, groups).find((b) => b.id === id);
       if (!shown) return; // an earlier drop has taken this outline away
       const members = cardsOf(nodes, shown);
       const start = new Map(nodes.map((n) => [n, { x: n.x, y: n.y }]));
       // What is not held, piece by piece. Inside the held cloud's own body, each subgroup and loose card is its own.
-      const others = piecesOf(nodes, groups, new Set(layout.away())).flatMap((p) => {
+      const others = piecesOf(nodes, groups).flatMap((p) => {
         const rest = p.bundles.filter((n) => !members.includes(n));
         return rest.length === p.bundles.length ? [rest] : Object.values(Object.groupBy(rest, (n) => n.subgroup ?? n.id));
       });
       pieces = Math.max(pieces, others.length + 1);
       const [dx, dy] = DIRS[k % DIRS.length];
       const want = members.map((n) => ({ n, x: start.get(n).x + dx * DRAG_CLOUD, y: start.get(n).y + dy * DRAG_CLOUD }));
-      const touched = touchingPairs(nodes, groups, layout.away());
-      const drawn = drawnFaults(nodes, groups, layout.away());
+      const touched = touchingPairs(nodes, groups);
+      const drawn = drawnFaults(nodes, groups);
       timed(() => layout.holdBlob(id));
       for (let s = 1; s <= DRAG_CLOUD / STEP; s++) {
         layout.moveBlob(dx * STEP * s, dy * STEP * s);
@@ -80,9 +80,8 @@ test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
         const by = Math.max(0, ...cards.map((n) => Math.hypot(n.x - start.get(n).x, n.y - start.get(n).y)));
         if (by > 0.5) shifts.push(by);
       }
-      const away = layout.away();
       const label = `seed ${seed} after dragging ${id}`;
-      const now = touchingPairs(nodes, groups, away);
+      const now = touchingPairs(nodes, groups);
       const faults = faultsOf(touched, now, start);
       stale += now.size - faults.length;
       if (faults.length) {
@@ -90,20 +89,19 @@ test('38 seeded boards: every drawn outline dragged 400 px by its cloud, and wha
         failures.push(`${label}: ${faults.join(', ')} touch`);
       }
       try {
-        assert.deepEqual(cloudlessGroups(nodes, groups, new Set(away)), [], `${label}: a group with cards has no cloud`);
-        assert.deepEqual(nodes.filter((n) => n.group == null && n.tether !== 0), [], `${label}: a card with no group is tethered`);
-        assert.deepEqual(faultsOf(drawn, drawnFaults(nodes, groups, away), start), [], `${label}: drawn wrongly`);
-        assertFloatingPlaced(nodes, groups, away, label);
+        assert.deepEqual(cloudlessGroups(nodes, groups), [], `${label}: a group with cards has no cloud`);
+        assert.deepEqual(faultsOf(drawn, drawnFaults(nodes, groups), start), [], `${label}: drawn wrongly`);
+        assertFloatingPlaced(nodes, groups, label);
       } catch (e) {
         failed += 1;
         failures.push(e.message.split('\n')[0]);
       }
     });
 
-    // Saved, then shown again through the canvas: the same places, tethers, away subgroups and drawn picture.
-    const before = pictureOf(blobsFor(nodes, groups, new Set(layout.away())));
+    // Saved, then shown again through the canvas: the same places and drawn picture.
+    const before = pictureOf(blobsFor(nodes, groups));
     const storage = memoryStorage();
-    createPositionStore(storage).save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes, new Set(layout.away())) });
+    createPositionStore(storage).save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes) });
     const shown = mount(env, storage, board);
     for (const n of nodes) {
       const at = shown.at.get(n.id);

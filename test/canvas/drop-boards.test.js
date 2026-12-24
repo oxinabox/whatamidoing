@@ -2,12 +2,12 @@
 // and the bundle drag that made a crossing. After the drop nothing may cross, and a reload of the places it leaves moves nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayout, NO_TETHER } from '../../web/layout.js';
+import { createLayout } from '../../web/layout.js';
 import { crossingPairs } from './outlines.js';
 import { settle } from './sweep-helpers.js';
 
 const node = (id, group, subgroup, width, height, x, y, pinned = false) => ({
-  id, group, subgroup, width, height, x, y, pinned, tether: NO_TETHER, changed: false,
+  id, group, subgroup, width, height, x, y, pinned, changed: false,
 });
 const GROUPS = [{ id: 'G', title: 'G' }, { id: 'H', title: 'H' }, { id: 'K', title: 'K' }];
 
@@ -40,10 +40,8 @@ function reload(nodes) {
   layout.setGraph(again, [], GROUPS);
   layout.separate({ same: true });
   settle(layout);
-  return { again, away: new Set(layout.away()) };
+  return { again };
 }
-
-const away = new Set();
 
 test('seed 65: a bundle dragged onto another group\'s cloud leaves no cloud crossing, and a reload keeps it clear', () => {
   const nodes = [
@@ -52,12 +50,12 @@ test('seed 65: a bundle dragged onto another group\'s cloud leaves no cloud cros
     node('c3', 'G', null, 240, 262, 70.27, -408.33),
     node('c4', 'H', 's1', 240, 125, 188.9, 78.79),
   ];
-  assert.deepEqual(crossingPairs(nodes, GROUPS, away, 1, { exact: true }), [], 'the board starts clear');
-  const layout = drop(nodes, 'c3', -144.71, 53.82);
-  assert.deepEqual(crossingPairs(nodes, GROUPS, new Set(layout.away()), 1, { exact: true }), [], 'after the drop: nothing crosses');
+  assert.deepEqual(crossingPairs(nodes, GROUPS, 1, { exact: true }), [], 'the board starts clear');
+  drop(nodes, 'c3', -144.71, 53.82);
+  assert.deepEqual(crossingPairs(nodes, GROUPS, 1, { exact: true }), [], 'after the drop: nothing crosses');
   const dropped = nodes.map((m) => [m.x, m.y]);
-  const { again, away: awayAgain } = reload(nodes);
-  assert.deepEqual(crossingPairs(again, GROUPS, awayAgain, 1, { exact: true }), [], 'after a reload: nothing crosses');
+  const { again } = reload(nodes);
+  assert.deepEqual(crossingPairs(again, GROUPS, 1, { exact: true }), [], 'after a reload: nothing crosses');
   assert.deepEqual(again.map((m) => [m.x, m.y]), dropped, 'after a reload: nothing moved');
 });
 
@@ -70,11 +68,11 @@ test('seed 116: a bundle dragged into a cloud of another group leaves no cloud c
     node('c5', 'K', null, 240, 359, -0.89, 23.19),
     node('c6', 'G', 's2', 240, 236, -363.61, -996.94),
   ];
-  assert.deepEqual(crossingPairs(nodes, GROUPS, away, 1, { exact: true }), [], 'the board starts clear');
-  const layout = drop(nodes, 'c5', 32.78, -91.73);
-  assert.deepEqual(crossingPairs(nodes, GROUPS, new Set(layout.away()), 1, { exact: true }), [], 'after the drop: nothing crosses');
+  assert.deepEqual(crossingPairs(nodes, GROUPS, 1, { exact: true }), [], 'the board starts clear');
+  drop(nodes, 'c5', 32.78, -91.73);
+  assert.deepEqual(crossingPairs(nodes, GROUPS, 1, { exact: true }), [], 'after the drop: nothing crosses');
   const dropped = nodes.map((m) => [m.x, m.y]);
-  const { again, away: awayAgain } = reload(nodes);
-  assert.deepEqual(crossingPairs(again, GROUPS, awayAgain, 1, { exact: true }), [], 'after a reload: nothing crosses');
+  const { again } = reload(nodes);
+  assert.deepEqual(crossingPairs(again, GROUPS, 1, { exact: true }), [], 'after a reload: nothing crosses');
   assert.deepEqual(again.map((m) => [m.x, m.y]), dropped, 'after a reload: nothing moved');
 });

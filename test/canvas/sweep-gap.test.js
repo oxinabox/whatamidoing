@@ -1,7 +1,7 @@
 // The cloud sweep's air check, exact: after every drop of the cloud sweep (same boards, drags and order as sweep-clouds.test.js),
 // every pair with a dropped or moved piece keeps its air. A cloud keeps BLOB_GAP from anything; two cards keep PUSH_AIR. The
-// gaps are on the drawn curves (outlines.js); a card with no group is its rectangle, as the page draws it. Split by seeds so
-// each test runs in a few minutes.
+// gaps are on the drawn curves (outlines.js); a card with no group is its rectangle, as the page draws it. Not all 38 seeds run:
+// the seeds are sampled, as the note above the tests says. Only pairs whose boxes are within 24 px are measured exactly.
 /* global console */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,16 +15,12 @@ const STEP = 20;
 const MOVES_PER_CALL = 4;
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const EPS = 0.5; // px of slack on the air, for the curve's own error
+const MEASURE_WITHIN = 24; // px: a pair whose boxes are further apart than this cannot be under its air, so it is not measured
 
 const isCard = (o) => o.id.startsWith('card ');
 const needOf = (a, b) => (isCard(a) && isCard(b) ? PUSH_AIR : BLOB_GAP);
-// A subgroup that is not away lies inside its group's cloud: the one pair the air rule does not cover. An away subgroup shares its
-// group's id as parent but lies outside the body.
-let away = new Set();
-const nested = (a, b) => {
-  const c = a.parent === b.id ? a : b.parent === a.id ? b : null;
-  return c !== null && !away.has(c.id);
-};
+// A subgroup lies inside its group's cloud: the one pair the air rule does not cover.
+const nested = (a, b) => a.parent === b.id || b.parent === a.id;
 // A card as drawn: its rectangle, with the box and error the far-apart test reads.
 function cardOf(id, r) {
   const poly = [[r.x, r.y], [r.x + r.width, r.y], [r.x + r.width, r.y + r.height], [r.x, r.y + r.height]];
@@ -66,9 +62,9 @@ const farBoxes = (a, b, margin) => {
 const keyOf = (o) => o.rects.map((r) => `${r.x.toFixed(2)},${r.y.toFixed(2)}`).join(';');
 
 // Every drawn outline by id: the clouds as the page draws them, and each card with no group.
-function outlinesOf(nodes, groups, awayIds) {
+function outlinesOf(nodes, groups) {
   const out = new Map();
-  for (const o of realOutlines(nodes, groups, awayIds)) out.set(o.id, o);
+  for (const o of realOutlines(nodes, groups)) out.set(o.id, o);
   for (const n of nodes) if (n.group == null) out.set(`card ${n.id}`, cardOf(`card ${n.id}`, rectOfNode(n)));
   return out;
 }
@@ -84,11 +80,11 @@ function runSeeds(seeds) {
     layout.setGraph(nodes, board.links, groups);
     layout.placeAll(nodes);
     settle(layout);
-    const targets = blobsFor(nodes, groups, new Set(layout.away())).filter((b) => b.rects.length).map((b) => b.id);
+    const targets = blobsFor(nodes, groups).filter((b) => b.rects.length).map((b) => b.id);
     targets.forEach((id, k) => {
-      const shown = blobsFor(nodes, groups, new Set(layout.away())).find((b) => b.id === id);
+      const shown = blobsFor(nodes, groups).find((b) => b.id === id);
       if (!shown) return;
-      const beforeO = outlinesOf(nodes, groups, new Set(layout.away()));
+      const beforeO = outlinesOf(nodes, groups);
       const [dx, dy] = DIRS[k % DIRS.length];
       layout.holdBlob(id);
       for (let s = 1; s <= DRAG_CLOUD / STEP; s++) {
@@ -98,8 +94,7 @@ function runSeeds(seeds) {
       layout.releaseBlob();
       settle(layout);
       drops += 1;
-      away = new Set(layout.away());
-      const afterO = outlinesOf(nodes, groups, away);
+      const afterO = outlinesOf(nodes, groups);
       const label = `seed ${seed} after dragging ${id}`;
       // Dropped: the held outline. Moved: any outline whose drawn rectangles changed.
       const moved = new Set([id]);
@@ -111,7 +106,7 @@ function runSeeds(seeds) {
         for (const oid of ids) {
           if (oid === mid) continue;
           const o = afterO.get(oid);
-          if (nested(m, o) || farBoxes(m, o, needOf(m, o) + 1)) continue;
+          if (nested(m, o) || farBoxes(m, o, MEASURE_WITHIN)) continue;
           const g = gapOf(m, o), need = needOf(m, o);
           checks += 1;
           if (g < smallest) { smallest = g; smallestAt = `${label}: ${mid} / ${oid}`; }
@@ -123,13 +118,17 @@ function runSeeds(seeds) {
   return { drops, checks, smallest, smallestAt, failures };
 }
 
-// Seeds split into four tests so each run stays under a few minutes; the four together are the cloud sweep's 38 boards.
-const PARTS = [[1, 10], [11, 20], [21, 29], [30, 38]];
-for (const [from, to] of PARTS) {
-  test(`cloud sweep, seeds ${from} to ${to}: every pair with a dropped or moved piece keeps its air, on the drawn outlines`, () => {
-    const seeds = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+// The seeds that had a pair near its air (1 and 10), plus every fourth other seed of the cloud sweep's 38: all 38 take
+// about 12 minutes, too long for npm test. The four parts together are these seeds.
+const ALL = Array.from({ length: 38 }, (_, i) => i + 1);
+const KEPT = new Set([1, 10]);
+const OTHERS = ALL.filter((s) => !KEPT.has(s));
+const SEEDS = ALL.filter((s) => KEPT.has(s) || OTHERS.indexOf(s) % 4 === 0);
+for (let part = 0; part < 4; part++) {
+  const seeds = SEEDS.filter((_, i) => i % 4 === part);
+  test(`cloud sweep, seeds ${seeds.join(', ')}: every pair with a dropped or moved piece keeps its air, on the drawn outlines`, () => {
     const r = runSeeds(seeds);
-    console.log(`cloud sweep air, seeds ${from}-${to}: ${r.drops} drops, ${r.checks} pairs checked, smallest exact gap ${r.smallest.toFixed(2)} px at ${r.smallestAt}`);
+    console.log(`cloud sweep air, seeds ${seeds.join(', ')}: ${r.drops} drops, ${r.checks} pairs checked, smallest exact gap ${r.smallest.toFixed(2)} px at ${r.smallestAt}`);
     assert.ok(r.drops > 0, 'no drops ran');
     assert.deepEqual(r.failures.slice(0, 5), [], `${r.failures.length} pairs under their air`);
   });

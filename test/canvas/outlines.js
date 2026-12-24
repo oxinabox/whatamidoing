@@ -24,13 +24,13 @@ const boxOf = (poly) => {
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 };
 
-// Every blob's real outline, as drawn: the cards it holds (tethered cards left out), padded as blobs.js pads. `poly` and `box`
+// Every blob's real outline, as drawn: the cards it holds, padded as blobs.js pads. `poly` and `box`
 // are the coarse polygon, within `err` of the curve; curveOf gives the fine one, computed once when it is first asked for.
-export function realOutlines(nodes, groups, away = new Set()) {
-  return blobsFor(nodes, groups, away).filter((b) => b.rects.length).map((b) => outlineOf(b.id, b.parent, b.rects, b.parent === null ? GROUP_PAD : SUB_PAD));
+export function realOutlines(nodes, groups) {
+  return blobsFor(nodes, groups).filter((b) => b.rects.length).map((b) => outlineOf(b.id, b.parent, b.rects, b.parent === null ? GROUP_PAD : SUB_PAD));
 }
 
-// One cloud's outline as realOutlines makes it: `rects` padded by `pad`. Also used for a tethered bundle's little cloud.
+// One cloud's outline as realOutlines makes it: `rects` padded by `pad`.
 export function outlineOf(id, parent, rects, pad) {
   const poly = blobPolygon(rects, pad, COARSE_STEPS);
   const bend = bendOf(rects, pad);
@@ -119,12 +119,12 @@ function near(a, b) {
 // The pairs of blobs whose real outlines cross. A group and its own subgroup may nest; nothing else may touch. A cloud
 // of one card may cross any other: it goes with its card, so it is not checked, unless `min` is 1. Every pair is checked
 // on its curves; the coarse polygons decide the pairs far enough apart, and `exact` checks every pair on its curves.
-export function crossingPairs(nodes, groups, away = new Set(), min = 2, { exact = false } = {}) {
-  const list = realOutlines(nodes, groups, away).filter((b) => b.bundles >= min);
+export function crossingPairs(nodes, groups, min = 2, { exact = false } = {}) {
+  const list = realOutlines(nodes, groups).filter((b) => b.bundles >= min);
   const out = [];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i], b = list[j];
-    const nested = (a.id === b.parent && !away.has(b.id)) || (b.id === a.parent && !away.has(a.id)); // a detached subgroup is not nested
+    const nested = a.id === b.parent || b.id === a.parent;
     const fine = exact || near(a, b);
     if (outlinesClash(fine ? curveOf(a) : a, fine ? curveOf(b) : b, nested)) out.push(`${a.id}|${b.id}`);
   }

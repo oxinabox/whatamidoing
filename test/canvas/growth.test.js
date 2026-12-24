@@ -30,7 +30,7 @@ const build = (github, linear, minute) => {
   const board = buildBoard({ github, linear, errors: { github: null, linear: null }, now: `2026-12-22T10:0${minute}:00.000Z` });
   return { ...board, nodes: board.nodes.map((n) => ({ ...n, ...(n.kind === 'ticket' ? TICKET : PR) })) };
 };
-// Saves each bundle's place as pinned, as the page saves a drag: [x, y, pinned, tether, home, width, height, away],
+// Saves each bundle's place as pinned, as the page saves a drag: [x, y, pinned, home, width, height],
 // with the signature of the board shown then.
 function savePlaces(storage, board, places) {
   const byId = new Map(board.nodes.map((n) => [n.id, n]));
@@ -52,14 +52,14 @@ test('attaching PR #301 to ROCK-110 grows its bundle to 492 x 162, and no two cl
   const storage = memoryStorage();
   savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [315, 0], 'ticket:ROCK-110': [575, 260] });
   const shown = mount(env, storage, before);
-  assert.deepEqual([...drawnOverlaps(drawnNodes(before, shown), before.groups, new Set())], [], 'the board starts with no crossing');
+  assert.deepEqual([...drawnOverlaps(drawnNodes(before, shown), before.groups)], [], 'the board starts with no crossing');
 
   attach(linear, 'ROCK-110', PR_URL);
   const after = build(github, linear, 2);
   const grown = mount(env, storage, after);
   const nodes = drawnNodes(after, grown);
   assert.deepEqual(nodes.find((n) => n.id === 'ticket:ROCK-110') && [nodes.find((n) => n.id === 'ticket:ROCK-110').width, nodes.find((n) => n.id === 'ticket:ROCK-110').height], [492, 162]);
-  assert.deepEqual([...drawnOverlaps(nodes, after.groups, new Set())], [], 'after the growth: the clouds cross');
+  assert.deepEqual([...drawnOverlaps(nodes, after.groups)], [], 'after the growth: the clouds cross');
 });
 
 test('two growing ticket-only bundles, a second Todo ticket with a PR of its own, and no two clouds cross', () => {
@@ -71,7 +71,7 @@ test('two growing ticket-only bundles, a second Todo ticket with a PR of its own
   const storage = memoryStorage();
   savePlaces(storage, before, { 'ticket:ROCK-103': [0, 0], 'ticket:ROCK-140': [315, 0], 'ticket:ROCK-110': [575, 260], 'ticket:ROCK-150': [575, 520] });
   const shown = mount(env, storage, before);
-  assert.deepEqual([...drawnOverlaps(drawnNodes(before, shown), before.groups, new Set())], [], 'the board starts with no crossing');
+  assert.deepEqual([...drawnOverlaps(drawnNodes(before, shown), before.groups)], [], 'the board starts with no crossing');
 
   const pr2 = { ...github.prs[0], number: 302, url: 'https://github.com/acme/rocket/pull/302', title: 'A second PR' };
   github.prs.push(pr2);
@@ -84,5 +84,5 @@ test('two growing ticket-only bundles, a second Todo ticket with a PR of its own
     const n = nodes.find((m) => m.id === id);
     assert.deepEqual([n.width, n.height], [492, 162], `${id} grows to 492 x 162`);
   }
-  assert.deepEqual([...drawnOverlaps(nodes, after.groups, new Set())], [], 'after the growth: the clouds cross');
+  assert.deepEqual([...drawnOverlaps(nodes, after.groups)], [], 'after the growth: the clouds cross');
 });

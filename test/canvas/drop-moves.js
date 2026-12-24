@@ -4,7 +4,7 @@
 // must touch something (a card overlaps one of them, or a cloud they are in comes within the air the layout keeps). The
 // soft pull's moves are the drag's, not the drop's, so they are not checked. A drop may push at most CARDS_ALONE cards on
 // their own and move at most CARDS_MOVED cards in all.
-import { crowding, FOLLOW, NO_TETHER, PUSH_AIR, pieceOf, piecesOf, rectOf, separation, solidOf } from '../../web/layout.js';
+import { crowding, FOLLOW, PUSH_AIR, pieceOf, piecesOf, rectOf, separation, solidOf } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
 import { overlappingPairs } from './sweep-board.js';
 
@@ -17,19 +17,17 @@ const shift = (m, snap) => [m.x - snap.get(m.id).x, m.y - snap.get(m.id).y];
 const movedAt = ([dx, dy]) => Math.hypot(dx, dy) > MOVED;
 const sameVector = (a, b, tol = SAME) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - b[1]) <= tol;
 
-// The clouds of a board as the layout draws them: each group's body, each subgroup inside a body, each away subgroup, each
-// tethered bundle's little cloud, and each bundle with no group. `ids` are the bundles in it.
-function cloudsOf(nodes, groups, away) {
+// The clouds of a board as the layout draws them: each group's body, each subgroup inside a body, and each bundle with no
+// group. `ids` are the bundles in it.
+function cloudsOf(nodes, groups) {
   const out = [];
-  for (const p of piecesOf(nodes, groups, away)) {
+  for (const p of piecesOf(nodes, groups)) {
     const ids = p.bundles.map((b) => b.id);
     if (p.kind === 'body') out.push({ name: p.id, kind: 'body', group: p.group, ids, pad: GROUP_PAD });
-    else if (p.kind === 'away') out.push({ name: p.id, kind: 'away', group: p.group, ids, pad: SUB_PAD });
-    else if (p.kind === 'tethered') out.push({ name: `little ${p.id}`, kind: 'little', group: p.group, ids, pad: SUB_PAD });
-    else if (p.kind === 'float') out.push({ name: p.id, kind: 'float', group: null, ids, pad: 0 });
+    else out.push({ name: p.id, kind: 'float', group: null, ids, pad: 0 });
   }
   for (const g of groups) {
-    const body = nodes.filter((m) => m.group === g.id && m.tether === NO_TETHER && !(m.subgroup != null && away.has(`${g.id}/${m.subgroup}`)));
+    const body = nodes.filter((m) => m.group === g.id);
     for (const s of new Set(body.map((m) => m.subgroup).filter((x) => x != null))) {
       const inSub = body.filter((m) => m.subgroup === s);
       out.push({ name: `${g.id}/${s}`, kind: 'sub', group: g.id, ids: inSub.map((b) => b.id), pad: SUB_PAD });
@@ -41,10 +39,10 @@ function cloudsOf(nodes, groups, away) {
 // Whether, as the board now stands, a card of `memberIds` overlaps a card, or a cloud holding one of them comes within the air the
 // layout keeps of another cloud. The air is the layout's own (pieceOf and crowding), so a unit that is put back and touches
 // nothing by it was not needed by the layout's rule.
-export function touchesAir(nodes, groups, away, memberIds) {
+export function touchesAir(nodes, groups, memberIds) {
   if (overlappingPairs(nodes).some((p) => p.split('+').some((id) => memberIds.has(id)))) return true;
   const byId = new Map(nodes.map((m) => [m.id, m]));
-  const pieces = cloudsOf(nodes, groups, away).map((c) => ({ c, piece: pieceOf(c.ids.map((id) => rectOf(byId.get(id))), c.pad) }));
+  const pieces = cloudsOf(nodes, groups).map((c) => ({ c, piece: pieceOf(c.ids.map((id) => rectOf(byId.get(id))), c.pad) }));
   const nested = (top, x) => x.group === top.group && ((top.kind === 'body' && x.kind === 'sub') || (top.kind === 'sub' && x.kind === 'body'));
   return pieces.some((a) => a.c.ids.some((id) => memberIds.has(id))
     && pieces.some((b) => b !== a && !nested(a.c, b.c) && crowding(a.piece, b.piece)));
@@ -60,9 +58,9 @@ export function coveredMates(nodes, n, atRelease) {
 }
 
 // The faults of a drop of `n`, how many cards moved, and how many of those moved on their own. `snap` maps each bundle's id
-// to its state before the drag began: {id, x, y, group, subgroup, tether}. `awayAfter` is the away set as the drop left it.
+// to its state before the drag began: {id, x, y, group, subgroup}.
 // `covered` are the mates of `n` that may step aside (see coveredMates).
-export function dropMoves(snap, nodes, groups, awayAfter, n, covered = new Set()) {
+export function dropMoves(snap, nodes, groups, n, covered = new Set()) {
   const faults = [];
   const others = nodes.filter((m) => m !== n);
   const moved = others.filter((m) => movedAt(shift(m, snap)));
@@ -82,7 +80,7 @@ export function dropMoves(snap, nodes, groups, awayAfter, n, covered = new Set()
     const memberIds = new Set(u.members.map((m) => m.id));
     const now = u.members.map((m) => ({ m, x: m.x, y: m.y }));
     for (const m of u.members) { const s = snap.get(m.id); m.x = s.x; m.y = s.y; }
-    const touch = touchesAir(nodes, groups, awayAfter, memberIds);
+    const touch = touchesAir(nodes, groups, memberIds);
     for (const { m, x, y } of now) { m.x = x; m.y = y; }
     if (!touch) faults.push(`${[...memberIds].join(',')} moved without need: put back alone it touches nothing`);
   }
@@ -91,16 +89,16 @@ export function dropMoves(snap, nodes, groups, awayAfter, n, covered = new Set()
   // A whole cloud counts as one unit, a card pushed on its own as one; a subgroup inside a body that moved whole is in the body.
   const wholeOf = new Set();
   const wholeClouds = [];
-  for (const c of cloudsOf(nodes, groups, awayAfter)) {
+  for (const c of cloudsOf(nodes, groups)) {
     if (c.kind === 'float') continue;
     const ms = others.filter((m) => c.ids.includes(m.id));
     const vs = ms.map((m) => shift(m, snap));
     const whole = ms.length && vs.every(movedAt) && vs.every((v) => sameVector(v, vs[0]));
     // The dropped bundle's own subgroup, when it covers a mate, may make room from mate to mate: it then counts as one cloud.
-    const ownStepped = covered.size > 0 && c.kind !== 'body' && c.kind !== 'little' && c.name === `${n.group}/${n.subgroup}` && vs.some(movedAt);
+    const ownStepped = covered.size > 0 && c.kind !== 'body' && c.name === `${n.group}/${n.subgroup}` && vs.some(movedAt);
     if (whole || ownStepped) { for (const m of ms) wholeOf.add(m.id); wholeClouds.push(c); }
-    // Any other subgroup or away subgroup moves as a whole: its bundles moving apart from one another is a split, a fault.
-    else if (c.kind !== 'body' && c.kind !== 'little' && vs.some(movedAt)) faults.push(`${c.name} split: its bundles moved apart`);
+    // Any other subgroup moves as a whole: its bundles moving apart from one another is a split, a fault.
+    else if (c.kind !== 'body' && vs.some(movedAt)) faults.push(`${c.name} split: its bundles moved apart`);
   }
   const alone = moved.filter((m) => !wholeOf.has(m.id)).length;
   const clouds = wholeClouds.filter((c) => !(c.kind === 'sub' && wholeClouds.some((o) => o.kind === 'body' && o.group === c.group))).length;
