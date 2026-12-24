@@ -597,25 +597,24 @@ test('team mixed: ROCK-102 and its two PRs, one of them back with its author, ar
   }
 });
 
-// Every id in every bundle's columns, with its repeats: a card drawn twice in one bundle is counted twice.
-const columnIds = (view) => view.bundles.flatMap((b) => [...b.tickets, ...b.prs]);
-const countOf = (list, id) => list.filter((x) => x === id).length;
+// How many times an id is in one bundle column ('tickets' or 'prs'), repeats included: a card drawn twice counts twice.
+const inColumn = (view, column, id) => view.bundles.reduce((n, b) => n + b[column].filter((x) => x === id).length, 0);
 
 test('team: every ticket in the cycle is on the team board exactly once, as a node and as a bundle card', () => {
-  const ids = columnIds(team);
   for (const issue of cycle) {
     const id = `ticket:${issue.identifier}`;
     assert.equal(team.nodes.filter((n) => n.id === id).length, 1, `node ${id}`);
-    assert.equal(countOf(ids, id), 1, `bundle card ${id}`);
+    assert.equal(inColumn(team, 'tickets', id), 1, `bundle card ${id} in tickets`);
+    assert.equal(inColumn(team, 'prs', id), 0, `${id} is not in the PR column`);
   }
 });
 
 test('team: every open PR is on the team board exactly once, as a node and as a bundle card', () => {
-  const ids = columnIds(team);
   for (const p of prs) {
     const id = `pr:${p.repository.nameWithOwner}#${p.number}`;
     assert.equal(team.nodes.filter((n) => n.id === id).length, 1, `node ${id}`);
-    assert.equal(countOf(ids, id), 1, `bundle card ${id}`);
+    assert.equal(inColumn(team, 'prs', id), 1, `bundle card ${id} in prs`);
+    assert.equal(inColumn(team, 'tickets', id), 0, `${id} is not in the ticket column`);
   }
 });
 
