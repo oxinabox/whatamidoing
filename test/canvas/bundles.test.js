@@ -8,7 +8,7 @@ import { linkCurve, LOOP_BOW, LOOP_ROOM, loopBow, loopRoom } from '../../web/lin
 import { memoryStorage } from './sweep-helpers.js';
 
 const env = installDom();
-const KEY = 'whatamievendoing.canvas.3';
+const KEY = 'whatamievendoing.canvas.4';
 const GROUPS = [{ id: 'my-in-progress', title: 'Mine' }, { id: 'could-review', title: 'Could review' }];
 const GAP = 0; // the two columns of a bundle touch
 
@@ -219,7 +219,7 @@ test('a bundle of one card is just its card: one column, one cell', () => {
 
 test('dragging a card drags its whole bundle, whichever card it is', () => {
   const view = open(memoryStorage());
-  view.storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [0, 0, false, 0, 'my-in-progress/', 240, 100, false] } }));
+  view.storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [0, 0, false, 'my-in-progress/', 240, 100] } }));
   view.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
   const start = centreOf(bundleOf(view.cards, 'T1'));
   const before = { t: { ...view.seen.rects.get('T1') }, p: { ...view.seen.rects.get('P1') } };
@@ -347,7 +347,8 @@ test('a bundle is saved under its id, and comes back where it was on reload', ()
 
 test('saves under the old key are not read', () => {
   const storage = memoryStorage();
-  storage.setItem('whatamidoing.canvas.2', JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [9000, 9000, true, 0, 'my-in-progress/', 240, 100] }, away: [] }));
+  // A valid record in the current form, so only the key keeps it from being read.
+  storage.setItem('whatamievendoing.canvas.3', JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [9000, 9000, true, 'my-in-progress/', 240, 100] } }));
   const view = open(storage);
   view.show(boardOf([card('T1', 'ticket')], [{ id: 'T1', tickets: ['T1'], prs: [] }]));
   assert.ok(Math.abs(centreOf(bundleOf(view.cards, 'T1')).x - 9000) > 1, 'the bundle was not put where the old save said');
@@ -377,10 +378,10 @@ test('a focused link stop keeps the focus when its card moves to another bundle 
 
 test("the team view saves its places under its own key, and the me view's key is left alone", () => {
   const storage = memoryStorage();
-  const team = open(storage, { storageKey: 'whatamievendoing.canvas.3.team' });
+  const team = open(storage, { storageKey: 'whatamievendoing.canvas.4.team' });
   team.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
   dragCard(team.root, cardEl(bundleOf(team.cards, 'T1'), 'P1'), 80, 40);
   env.runFrames();
   assert.equal(storage.getItem(KEY), null, 'nothing under the me key');
-  assert.deepEqual(Object.keys(JSON.parse(storage.getItem('whatamievendoing.canvas.3.team')).nodes), ['T1']);
+  assert.deepEqual(Object.keys(JSON.parse(storage.getItem('whatamievendoing.canvas.4.team')).nodes), ['T1']);
 });

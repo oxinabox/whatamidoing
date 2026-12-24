@@ -66,7 +66,7 @@ The board's own styles paint only with these tokens and hold no colour, shadow, 
 | `--link-blocked-by` | colour | a blocked-by link line whose blocker is unfinished |
 | `--link-blocker-done` | colour | a blocked-by link line whose blocker is finished |
 | `--link-stack` | colour | a stack link line |
-| `--outline` | colour | the edge of a group or subgroup blob and of its tether arms (subgroups dashed). Non-text: at least 3:1 against the page and every group background |
+| `--outline` | colour | the edge of a group or subgroup blob (subgroups dashed). Non-text: at least 3:1 against the page and every group background |
 | `--group-my-in-progress-bg` | colour | background of the `my-in-progress` group frame |
 | `--group-my-in-review-bg` | colour | background of the `my-in-review` group frame |
 | `--group-could-review-bg` | colour | background of the `could-review` group frame |

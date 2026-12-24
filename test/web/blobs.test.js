@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
-import { hull, blobShape, nearestOnHull, armPath, createBlobs, crowded, groupTitleShare } from '../../web/blobs.js';
+import { hull, blobShape, createBlobs, crowded, groupTitleShare } from '../../web/blobs.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const corners = (r) => [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]];
@@ -246,206 +246,72 @@ test('a group with no cards has no shape', () => {
   assert.equal(blobShape([]), null);
 });
 
-test('a tether starts on the hull of the group cards, at the point nearest the far card', () => {
-  const two = hull([[0, 0], [600, 0]]);
-  assert.deepEqual(nearestOnHull(two, [300, 1000]), [300, 0]);
-  assert.deepEqual(nearestOnHull(hull([[0, 0], [600, 0], [600, 300], [0, 300]]), [300, 150]), [300, 150], 'inside, it is the far centre');
-});
-
-test('a tether start does not jump when the far card moves 0.2 px across the middle of two cards', () => {
-  const two = hull([[0, 0], [600, 0]]);
-  const before = nearestOnHull(two, [299.9, 1000]);
-  const after = nearestOnHull(two, [300.1, 1000]);
-  assert.ok(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.3);
-});
-
-test('an arm never gives NaN, not even when its far card sits on its start or has no size', () => {
-  const start = hull([[2.8, 5.6]]); // the overlapping cards of the old NaN case: their centres differ by rounding
-  for (const far of [rect(-97.2, -44.4, 200, 100), rect(50, 50, 0, 0), rect(2.8, 5.6, 0, 0), rect(-17.2, -4.4, 40, 20)]) {
-    const d = armPath(nearestOnHull(start, centreOf(far)), far);
-    assert.doesNotMatch(d, /NaN|Infinity/);
-    assert.ok(d.length > 0);
+test('a group title shrinks below zoom 0.6, to 70% of its size at most, and its font never drops under 11 px', () => {
+  assert.equal(groupTitleShare(1), 1);
+  assert.equal(groupTitleShare(0.6), 1);
+  assert.ok(Math.abs(groupTitleShare(0.45) * 15 - 12.75) < 1e-9, '15 px at zoom 0.45 is 12.75 px, 85%');
+  let last = 0;
+  for (let z = 0.01; z <= 1.0001; z += 0.01) {
+    const share = groupTitleShare(z);
+    assert.ok(share >= last - 1e-12, `grows with zoom, at ${z}`);
+    assert.ok(share * 15 >= 11 - 1e-9, `font ${share * 15} px at ${z}`);
+    assert.ok(share >= 0.7 - 1e-12, `at least 70% of its size, at ${z}`);
+    last = share;
   }
+  assert.ok(Math.abs(groupTitleShare(0.1) * 15 - 11) < 1e-9, 'the floor is 11 px, however far out');
 });
 
-test('an arm of almost no length draws just the small cloud', () => {
-  const far = rect(900, 400, 200, 100);
-  assert.equal(subpaths(armPath([1000 - 1e-9, 450], far)).length, 1);
-});
-
-// The centre of a card, as the tests need it.
-const centreOf = (r) => [r.x + r.width / 2, r.y + r.height / 2];
-
-// The arm's d is two closed subpaths, the capsule and the far cloud. The fill is their union, so a point is drawn
-// if it is inside either one.
-const subpaths = (d) => d.split(/ (?=M)/).map((p) => drawnOutline(p));
-const inUnion = (p, parts) => parts.some((poly) => inside(p, poly));
-
-test('a tether arm is a thick cloud: its middle is filled, and the far card sits in the far cloud', () => {
-  const far = rect(900, 400, 200, 100);
-  const parts = subpaths(armPath([0, 0], far));
-  assert.equal(parts.length, 2);
-  // The arm runs from (0, 0) to the far card's centre (1000, 450). Half its width off the line, it is still filled.
-  for (const side of [-1, 1]) assert.ok(inUnion([450, 202.5 + side * 15], parts), `side ${side}`);
-  for (const c of corners(far)) assert.ok(inUnion(c, parts), `far corner ${c}`);
-});
-
-test('a group arm is a solid edge, never dashed like a link: only a subgroup arm is dashed', () => {
-  const css = readFileSync(new URL('../../web/css/links.css', import.meta.url), 'utf8');
-  const solid = css.match(/\.arm-rim \{[^}]*\}/)[0];
-  assert.doesNotMatch(solid, /dasharray/);
-  assert.match(css, /\.arm-rim\[data-sub="yes"\] \{[^}]*dasharray/);
-});
-
-test('a cloud and its title take the press; the arms and rims never do', () => {
-  const css = readFileSync(new URL('../../web/css/links.css', import.meta.url), 'utf8');
-  assert.match(css, /\.blob-body, \.blob-title \{ pointer-events: visiblePainted; cursor: grab; \}/);
-  assert.match(css, /\.paint \{[^}]*pointer-events: none/);
-  assert.match(css, /\.blob-rim, \.arm-rim \{[^}]*pointer-events: none/);
-});
-
-test('the arm and its far cloud turn the same way, so the fill is their union', () => {
-  const [capsule, cloud] = subpaths(armPath([0, 0], rect(900, 400, 200, 100)));
-  const area = (poly) => poly.reduce((s, [x, y], i) => {
-    const [x2, y2] = poly[(i + 1) % poly.length];
-    return s + (x * y2 - x2 * y);
-  }, 0);
-  assert.equal(Math.sign(area(capsule)), Math.sign(area(cloud)));
-});
-
-// The numbers of a path's d, in order. Comparing these compares coordinates, not characters.
-const numbers = (d) => (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
-
-test('a longer arm adds scallops only at its far end, so its start has the same coordinates', () => {
-  // Both far cards lie on the ray from (0, 0), so the arm keeps its direction and only its length grows.
-  const short = armPath([0, 0], rect(900, 400, 200, 100)); // centre (1000, 450)
-  const long = armPath([0, 0], rect(1000, 445, 200, 100)); // centre (1100, 495): the same ray, 10% longer
-  assert.notEqual(short, long, 'a longer arm draws a different path');
-  const a = numbers(short);
-  const b = numbers(long);
-  const n = Math.min(a.length, b.length);
-  let same = 0;
-  while (same < n && Math.abs(a[same] - b[same]) < 0.2) same += 1;
-  // The start and the first nine scallops, which are whole and so identical, are 2 + 9 * 6 coordinates.
-  assert.ok(same >= 56, `only ${same} coordinates agree`);
-});
-
-// Seeded, so every run draws the same arms.
-function seeded(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-test("Codex's case: a last scallop of almost no length is skipped, so the arm has no NaN", () => {
-  // The length is 220.00000000000003, so a third scallop would start and end on one point after rounding.
-  const d = armPath([0, 0], rect(-282.38826596210924, -173.02243876356425, 200, 100));
-  assert.doesNotMatch(d, /NaN|Infinity/);
-});
-
-test('10,000 seeded arms, half with lengths of exact multiples of the scallop, have no NaN', () => {
-  const rand = seeded(7);
-  for (let i = 0; i < 10000; i++) {
-    const start = [rand() * 1000 - 500, rand() * 1000 - 500];
-    const theta = rand() * 2 * Math.PI;
-    let len = rand() * 5000;
-    if (i % 2 === 0) len = (1 + Math.floor(rand() * 40)) * 110;
-    else if (i % 5 === 1) len = rand() * 1e-3;
-    const centre = [start[0] + Math.cos(theta) * len, start[1] + Math.sin(theta) * len];
-    const d = armPath(start, rect(centre[0] - 100, centre[1] - 50, 200, 100));
-    if (/NaN|Infinity/.test(d)) assert.fail(`arm ${i} gives NaN: ${d.slice(0, 120)}`);
-  }
-});
-
-test('a cloud body and its title carry exactly their blob id, and an arm carries none', () => {
+test('at zoom 0.3 a group title is drawn at its shrunk size, and a subgroup title keeps its size', () => {
   const doc = fakeDocument();
   const svg = doc.createElementNS('svg', 'svg');
   const titles = doc.createElementNS('svg', 'svg');
   const draw = createBlobs(svg, { titles });
   const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
   draw.update([
-    { id: 'group:my-in-progress', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [rect(900, 400, 200, 100)] },
-    { id: 'sub:my-in-progress:acme', title: 'Sub', group: 'my-in-progress', parent: 'group:my-in-progress', rects: [cards[0]], tethers: [rect(-600, 0, 200, 100)] },
-  ], 1);
+    { id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards },
+    { id: 'sub:a', title: 'Sub', group: 'my-in-progress', parent: 'group:a', rects: [cards[0]] },
+  ], 0.3);
   const all = (n) => [n, ...n.children.flatMap(all)];
-  const ids = (nodes) => nodes.map((n) => n.getAttribute('data-blob'));
-  assert.deepEqual(ids(all(svg).filter((n) => n.classes.has('blob-body'))), ['group:my-in-progress', 'sub:my-in-progress:acme']);
-  assert.deepEqual(ids(all(titles).filter((n) => n.classes.has('blob-title'))), ['group:my-in-progress', 'sub:my-in-progress:acme']);
-  const arms = all(svg).filter((n) => n.classes.has('arm-rim') || (n.classes.has('paint') && !n.classes.has('blob-body')));
-  assert.equal(arms.length, 4, 'two arms, each a rim and a paint');
-  assert.deepEqual(ids(arms), [null, null, null, null]);
+  const titleOf = (id) => all(titles).find((n) => n.classes.has('blob-title') && n.getAttribute('data-blob') === id);
+  const scaleOf = (n) => Number(n.getAttribute('transform').match(/scale\(([^)]+)\)/)[1]);
+  assert.ok(Math.abs(scaleOf(titleOf('group:a')) - (11 / 15) / 0.3) < 1e-9, 'the group title is 11 px, not 10.5');
+  assert.ok(Math.abs(scaleOf(titleOf('sub:a')) - 1 / 0.3) < 1e-9, 'the subgroup title is unchanged');
 });
 
-test('removing one tether keeps its blob: body and title stay, and both paths of that arm go', () => {
+// The font a group's title is drawn at on screen: its font, over the title's own transform, times the zoom.
+// A small stand-in for the DOM, enough for createBlobs: elements with attributes, classes and children.
+test('a cloud body and its title carry exactly their blob id, and a rim carries none', () => {
   const doc = fakeDocument();
   const svg = doc.createElementNS('svg', 'svg');
   const titles = doc.createElementNS('svg', 'svg');
   const draw = createBlobs(svg, { titles });
   const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
-  const far1 = rect(900, 400, 200, 100);
-  const far2 = rect(-600, 300, 200, 100);
-  const blob = (tethers) => ({ id: 'group:my-in-progress', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers });
+  draw.update([
+    { id: 'group:my-in-progress', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards },
+    { id: 'sub:my-in-progress:acme', title: 'Sub', group: 'my-in-progress', parent: 'group:my-in-progress', rects: [cards[0]] },
+  ], 1);
   const all = (n) => [n, ...n.children.flatMap(all)];
-  draw.update([blob([far1, far2])], 1);
-  assert.equal(all(svg).filter((n) => n.classes.has('arm-rim')).length, 2);
-  draw.update([blob([far1])], 1);
-  const rims = all(svg).filter((n) => n.classes.has('arm-rim'));
-  const paints = all(svg).filter((n) => n.classes.has('paint') && !n.classes.has('blob-body'));
-  assert.equal(rims.length, 1, 'one arm rim is left');
-  assert.equal(paints.length, 1, 'one arm paint is left');
-  assert.equal(rims[0].getAttribute('d'), armPath(nearestOnHull(hull(cards.map(centreOf)), centreOf(far1)), far1));
-  assert.equal(all(svg).filter((n) => n.classes.has('blob-body')).length, 1);
-  assert.equal(all(titles).filter((n) => n.classes.has('blob-title')).length, 1);
+  const ids = (nodes) => nodes.map((n) => n.getAttribute('data-blob'));
+  assert.deepEqual(ids(all(svg).filter((n) => n.classes.has('blob-body'))), ['group:my-in-progress', 'sub:my-in-progress:acme']);
+  assert.deepEqual(ids(all(titles).filter((n) => n.classes.has('blob-title'))), ['group:my-in-progress', 'sub:my-in-progress:acme']);
+  assert.deepEqual(ids(all(svg).filter((n) => n.classes.has('blob-rim'))), [null, null]);
 });
 
-test('a drawn arm starts at the nearest point of the cards hull to its far card', () => {
-  // The hull of the two card centres is the segment from (120, 55) to (420, 55). The arm's outline starts ARM_PAD =
-  // 30 px out from the hull point nearest its far card. A far card at (1000, 450) is nearest the end (420, 55); one
-  // at (270, 450) is nearest the middle (270, 55), which no card centre is, so only the hull can give it.
-  const cases = [
-    { far: rect(900, 400, 200, 100), start: [420, 55] },
-    { far: rect(170, 400, 200, 100), start: [270, 55] },
-  ];
-  for (const { far, start } of cases) {
-    const doc = fakeDocument();
-    const svg = doc.createElementNS('svg', 'svg');
-    const titles = doc.createElementNS('svg', 'svg');
-    const draw = createBlobs(svg, { titles });
-    draw.update([{ id: 'g', title: 'Mine', group: 'my-in-progress', parent: null, rects: [rect(0, 0, 240, 110), rect(300, 0, 240, 110)], tethers: [far] }], 1);
-    const rim = svg.children.flatMap((g) => g.children).find((n) => n.classes.has('arm-rim'));
-    const [x, y] = numbers(rim.getAttribute('d'));
-    assert.ok(Math.abs(Math.hypot(x - start[0], y - start[1]) - 30) < 0.2, `far ${far.x}: the outline starts at ${x}, ${y}, not ${start}`);
-  }
+test('a cloud and its title take the press and the hover light-up; the rims and paints never do', () => {
+  const css = readFileSync(new URL('../../web/css/links.css', import.meta.url), 'utf8');
+  assert.match(css, /\.blob-body, \.blob-title \{ pointer-events: visiblePainted; cursor: grab; \}/);
+  assert.match(css, /\.blob-body:hover, \.blob-title:hover \.pill \{ filter: brightness\(1\.06\); \}/);
+  assert.match(css, /\.paint \{[^}]*pointer-events: none/);
+  assert.match(css, /\.blob-rim \{[^}]*pointer-events: none/);
 });
 
-test('an arm does not jump as its far card goes all the way round the group and in and out, 1 px a step', () => {
-  const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110), rect(0, 150, 240, 110), rect(300, 150, 240, 110)];
-  const shape = hull(cards.map(centreOf));
-  const [cx, cy] = [270, 205];
-  // Round the group at 500 px, then in to 80 px and back out, each step 1 px along the path.
-  const path = [];
-  for (let i = 0; i <= Math.round(2 * Math.PI * 500); i += 1) path.push([cx + 500 * Math.cos(i / 500), cy + 500 * Math.sin(i / 500)]);
-  for (let r = 500; r >= 80; r -= 1) path.push([cx + r, cy]);
-  for (let r = 80; r <= 500; r += 1) path.push([cx + r, cy]);
-  let prev = null;
-  let worst = 0;
-  for (const centre of path) {
-    const far = rect(centre[0] - 100, centre[1] - 50, 200, 100);
-    const join = nearestOnHull(shape, centre);
-    const d = armPath(join, far);
-    assert.doesNotMatch(d, /NaN|Infinity/);
-    if (prev) worst = Math.max(worst, Math.hypot(join[0] - prev[0], join[1] - prev[1]));
-    prev = join;
-  }
-  assert.ok(worst <= 5, `the start moved ${worst.toFixed(2)} px in one step`);
+test('a group cloud rim is solid, and only a subgroup rim is dashed', () => {
+  const css = readFileSync(new URL('../../web/css/links.css', import.meta.url), 'utf8');
+  const solid = css.match(/\.blob-rim \{[^}]*\}/)[0];
+  assert.doesNotMatch(solid, /dasharray/);
+  assert.match(css, /\.blob-rim\[data-sub="yes"\] \{[^}]*dasharray/);
 });
 
-// A small stand-in for the DOM, enough for createBlobs: elements with attributes, classes and children.
 function fakeDocument() {
   const doc = { writes: 0 };
   class Node {
@@ -489,80 +355,6 @@ function fakeDocument() {
   return doc;
 }
 
-test('a tether renders as a rim and a paint in the right layers, is not redrawn while unchanged, and goes with its tether', () => {
-  const doc = fakeDocument();
-  const svg = doc.createElementNS('svg', 'svg');
-  const titles = doc.createElementNS('svg', 'svg');
-  const draw = createBlobs(svg, { titles });
-  const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
-  const far = rect(900, 400, 200, 100);
-  const farSub = rect(-600, 0, 200, 100);
-  const blobs = [
-    { id: 'A', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [far] },
-    { id: 'S', title: 'Sub', group: 'my-in-progress', parent: 'A', rects: [cards[0]], tethers: [farSub] },
-  ];
-  draw.update(blobs, 1);
-  const layer = (cls) => svg.children.find((n) => n.classes.has(cls)).children;
-  const find = (nodes, cls) => nodes.filter((n) => n.classes.has(cls));
-
-  assert.deepEqual(svg.children.map((n) => n.classes.values().next().value), ['blobs-rims', 'blobs-group-arms', 'blobs-groups', 'blobs-sub-arm-rims', 'blobs-subs', 'blobs-sub-arms']);
-  // A group's arm rim is under the group bodies; a subgroup's arm rim is over them and under its own body.
-  assert.equal(find(layer('blobs-rims'), 'arm-rim').length, 1);
-  assert.equal(find(layer('blobs-sub-arm-rims'), 'arm-rim').length, 1);
-  assert.equal(find(layer('blobs-sub-arm-rims'), 'arm-rim')[0].getAttribute('data-sub'), 'yes');
-  assert.equal(find(layer('blobs-subs'), 'blob-body').length, 1);
-  // Each arm has its paint too, and the rim and paint carry the same outline, which covers the far card.
-  for (const [rimLayer, paintLayer] of [['blobs-rims', 'blobs-group-arms'], ['blobs-sub-arm-rims', 'blobs-sub-arms']]) {
-    const rim = find(layer(rimLayer), 'arm-rim')[0];
-    const paint = find(layer(paintLayer), 'paint')[0];
-    assert.ok(rim.getAttribute('d').length > 0 && paint.getAttribute('d') === rim.getAttribute('d'));
-  }
-  const parts = subpaths(find(layer('blobs-group-arms'), 'paint')[0].getAttribute('d'));
-  for (const c of corners(far)) assert.ok(inUnion(c, parts), `far corner ${c}`);
-
-  // Nothing is redrawn while nothing moves.
-  const writes = doc.writes;
-  draw.update(blobs, 1);
-  assert.equal(doc.writes, writes, 'an unchanged update writes nothing');
-
-  // Removing the tethers and the blobs takes every rim and paint away.
-  draw.update([], 1);
-  for (const n of [...svg.children, ...titles.children]) assert.equal(n.children.length, 0, n.classes.values().next().value);
-});
-
-test('a group title shrinks below zoom 0.6, to 70% of its size at most, and its font never drops under 11 px', () => {
-  assert.equal(groupTitleShare(1), 1);
-  assert.equal(groupTitleShare(0.6), 1);
-  assert.ok(Math.abs(groupTitleShare(0.45) * 15 - 12.75) < 1e-9, '15 px at zoom 0.45 is 12.75 px, 85%');
-  let last = 0;
-  for (let z = 0.01; z <= 1.0001; z += 0.01) {
-    const share = groupTitleShare(z);
-    assert.ok(share >= last - 1e-12, `grows with zoom, at ${z}`);
-    assert.ok(share * 15 >= 11 - 1e-9, `font ${share * 15} px at ${z}`);
-    assert.ok(share >= 0.7 - 1e-12, `at least 70% of its size, at ${z}`);
-    last = share;
-  }
-  assert.ok(Math.abs(groupTitleShare(0.1) * 15 - 11) < 1e-9, 'the floor is 11 px, however far out');
-});
-
-test('at zoom 0.3 a group title is drawn at its shrunk size, and a subgroup title keeps its size', () => {
-  const doc = fakeDocument();
-  const svg = doc.createElementNS('svg', 'svg');
-  const titles = doc.createElementNS('svg', 'svg');
-  const draw = createBlobs(svg, { titles });
-  const cards = [rect(0, 0, 240, 110), rect(300, 0, 240, 110)];
-  draw.update([
-    { id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [] },
-    { id: 'sub:a', title: 'Sub', group: 'my-in-progress', parent: 'group:a', rects: [cards[0]], tethers: [] },
-  ], 0.3);
-  const all = (n) => [n, ...n.children.flatMap(all)];
-  const titleOf = (id) => all(titles).find((n) => n.classes.has('blob-title') && n.getAttribute('data-blob') === id);
-  const scaleOf = (n) => Number(n.getAttribute('transform').match(/scale\(([^)]+)\)/)[1]);
-  assert.ok(Math.abs(scaleOf(titleOf('group:a')) - (11 / 15) / 0.3) < 1e-9, 'the group title is 11 px, not 10.5');
-  assert.ok(Math.abs(scaleOf(titleOf('sub:a')) - 1 / 0.3) < 1e-9, 'the subgroup title is unchanged');
-});
-
-// The font a group's title is drawn at on screen: its font, over the title's own transform, times the zoom.
 function drawnFontOf(titles, id, zoom) {
   const flatten = (n) => [n, ...n.children.flatMap(flatten)];
   const title = flatten(titles).find((n) => n.classes.has('blob-title') && n.getAttribute('data-blob') === id);
@@ -576,7 +368,7 @@ test('a title drawn at zoom 1 and then updated to 0.3 shows 11 px text, not its 
   const svg = doc.createElementNS('svg', 'svg');
   const titles = doc.createElementNS('svg', 'svg');
   const draw = createBlobs(svg, { titles });
-  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: [rect(0, 0, 240, 110)], tethers: [] }];
+  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: [rect(0, 0, 240, 110)] }];
   draw.update(blobs, 1);
   assert.ok(Math.abs(drawnFontOf(titles, 'group:a', 1) - 15) < 1e-9);
   draw.update(blobs, 0.3);
@@ -592,8 +384,8 @@ test('at zoom 0.5 a subgroup title is not crowded by its group title, with the s
   const draw = createBlobs(svg, { titles });
   const cards = [rect(0, 0, 240, 110), rect(224, 0, 240, 110)];
   draw.update([
-    { id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards, tethers: [] },
-    { id: 'sub:a', title: 'Sub', group: 'my-in-progress', parent: 'group:a', rects: [cards[0]], tethers: [] },
+    { id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: cards },
+    { id: 'sub:a', title: 'Sub', group: 'my-in-progress', parent: 'group:a', rects: [cards[0]] },
   ], 0.5);
   const flatten = (n) => [n, ...n.children.flatMap(flatten)];
   const sub = flatten(titles).find((n) => n.classes.has('blob-title') && n.getAttribute('data-blob') === 'sub:a');
@@ -605,7 +397,7 @@ test('the drawn group title does not jump between zoom 0.5999 and 0.6', () => {
   const svg = doc.createElementNS('svg', 'svg');
   const titles = doc.createElementNS('svg', 'svg');
   const draw = createBlobs(svg, { titles });
-  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: [rect(0, 0, 240, 110)], tethers: [] }];
+  const blobs = [{ id: 'group:a', title: 'Mine', group: 'my-in-progress', parent: null, rects: [rect(0, 0, 240, 110)] }];
   draw.update(blobs, 0.5999);
   const before = drawnFontOf(titles, 'group:a', 0.5999);
   draw.update(blobs, 0.6);

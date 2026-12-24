@@ -22,12 +22,7 @@ const HINT = { inset: 0, height: 24, char: 6.4, pad: 16 }; // edge hints: flush 
 const CONTROL = 'button, input, textarea, select, .canvas-controls';
 const TYPING = /^(input|textarea|select)$/i;
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// The away subgroups the saved records of these bundles say are away: a record counts only for the home it was saved with.
-const awayOfRecords = (list, known) => new Set(list
-  .filter((n) => n.subgroup != null && known[n.id]?.[4] === homeOf(n) && known[n.id][7])
-  .map(homeOf));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const clip = (text) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 // The cards of a bundle, the tickets' column first.
 const cardsOf = (item) => item.columns.flat();
 // The frame round a bundle's two columns, in px outside each column's box: the margins canvas.css gives the columns.
@@ -225,7 +220,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
         element.classList.add('arriving');
       }
     }
-    blobList = blobsFor(nodes, groups, new Set(layout.away()));
+    blobList = blobsFor(nodes, groups);
     blobs.update(blobList, view.k, { keep: dragging });
     lines.update({ links, rects, activeId: activeId(), scale: view.k });
     minimap.cards([...cards.values()].map((card) => ({ rect: cardRect(card), group: card.item.node.group })));
@@ -250,14 +245,6 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       const sr = screenOf(unionOf(rs));
       if (meets(sr)) continue;
       targets.push({ id: `group:${g.id}`, label: g.title, x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => goGroup(g.id) });
-    }
-    for (const item of items.values()) {
-      const { node } = item;
-      if (!node.tether) continue;
-      const sr = screenOf(rectOf(node));
-      if (meets(sr)) continue;
-      const label = clip(cardsOf(item)[0].data.title);
-      targets.push({ id: `bundle:${node.id}`, label, x: sr.x + sr.width / 2, y: sr.y + sr.height / 2, run: () => jump(centreRect(rectOf(node), view.k, size())) });
     }
     const spots = hintSpots(
       targets.map((t) => ({ id: t.id, x: t.x, y: t.y, w: HINT.pad + HINT.char * t.label.length })),
@@ -296,24 +283,16 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   // this tab last read it: that one is taken over with the next board.
   // The saved bundles as a layout graph, with the places and sizes they were saved at. Each record's home is group/sub.
   function savedGraph() {
-    return Object.entries(known).filter(([, r]) => r[4] !== undefined && r[5] !== undefined).map(([id, [x, y, pinned, tether, home, width, height]]) => {
+    return Object.entries(known).filter(([, r]) => r[3] !== undefined && r[4] !== undefined).map(([id, [x, y, pinned, home, width, height]]) => {
       const [group, ...sub] = home.split('/');
-      return { id, group: group || null, subgroup: sub.join('/') || null, x, y, pinned, tether, width, height };
+      return { id, group: group || null, subgroup: sub.join('/') || null, x, y, pinned, width, height };
     });
   }
   function persist(dragged = []) {
     if (dragging || placing || !sources || !viewSet) return;
     const held = new Set(dragged.map((n) => n.id));
     const stored = store.load();
-    // The away flag: a bundle this tab dragged takes the layout's. Any other keeps the flag stored for its home, or, when
-    // it joins a home it did not have, the flag an away subgroup has in storage. So a stale tab cannot bring a subgroup back.
-    const awayStored = new Set(Object.values(stored.nodes ?? {}).filter((r) => r[7]).map((r) => r[4]));
-    const now = savedOf([...items.values()].map(({ node }) => layout.placeOf(node)), new Set(layout.away())); // where a drop is easing to
-    for (const [id, record] of Object.entries(now)) {
-      if (held.has(id)) continue;
-      const own = stored.nodes?.[id];
-      record[7] = own?.[4] === record[4] ? own[7] : awayStored.has(record[4]);
-    }
+    const now = savedOf([...items.values()].map(({ node }) => layout.placeOf(node))); // where a drop is easing to
     let changed = Object.entries(now).filter(([id, record]) => held.has(id) || !sameJson(known[id], record));
     const failed = Object.values(sources).some((s) => s.error || !s.fetchedAt);
     let gone = failed ? [] : Object.keys(known).filter((id) => !items.has(id));
@@ -799,7 +778,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     if (placing) element.classList.add('placing'); // hidden like the others until the first placing is done
     bundlesLayer.append(element);
     const node = {
-      id: bundle.id, group: bundle.group, subgroup: bundle.subgroup, width: 0, height: 0, x: 0, y: 0, pinned: false, tether: 0,
+      id: bundle.id, group: bundle.group, subgroup: bundle.subgroup, width: 0, height: 0, x: 0, y: 0, pinned: false,
     };
     const item = { id: bundle.id, node, element, columns: [], pose: '' };
     items.set(bundle.id, item);
@@ -850,7 +829,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const placed = new Set(nodes.filter((n) => !waiting.has(n)).map((n) => n.id));
     while (queue.length) {
       const node = takeNext(queue, placed, bundleLinks);
-      const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, bundleLinks, new Set(layout.away()));
+      const spot = placeNew(node, nodes.filter((n) => n === node || !waiting.has(n)), groups, bundleLinks);
       node.x = spot.x;
       node.y = spot.y;
       waiting.delete(node);
@@ -973,24 +952,24 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     for (const node of nodes) {
       const pos = known[node.id];
       if (!pos || !(added.has(node) || theirs.has(node.id))) continue;
-      [node.x, node.y, node.pinned, node.tether] = [pos[0], pos[1], pos[2], pos[3] ?? 0];
+      [node.x, node.y, node.pinned] = [pos[0], pos[1], pos[2]];
     }
     // A bundle whose group or subgroup changed is placed like a new one, pinned or not: its old place was in the old
     // cloud. It changed since this page last drew it, or, when the page has drawn nothing of it yet, since its save.
     // None: a new bundle, or an older save, which counts as unchanged.
     const moved = new Set(nodes.filter((n) => {
-      const was = shown.get(n.id) ?? known[n.id]?.[4];
+      const was = shown.get(n.id) ?? known[n.id]?.[3];
       return was !== undefined && was !== homeOf(n);
     }));
-    for (const node of moved) Object.assign(node, { pinned: false, tether: 0 });
+    for (const node of moved) Object.assign(node, { pinned: false });
     for (const node of nodes) {
       const record = known[node.id];
-      node.changed = !record || record[4] === undefined || moved.has(node) || (record[5] !== undefined && (record[5] !== node.width || record[6] !== node.height));
+      node.changed = !record || record[3] === undefined || moved.has(node) || (record[4] !== undefined && (record[4] !== node.width || record[5] !== node.height));
     }
     // The first board of this page is a refresh against the saved layout, so a bundle that went while the page was closed
     // still counts as drawn before.
-    if (!booted) { booted = true; layout.setGraph(savedGraph(), [], groups, awayOfRecords(savedGraph(), known)); }
-    layout.setGraph(nodes, bundleLinks, groups, awayOfRecords(nodes, known));
+    if (!booted) { booted = true; layout.setGraph(savedGraph(), [], groups); }
+    layout.setGraph(nodes, bundleLinks, groups);
     // The same board as was last settled: by this page, with nothing taken over since, or by whoever saved last.
     const signature = signatureOf(nodes);
     const same = (signature === shownBoard && !theirs.size) || signature === store.load().board;
