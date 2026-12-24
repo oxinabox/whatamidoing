@@ -346,7 +346,8 @@ test('a bundle is saved under its id, and comes back where it was on reload', ()
 
 test('saves under the old key are not read', () => {
   const storage = memoryStorage();
-  storage.setItem('whatamievendoing.canvas.3', JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [9000, 9000, true, 0, 'my-in-progress/', 240, 100] } }));
+  // A valid record in the current form, so only the key keeps it from being read.
+  storage.setItem('whatamievendoing.canvas.3', JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: { T1: [9000, 9000, true, 'my-in-progress/', 240, 100] } }));
   const view = open(storage);
   view.show(boardOf([card('T1', 'ticket')], [{ id: 'T1', tickets: ['T1'], prs: [] }]));
   assert.ok(Math.abs(centreOf(bundleOf(view.cards, 'T1')).x - 9000) > 1, 'the bundle was not put where the old save said');
