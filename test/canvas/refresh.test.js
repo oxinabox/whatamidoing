@@ -996,8 +996,12 @@ test('codex 16.2: after a refresh the clouds drawn do not cross, though one was 
   const other = open(board(295, 120), null, storage);
   const [x, y] = at(storage, 'b');
   drag(other, 'b', 45 - x, 560 - y);
+  // The drop keeps the air a drop keeps, so a moves to make room for b; the refresh after it moves neither.
+  const placed = [at(storage, 'a'), at(storage, 'b')];
+  assert.deepEqual(placed[1], [45, 560], 'the dropped bundle stays where it was put');
+  assert.notDeepEqual(placed[0], [0, 0], 'a moves: its drawn outline was 10 px from b, under BLOB_GAP');
   view.show(board(295, 170));
-  assert.deepEqual([at(storage, 'a'), at(storage, 'b')], [[0, 0], [45, 560]], 'the two are clear, so neither moves');
+  assert.deepEqual([at(storage, 'a'), at(storage, 'b')], placed, 'the refresh moves neither, as the drop left them');
   assert.equal(drawnPaths(view.root).length, 3);
   assert.deepEqual(pathCrossings(drawnPaths(view.root)), []);
 });

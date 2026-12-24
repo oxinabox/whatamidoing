@@ -547,7 +547,7 @@ function* floatSpot(node, others, clouds, links, from = null) {
     if (i % 16 === 15) yield;
     const spot = spiralAt(i, SPIRAL, anchor);
     const c = { ...node, ...spot };
-    if (!others.every((o) => clearBy(c, o, GAP))) continue;
+    if (!others.every((o) => clearBy(c, o, PUSH_AIR))) continue;
     const rect = solidOf([rectOf(c)], 0);
     if (clouds.some((s) => clash(rect, s))) continue;
     return spot;
@@ -745,11 +745,10 @@ function rectShape(r) {
   return { x: r.x + w, y: r.y + h, poly: [[-w, -h], [w, -h], [w, h], [-w, h]], r: Math.hypot(w, h) };
 }
 
-// A piece's shape as placeInOrder compares it, so every check of drawn clouds uses the same one: a cloud's drawn outline, a
-// bundle's rectangle, or a float's hull. Two shapes clash when clash() says so.
+// A piece's shape as the drop and the refresh compare it: a cloud's drawn outline, or a float's solidOf (as placeInOrder
+// makes it). Two shapes clash when clash() says so.
 function shapeOfRects(rects, pad) {
-  if (pad) return drawnShape(rects, pad);
-  return rects.length === 1 ? rectShape(rects[0]) : solidOf(rects, 0);
+  return pad ? drawnShape(rects, pad) : solidOf(rects, 0);
 }
 
 // The nearest spiral offset `blocked` allows; past the spiral's reach, the offset right of all placed outlines.
@@ -809,40 +808,35 @@ export function savedOf(nodes, away = new Set()) {
 function shapeOf(bundles, at, pad, cloud, loose = false) {
   const rects = bundles.map((n) => rectAt(n, at.get(n)));
   const [r] = rects;
-  const w = r.width / 2, h = r.height / 2;
-  const rect = cloud ? null : { x: r.x + w, y: r.y + h, poly: [[-w, -h], [w, -h], [w, h], [-w, h]], r: Math.hypot(w, h) };
-  return { bundles, cloud, rect, solid: loose ? rect : solidOf(rects, pad), rects, pad };
+  const rect = cloud ? null : rectShape(r);
+  return { bundles, cloud, rect, solid: loose ? rect : shapeOfRects(rects, pad), rects, pad };
 }
-const facing = (a, b) => (a.cloud || b.cloud ? [a.solid, b.solid, BLOB_GAP] : [a.rect, b.rect, PUSH_AIR]);
+// Clouds are compared by their drawn shapes, which already grow BLOB_GAP / 2 each, so they touch at no gap; bare bundles keep PUSH_AIR.
+const facing = (a, b) => (a.cloud || b.cloud ? [a.solid, b.solid, 0] : [a.rect, b.rect, PUSH_AIR]);
 const touching = (a, b) => {
   const [A, B] = facing(a, b);
   return clash(A, B);
 };
-// Closer than the air the two keep from each other, or than `air` when given.
-const crowding = (a, b, air = null) => {
+// Closer than the air the two keep from each other.
+export const crowding = (a, b) => {
   const [A, B, gap] = facing(a, b);
-  const g = air ?? gap;
-  return Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r + g && separation(A, B, g) !== null;
+  return Math.hypot(A.x - B.x, A.y - B.y) < A.r + B.r + gap && separation(A, B, gap) !== null;
 };
 const movedBy = (p, [dx, dy]) => {
   const move = (s) => s && { ...s, x: s.x + dx, y: s.y + dy };
   return { ...p, solid: move(p.solid), rect: move(p.rect), rects: p.rects?.map((r) => ({ ...r, x: r.x + dx, y: r.y + dy })) };
 };
-// A cloud as touchesOf checks it: its shape, its rectangles and its pad (a float has none: it is its rectangle).
-const cloudOf = (kind, group, bundles, pad) => ({
-  kind, group, bundles, solid: shapeOfRects(bundles.map(rectOf), pad), rects: bundles.map(rectOf), pad: pad || null, cloud: pad > 0,
-  rect: pad > 0 ? null : shapeOfRects(bundles.map(rectOf), 0),
-});
-// Two pieces cross by their drawn outlines when both are clouds (the check placeInOrder makes for pieces that did not change);
-// otherwise they touch by their shapes.
-const crossByOutline = (a, b) => (a.cloud && b.cloud && a.pad && b.pad
-  ? cross(drawnOutline(a.rects, a.pad), drawnOutline(b.rects, b.pad)) : touching(a, b));
+// A cloud as touchesOf checks it: its shape, its rectangles and its pad (a float has none: it is one bundle).
+const cloudOf = (kind, group, bundles, pad) => ({ kind, group, bundles, ...pieceOf(bundles.map(rectOf), pad) });
+// A piece's shape, as crowding and touching compare it: rectangles that make one cloud (pad > 0), or one bundle (pad 0).
+export function pieceOf(rects, pad) {
+  return { cloud: pad > 0, solid: shapeOfRects(rects, pad), rect: pad > 0 ? null : rectShape(rects[0]), rects, pad: pad || null };
+}
 
 // The moves of piece a that would leave it closer to b than their air, as strips [nx, ny, lo, hi]: the move v does so
 // when lo < v.n < hi on every strip. These are the separating axes of the two shapes.
-function wallOf(a, b, air = null) {
-  const [A, B, facingGap] = facing(a, b);
-  const gap = air ?? facingGap;
+function wallOf(a, b) {
+  const [A, B, gap] = facing(a, b);
   const strips = [];
   for (const P of [A, B]) P.poly.forEach((p, i) => {
     const q = P.poly[(i + 1) % P.poly.length];
@@ -888,9 +882,7 @@ function wayOut(walls) {
 // to a place with air from every piece already placed. So it always ends, and what moved touches nothing.
 // `free` are pieces that moved already (a linked bundle the drag pulled): they are placed like moved pieces, so they stay
 // unless they crowd a piece already placed, and then the pieces they touch move.
-function placeApart(helds, rest, at, free = [], air = null) {
-  // With no air, a piece is in the way only where the drawn outlines cross, so a neighbour that is clear of it stays.
-  const hit = (a, b) => (air === 0 ? crossByOutline(a, b) : crowding(a, b, air));
+function placeApart(helds, rest, at, free = []) {
   const gapTo = (p) => {
     const b = boxOf(p.solid);
     return Math.min(...helds.map((held) => {
@@ -904,14 +896,14 @@ function placeApart(helds, rest, at, free = [], air = null) {
   // The free pieces come first, so the pieces they touch move round them and not the other way about.
   const order = rest.map((q) => [free.includes(q) ? 0 : 1, gapTo(q), off(q), q]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
   for (const p of order.map((v) => v[3])) {
-    if (!free.includes(p) && !moved.some((m) => (air === 0 ? crossByOutline(p, m) : touching(p, m)))) { fixed.push(p); continue; }
+    if (!free.includes(p) && !moved.some((m) => touching(p, m))) { fixed.push(p); continue; }
     moved = moved.filter((m) => m !== p);
     const walls = [], seen = new Set();
     let v = [0, 0], now = p;
     for (;;) {
-      const hits = fixed.filter((f) => !seen.has(f) && hit(now, f));
+      const hits = fixed.filter((f) => !seen.has(f) && crowding(now, f));
       if (!hits.length) break;
-      for (const f of hits) { seen.add(f); walls.push(wallOf(p, f, air)); }
+      for (const f of hits) { seen.add(f); walls.push(wallOf(p, f)); }
       v = wayOut(walls);
       now = movedBy(p, v);
     }
@@ -966,8 +958,7 @@ function placePieces(nodes, groups, away, at, held, follow = []) {
     : shapeOf(p.bundles, at, p.pad, p.kind === 'body' || p.kind === 'away')));
   const tops = board.filter((p) => p.bundles.some((b) => held.includes(b)));
   const rest = board.filter((p) => !tops.includes(p));
-  // A drop moves a neighbour only as far as it stops touching: the air the layout keeps is for a bundle placed by hand.
-  placeApart(tops, rest, at, rest.filter((p) => p.bundles.some((b) => follow.includes(b))), 0);
+  placeApart(tops, rest, at, rest.filter((p) => p.bundles.some((b) => follow.includes(b))));
 }
 
 // Job B: one bundle moved by hand. Every bundle's place is worked out from where the bundles were when the drag began and
@@ -1236,7 +1227,7 @@ export function createLayout({ onEnd = () => {}, reduced = false, away: awayIds 
     const clouds = cloudsNow();
     const nested = (c, o) => c.group === o.group && ((c.kind === 'body' && o.kind === 'sub') || (c.kind === 'sub' && o.kind === 'body'));
     return clouds.some((c) => c.bundles.some((b) => ids.includes(b))
-      && clouds.some((o) => o !== c && !nested(c, o) && crossByOutline(c, o)));
+      && clouds.some((o) => o !== c && !nested(c, o) && crowding(c, o)));
   }
 
   // The clouds of the board as drawn, each with its bundles and its solid: bodies, subgroups, away subgroups, little clouds, cards.

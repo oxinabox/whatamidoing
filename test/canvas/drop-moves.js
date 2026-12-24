@@ -4,9 +4,8 @@
 // must touch something (a card overlaps one of them, or a cloud they are in comes within the air the layout keeps). The
 // soft pull's moves are the drag's, not the drop's, so they are not checked. A drop may push at most CARDS_ALONE cards on
 // their own and move at most CARDS_MOVED cards in all.
-import { FOLLOW, NO_TETHER, PUSH_AIR, piecesOf, rectOf, separation, solidOf } from '../../web/layout.js';
+import { crowding, FOLLOW, NO_TETHER, PUSH_AIR, pieceOf, piecesOf, rectOf, separation, solidOf } from '../../web/layout.js';
 import { GROUP_PAD, SUB_PAD } from '../../web/blobs.js';
-import { crossingPairs } from './outlines.js';
 import { overlappingPairs } from './sweep-board.js';
 
 export const CARDS_MOVED = 25; // most cards one drop may move, counting whole clouds
@@ -24,27 +23,31 @@ function cloudsOf(nodes, groups, away) {
   const out = [];
   for (const p of piecesOf(nodes, groups, away)) {
     const ids = p.bundles.map((b) => b.id);
-    if (p.kind === 'body') out.push({ name: p.id, kind: 'body', group: p.group, ids, solid: solidOf(p.bundles.map(rectOf), GROUP_PAD) });
-    else if (p.kind === 'away') out.push({ name: p.id, kind: 'away', group: p.group, ids, solid: solidOf(p.bundles.map(rectOf), SUB_PAD) });
-    else if (p.kind === 'tethered') out.push({ name: `little ${p.id}`, kind: 'little', group: p.group, ids, solid: solidOf([rectOf(p.bundles[0])], SUB_PAD) });
-    else if (p.kind === 'float') out.push({ name: p.id, kind: 'float', group: null, ids, solid: solidOf([rectOf(p.bundles[0])], 0) });
+    if (p.kind === 'body') out.push({ name: p.id, kind: 'body', group: p.group, ids, pad: GROUP_PAD });
+    else if (p.kind === 'away') out.push({ name: p.id, kind: 'away', group: p.group, ids, pad: SUB_PAD });
+    else if (p.kind === 'tethered') out.push({ name: `little ${p.id}`, kind: 'little', group: p.group, ids, pad: SUB_PAD });
+    else if (p.kind === 'float') out.push({ name: p.id, kind: 'float', group: null, ids, pad: 0 });
   }
   for (const g of groups) {
     const body = nodes.filter((m) => m.group === g.id && m.tether === NO_TETHER && !(m.subgroup != null && away.has(`${g.id}/${m.subgroup}`)));
     for (const s of new Set(body.map((m) => m.subgroup).filter((x) => x != null))) {
       const inSub = body.filter((m) => m.subgroup === s);
-      out.push({ name: `${g.id}/${s}`, kind: 'sub', group: g.id, ids: inSub.map((b) => b.id), solid: solidOf(inSub.map(rectOf), SUB_PAD) });
+      out.push({ name: `${g.id}/${s}`, kind: 'sub', group: g.id, ids: inSub.map((b) => b.id), pad: SUB_PAD });
     }
   }
   return out;
 }
 
-// Whether a card of `memberIds` overlaps a card, or a cloud holding one of them crosses another, as the board now stands:
-// the same checker as the crossing search (exact). The board is clean after a drop, so a touch found here is one the put-back made.
-export function touchesNow(nodes, groups, away, memberIds) {
+// Whether, as the board now stands, a card of `memberIds` overlaps a card, or a cloud holding one of them comes within the air the
+// layout keeps of another cloud. The air is the layout's own (pieceOf and crowding), so a unit that is put back and touches
+// nothing by it was not needed by the layout's rule.
+export function touchesAir(nodes, groups, away, memberIds) {
   if (overlappingPairs(nodes).some((p) => p.split('+').some((id) => memberIds.has(id)))) return true;
-  const held = new Set(cloudsOf(nodes, groups, away).filter((c) => c.ids.some((id) => memberIds.has(id))).map((c) => c.name));
-  return crossingPairs(nodes, groups, away, 1, { exact: true }).some((p) => p.split('|').some((name) => held.has(name)));
+  const byId = new Map(nodes.map((m) => [m.id, m]));
+  const pieces = cloudsOf(nodes, groups, away).map((c) => ({ c, piece: pieceOf(c.ids.map((id) => rectOf(byId.get(id))), c.pad) }));
+  const nested = (top, x) => x.group === top.group && ((top.kind === 'body' && x.kind === 'sub') || (top.kind === 'sub' && x.kind === 'body'));
+  return pieces.some((a) => a.c.ids.some((id) => memberIds.has(id))
+    && pieces.some((b) => b !== a && !nested(a.c, b.c) && crowding(a.piece, b.piece)));
 }
 
 // The mates of `n` in its own subgroup whose card, at release, lies within the card air of `n`'s card: they may step aside from
@@ -79,7 +82,7 @@ export function dropMoves(snap, nodes, groups, awayAfter, n, covered = new Set()
     const memberIds = new Set(u.members.map((m) => m.id));
     const now = u.members.map((m) => ({ m, x: m.x, y: m.y }));
     for (const m of u.members) { const s = snap.get(m.id); m.x = s.x; m.y = s.y; }
-    const touch = touchesNow(nodes, groups, awayAfter, memberIds);
+    const touch = touchesAir(nodes, groups, awayAfter, memberIds);
     for (const { m, x, y } of now) { m.x = x; m.y = y; }
     if (!touch) faults.push(`${[...memberIds].join(',')} moved without need: put back alone it touches nothing`);
   }
