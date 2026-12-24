@@ -44,8 +44,8 @@ export const cardsOf = (nodes, blob) => nodes.filter((n) => blob.rects.some((r) 
 export function touchingPairs(nodes, groups) {
   const blobs = new Map(blobsFor(nodes, groups).map((b) => [b.id, cardsOf(nodes, b)]));
   return new Map([
-    ...crossingPairs(nodes, groups, 1).map((p) => [p.split('|').sort().join('|'), p.split('|').flatMap((id) => blobs.get(id))]),
-    ...overlappingPairs(nodes).map((p) => [p, nodes.filter((n) => p.split('+').includes(n.id))]),
+    ...crossingPairs(nodes, groups, 1).map((p) => [p.split('|').sort().join('|'), { cards: p.split('|').flatMap((id) => blobs.get(id)) }]),
+    ...overlappingPairs(nodes).map((p) => [p, { cards: nodes.filter((n) => p.split('+').includes(n.id)) }]),
   ]);
 }
 // Of the pairs touching now, the ones a drag may not leave: they did not touch before it, or a card of theirs has moved
