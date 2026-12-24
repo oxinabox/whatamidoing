@@ -37,8 +37,16 @@ export function outlineOf(id, parent, rects, pad) {
   return { id, parent, bundles: rects.length, poly, box: boxOf(poly), bend, err: errorOf(bend, COARSE_STEPS), rects, pad };
 }
 
+// A bare card as it is drawn: its rectangle, not a blob with bulges round it.
+export function flatOutline(id, rect) {
+  const { x, y, width: w, height: h } = rect;
+  const poly = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  return { id, parent: null, bundles: 1, poly, box: boxOf(poly), bend: 0, err: 0, rects: [rect], pad: 0, flat: true };
+}
+
 const curves = new WeakMap();
 export function curveOf(o) {
+  if (o.flat) return o;
   if (!curves.has(o)) {
     const steps = Math.max(CURVE_STEPS, Math.ceil(Math.sqrt((6 * o.bend) / (8 * CURVE_ERROR))));
     const poly = blobPolygon(o.rects, o.pad, steps);

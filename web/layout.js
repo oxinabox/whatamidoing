@@ -699,6 +699,8 @@ const once = (make) => {
 };
 const movedSolid = (s, dx, dy) => ({ ...s, x: s.x + dx, y: s.y + dy });
 
+// A piece's shape for crowding(): its drawn outline when it is a cloud, or its rectangle when it is a bare card.
+const asShape = (s, pad) => ({ cloud: pad > 0, solid: s, rect: pad > 0 ? null : s });
 // Two pieces that did not change stay, unless their cards overlap or their drawn clouds cross. A changed piece also keeps
 // BLOB_GAP from the others, and a piece that has to move counts as changed for the pieces after it.
 function placeInOrder(pieces, outlines = true) {
@@ -707,17 +709,17 @@ function placeInOrder(pieces, outlines = true) {
     const { bundles, pad } = piece;
     const rects = bundles.map(rectOf); // where the piece is now
     // A hull is made only when asked for: most pieces are only compared by their drawn outlines.
-    const solid = once(() => (pad ? drawnShape(rects, pad) : piece.kind === 'float' ? solidOf(rects, 0) : rectShape(rects[0])));
+    const solid = once(() => (pad ? drawnShape(rects, pad) : rectShape(rects[0])));
     const drawn = pad ? drawnOutline(rects, pad) : null; // only asked of pieces that did not move
     const bundleHit = (dx, dy, q) => bundles.some((n) => q.bundles.some((m) => overlaps({ ...n, x: n.x + dx, y: n.y + dy }, m)));
     // A loose card dropped inside a group's cloud was dropped into that group: any cloud of the group may cover it.
-    const outlineHit = (dx, dy, q) => !(q.fixed && q.dropInto.has(piece.group)) && (outlines || (pad && q.pad)) && clash(movedSolid(solid(), dx, dy), q.solid());
+    const outlineHit = (dx, dy, q) => !(q.fixed && q.dropInto.has(piece.group)) && (outlines || (pad && q.pad)) && crowding(asShape(movedSolid(solid(), dx, dy), pad), q.shape());
     const stays = piece.fixed || (changedOf(piece)
       ? !placed.some((q) => bundleHit(0, 0, q) || outlineHit(0, 0, q))
       : !placed.some((q) => bundleHit(0, 0, q) || (q.changed ? outlineHit(0, 0, q) : drawn && q.drawn && cross(drawn, q.drawn))));
     const { dx, dy } = stays ? { dx: 0, dy: 0 } : freeOffset(solid(), (x, y) => placed.some((q) => bundleHit(x, y, q) || outlineHit(x, y, q)), placed);
     for (const n of bundles) { n.x += dx; n.y += dy; }
-    placed.push({ solid: once(() => movedSolid(solid(), dx, dy)), drawn, bundles, pad, changed: changedOf(piece) || !stays, fixed: piece.fixed === true, dropInto: piece.dropInto });
+    placed.push({ solid: once(() => movedSolid(solid(), dx, dy)), shape: once(() => asShape(movedSolid(solid(), dx, dy), pad)), drawn, bundles, pad, changed: changedOf(piece) || !stays, fixed: piece.fixed === true, dropInto: piece.dropInto });
   }
 }
 
@@ -739,10 +741,15 @@ function shapeOf(bundles, at, pad, cloud, loose = false) {
   const rects = bundles.map((n) => rectAt(n, at.get(n)));
   const [r] = rects;
   const rect = cloud ? null : rectShape(r);
-  return { bundles, cloud, rect, solid: loose ? rect : shapeOfRects(rects, pad), rects, pad };
+  return { bundles, cloud, rect, solid: loose || !pad ? rect : shapeOfRects(rects, pad), rects, pad };
 }
-// Clouds are compared by their drawn shapes, which already grow BLOB_GAP / 2 each, so they touch at no gap; bare bundles keep PUSH_AIR.
-const facing = (a, b) => (a.cloud || b.cloud ? [a.solid, b.solid, 0] : [a.rect, b.rect, PUSH_AIR]);
+// Clouds are compared by their drawn shapes, which already grow BLOB_GAP / 2 each, so two clouds touch at no gap. A bare card
+// keeps PUSH_AIR from a card, and BLOB_GAP / 2 from a cloud's shape, which is BLOB_GAP from the cloud as it is drawn.
+const facing = (a, b) => {
+  if (a.cloud && b.cloud) return [a.solid, b.solid, 0];
+  if (a.cloud || b.cloud) return [a.cloud ? a.solid : a.rect, b.cloud ? b.solid : b.rect, BLOB_GAP / 2];
+  return [a.rect, b.rect, PUSH_AIR];
+};
 // Closer than the air the two keep from each other.
 export const crowding = (a, b) => {
   const [A, B, gap] = facing(a, b);

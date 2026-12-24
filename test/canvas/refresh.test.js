@@ -7,6 +7,7 @@ import { bundleLayoutNodes, floatingInClouds, makeBoard, mulberry32, overlapping
 import { drawnFaults, drawnOverlaps, memoryStorage, mount, newOverlaps } from './sweep-helpers.js';
 import { createBlobs } from '../../web/blobs.js';
 import { crossingPairs, drawnPaths, pathCrossings, realOutlines } from './outlines.js';
+import { PUSH_AIR } from '../../web/layout.js';
 
 const env = installDom();
 const KEY = 'whatamievendoing.canvas.4';
@@ -122,7 +123,7 @@ test('a card that has grown stays put and pushes what it now lies on, and nothin
   const at = view.at();
   assert.deepEqual(at.top, [0, 0]);
   assert.deepEqual(at.far, [900, 0]);
-  assert.ok(at.under[1] > 130 && at.under[1] < 200, `under moved just clear, to ${at.under}`);
+  assert.ok(at.under[1] - 50 >= 110 + PUSH_AIR, `under is not PUSH_AIR clear of the grown top: ${at.under}`); // a 100 px card, its top 10 px under the top's bottom
   assert.deepEqual(overlapping(view), []);
   assert.ok(saved(view.storage).nodes.under.slice(0, 2).every((v, i) => Math.abs(v - at.under[i]) < 1e-6), 'the push is saved');
 });
@@ -130,7 +131,7 @@ test('a card that has grown stays put and pushes what it now lies on, and nothin
 test('a card that grew without touching another moves nobody', () => {
   const view = open(boardOf(COLUMN), COLUMN_AT);
   const before = view.at();
-  view.show(boardOf(change(COLUMN, 'top', { height: 150 })));
+  view.show(boardOf(change(COLUMN, 'top', { height: 120 }))); // 20 px taller: still PUSH_AIR clear of the card under it
   assert.deepEqual(view.at(), before);
 });
 

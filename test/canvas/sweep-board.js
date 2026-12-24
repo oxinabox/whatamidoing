@@ -3,7 +3,7 @@
 // The checks here measure what the person sees: outline polygons from blobs.js's own blobShape, and
 // strict card overlap, not the layout's internal spacing.
 import { blobsFor } from '../../web/layout.js';
-import { apartBoxes, drawnGap, outlineOf, realOutlines } from './outlines.js';
+import { apartBoxes, drawnGap, flatOutline, realOutlines } from './outlines.js';
 import { LOOP_ROOM } from '../../web/links.js';
 import { FRAME } from '../../web/canvas.js';
 
@@ -207,7 +207,7 @@ export function floatingInClouds(nodes, groups) {
   const outs = realOutlines(nodes, groups);
   return nodes.filter((n) => n.group == null)
     .filter((n) => {
-      const card = outlineOf(`card ${n.id}`, null, [rectOfNode(n)], 0);
+      const card = flatOutline(`card ${n.id}`, rectOfNode(n));
       return outs.some((o) => !apartBoxes(card, o) && drawnGap(card, o) === 0);
     })
     .map((n) => n.id);

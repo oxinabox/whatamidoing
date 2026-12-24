@@ -3,7 +3,8 @@
 // where the bundles started and where the pointer is, never on the path or the number of frames.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayout, PUSH_AIR } from '../../web/layout.js';
+import { BLOB_GAP, createLayout, PUSH_AIR, separation } from '../../web/layout.js';
+import { blobPolygon, SUB_PAD } from '../../web/blobs.js';
 import { cloudClashes } from './clashes.js';
 import { overlappingPairs } from './sweep-board.js';
 import { settle } from './sweep-helpers.js';
@@ -146,4 +147,48 @@ test('a drop that pushes a card aside leaves 10 px between it and the loose card
   settle(layout);
   const apart = Math.abs(a.x - b.x) >= a.width + PUSH_AIR || Math.abs(a.y - b.y) >= a.height + PUSH_AIR;
   assert.ok(apart, `a and b are ${Math.abs(a.x - b.x)} px apart across, less than ${a.width + PUSH_AIR}`);
+});
+
+// Geometry a cloud and a bare card are held to, restated here: a card's rectangle, and a cloud's drawn outline (blobPolygon, as the sweeps draw it).
+const rectOfNode = (m) => ({ x: m.x - m.width / 2, y: m.y - m.height / 2, width: m.width, height: m.height });
+const cardShape = (m) => { const w = m.width / 2, h = m.height / 2; return { x: m.x, y: m.y, poly: [[-w, -h], [w, -h], [w, h], [-w, h]], r: Math.hypot(w, h) }; };
+const clearOf = (A, B, gap) => separation(A, B, gap) === null;
+
+// Found in review: C is a loose card of G, inside S's cloud after the drop. A drop must leave it BLOB_GAP clear of S's cloud.
+test('a drop that pushes a card aside leaves the loose card of its group outside the subgroup cloud it lies beside', () => {
+  const nodes = [card('A', 'G', -500, 600, { subgroup: 'S' }), card('B', 'G', 500, 0, { subgroup: 'S' }), card('C', 'G', 0, 0)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], [{ id: 'G', title: 'G' }]);
+  settle(layout);
+  const [A] = nodes;
+  layout.hold(A);
+  layout.move(A, -500, 0);
+  settle(layout);
+  layout.release(A);
+  settle(layout);
+  const [, B, C] = nodes;
+  const cloud = { x: 0, y: 0, poly: blobPolygon([A, B].map(rectOfNode), SUB_PAD, 8) }; // as drawn
+  assert.ok(clearOf(cloud, cardShape(C), BLOB_GAP), `C is ${C.x},${C.y}: inside or too near S's cloud`);
+});
+
+// Found in review: a bare card with 33 px clear of a one-card group's cloud is moved by a drop. Its rectangle, not a rounded
+// shape, is what it is held to, so a drop that leaves it clear leaves it where it is; a refresh after that drop moves nothing.
+test('a bare card 33 px clear of a group cloud stays where it is across a drop and a refresh', () => {
+  const nodes = [card('g', 'G', -500, 0), card('f', null, 300, 0)];
+  const layout = createLayout({ reduced: true });
+  layout.setGraph(nodes, [], [{ id: 'G', title: 'G' }]);
+  settle(layout);
+  const [g, f] = nodes;
+  layout.hold(g);
+  layout.move(g, 0, 0);
+  settle(layout);
+  layout.release(g);
+  settle(layout);
+  assert.deepEqual([f.x, f.y], [300, 0], 'the bare card moved');
+  const before = new Map(nodes.map((m) => [m.id, { x: m.x, y: m.y }]));
+  const reloaded = createLayout({ reduced: true }); // a reload: a new layout that has not seen the drop
+  reloaded.setGraph(nodes, [], [{ id: 'G', title: 'G' }]);
+  reloaded.separate();
+  settle(reloaded);
+  assert.deepEqual(nodes.map((m) => ({ x: m.x, y: m.y })), nodes.map((m) => before.get(m.id)), 'a refresh moved a card');
 });
