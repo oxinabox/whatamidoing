@@ -8,6 +8,7 @@ import { parseArgs, promisify } from 'node:util';
 import { createGithubClient } from '../src/sources/github-client.js';
 import { fetchGithub } from '../src/sources/github.js';
 import { createConflictFiles } from '../src/sources/conflict-files.js';
+import { installShutdown } from '../src/shutdown.js';
 import { linearSource } from '../src/linear-source.js';
 import { buildBoard } from '../src/model/board.js';
 import { browserEnv } from '../src/browser.js';
@@ -58,13 +59,14 @@ async function main() {
   const conflictFiles = createConflictFiles({ dataDir: join(root, 'data'), token });
   // Installed before the first refresh, which may start git: Ctrl+C then stops that git too.
   let server = null;
-  const stop = async () => {
-    await conflictFiles.close();
-    if (server) await server.close();
-    process.exit(0);
-  };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  installShutdown({
+    target: process,
+    stop: async () => {
+      await conflictFiles.close();
+      if (server) await server.close();
+      process.exit(0);
+    },
+  });
   const store = createStore({
     loadGithub: () => fetchGithub({ org, graphql, rest, conflictFiles }),
     loadLinear,

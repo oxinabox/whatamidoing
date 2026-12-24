@@ -8,7 +8,9 @@ import { setTimeout } from 'node:timers';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { EventEmitter } from 'node:events';
 import { createConflictFiles } from '../src/sources/conflict-files.js';
+import { installShutdown } from '../src/shutdown.js';
 
 // These tests use small git repos made in a temp folder. Nothing touches the network: the "remote" is a local folder.
 const run = promisify(execFile);
@@ -389,15 +391,20 @@ test('two PRs of one repo never run git on its clone at the same time', async ()
   }
 });
 
-test('a base branch deleted on the remote does not stop a PR whose commits are still there', async () => {
+test('a base branch deleted on the remote does not stop a PR, which is fetched by its commit ids, not by the remote HEAD', async () => {
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    await git(s.remote, 'checkout', '-q', '--detach');
+    const wrapper = await gitWrapper(root);
+    // The remote HEAD is moved to a commit that has nothing to do with the PR, so a fetch of HEAD gives the wrong thing.
+    const unrelated = await git(s.remote, 'commit-tree', '4b825dc642cb6eb9a060e54bf8d69288fbee4904', '-m', 'unrelated');
+    await git(s.remote, 'update-ref', '--no-deref', 'HEAD', unrelated);
     await git(s.remote, 'update-ref', '-d', 'refs/heads/main');
-    const service = serviceFor(root, s);
+    const service = serviceFor(root, s, { gitCommand: wrapper.path });
     const [files] = await service.filesOf([itemOf(s)]);
     assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt']);
+    const fetched = (await wrapper.calls()).filter((c) => c.args.includes(' fetch '));
+    assert.ok(fetched.some((c) => c.args.includes(`+${s.baseSha}:refs/cw/1/base +${s.headSha}:refs/cw/1/head`)), 'no fetch of the two commit ids');
     await service.close();
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -499,16 +506,23 @@ test('a clone that already has a hook does not run it: git gets no hooks, and no
   const root = await tempRoot();
   try {
     const s = await scenario(root);
-    const dir = join(root, 'data', 'acme__rocket.git');
+    const dir = CLONE(root);
     await mkdir(join(dir, 'hooks'), { recursive: true });
     await run('git', ['init', '--bare', '-q', dir], { env: GIT_ENV });
     const sentinel = join(root, 'hook-ran');
     await writeFile(join(dir, 'hooks', 'reference-transaction'), `#!/bin/sh\ntouch ${sentinel}\ncat > /dev/null\n`);
     await chmod(join(dir, 'hooks', 'reference-transaction'), 0o755);
-    const service = serviceFor(root, s, { token: TOKEN });
-    await service.filesOf([itemOf(s)]);
+    const wrapper = await gitWrapper(root);
+    const service = serviceFor(root, s, { gitCommand: wrapper.path });
+    const [files] = await service.filesOf([itemOf(s)]);
+    assert.deepEqual(files, ['a.txt', 'e.txt', 'r.txt'], 'the fetch and merge did not both work on this clone');
     await service.close();
     await assert.rejects(stat(sentinel), 'the hook ran');
+    const config = configOf(await wrapper.envs());
+    assert.equal(config['core.hooksPath'], '/dev/null');
+    assert.equal(config['core.attributesFile'], '/dev/null');
+    assert.equal(config['gc.auto'], '0');
+    assert.equal(config['maintenance.auto'], 'false');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -660,16 +674,29 @@ test('the sweep removes only old clones in its own layout, and the answers are k
   }
 });
 
-test('two calls at once on a new service, with saved answers, both see the answers and run no git', async () => {
+test('two calls at once on a new service read the saved answers once, and both see them with no git', async () => {
   const root = await tempRoot();
   try {
     const s = await scenario(root);
     const first = serviceFor(root, s);
     await first.filesOf([itemOf(s)]);
     await first.close();
+    // The first read is held open until both calls have started, so a second read would have to come from the second call.
+    let reads = 0;
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const readAnswers = async () => {
+      reads += 1;
+      await held;
+      return readFile(join(root, 'data', 'conflicts', 'answers.json'), 'utf8');
+    };
     const wrapper = await gitWrapper(root);
-    const second = serviceFor(root, s, { gitCommand: wrapper.path });
-    const [a, b] = await Promise.all([second.filesOf([itemOf(s)]), second.filesOf([itemOf(s)])]);
+    const second = serviceFor(root, s, { gitCommand: wrapper.path, readAnswers });
+    const both = Promise.all([second.filesOf([itemOf(s)]), second.filesOf([itemOf(s)])]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    const [a, b] = await both;
+    assert.equal(reads, 1);
     assert.deepEqual(a, [['a.txt', 'e.txt', 'r.txt']]);
     assert.deepEqual(b, [['a.txt', 'e.txt', 'r.txt']]);
     assert.deepEqual(await workCalls(wrapper), []);
@@ -802,6 +829,183 @@ test('a git that ignores SIGTERM is killed within the grace period when the serv
     await service.close();
     assert.ok(Date.now() - closing < 3000, 'close waited for a git that ignored SIGTERM for too long');
     assert.equal(await alive(pid), false, 'the process git started is still running');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+const TREE = '0123456789012345678901234567890123456789';
+// Every byte of the text as a printf octal escape, so a fake git can print any output, NUL bytes included.
+const printfOf = (text) => [...Buffer.from(text)].map((b) => `\\${b.toString(8).padStart(3, '0')}`).join('');
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+// True once the process is gone (a zombie counts as gone); false if it is still running after a second.
+async function gone(pid) {
+  for (let i = 0; i < 50; i += 1) {
+    if (!(await alive(pid))) return true;
+    await pause(20);
+  }
+  return false;
+}
+// The GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n pairs a wrapper logged, as key -> value.
+function configOf(env) {
+  const keys = Object.fromEntries([...env.matchAll(/GIT_CONFIG_KEY_(\d+)=(.*)/g)].map(([, i, k]) => [i, k]));
+  const values = Object.fromEntries([...env.matchAll(/GIT_CONFIG_VALUE_(\d+)=(.*)/g)].map(([, i, v]) => [i, v]));
+  return Object.fromEntries(Object.keys(keys).map((i) => [keys[i], values[i]]));
+}
+const MERGE_ONLY = (body) => `if [ "$1" = "--version" ]; then echo "git version 2.43.0"; exit 0; fi\ncase "$*" in *merge-tree*) ${body} ;; *) exec git "$@" ;; esac`;
+
+test('a merge stopped at its time limit is no answer, even when it printed a whole one and exits 1 on TERM', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const fake = await fakeGit(root, MERGE_ONLY(`trap 'exit 1' TERM; printf '${printfOf(`${TREE}\0a.txt\0`)}'; sleep 300`));
+    const service = serviceFor(root, s, { gitCommand: fake, gitTimeoutMs: 1000 });
+    assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
+    await service.close();
+    const later = serviceFor(root, s);
+    assert.deepEqual(await later.filesOf([itemOf(s)]), [['a.txt', 'e.txt', 'r.txt']], 'the stopped answer was kept');
+    await later.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('the output limit counts bytes: an answer over it in bytes, though not in characters, is not held', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const name = `${'é'.repeat(20)}.txt`; // 24 characters, 44 bytes
+    const answer = `${TREE}\0${name}\0`; // 66 characters, 86 bytes
+    const fake = await fakeGit(root, MERGE_ONLY(`printf '${printfOf(answer)}'`));
+    const service = serviceFor(root, s, { gitCommand: fake, maxOutput: 70 });
+    assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a process that outlives its git, and ignores TERM, is killed when the service closes', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const pidFile = join(root, 'grandchild.pid');
+    // The descendant has its streams closed, so git's own output closes when git's leader dies.
+    const fake = await fakeGit(root, MERGE_ONLY(`(trap '' TERM; exec sleep 300 </dev/null >/dev/null 2>&1) & echo $! > ${pidFile}; sleep 300`));
+    const service = serviceFor(root, s, { gitCommand: fake, deadlineMs: 300 });
+    assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
+    const pid = await pidWrittenTo(pidFile);
+    await service.close();
+    assert.equal(await gone(pid), true, 'the process outlived its git and was left running');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a clone is not counted as used while one of its PRs keeps failing, so it is made again a day after its last full success', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const t0 = Date.parse('2026-12-01T10:00:00Z');
+    let clock = t0;
+    const service = serviceFor(root, s, { now: () => clock });
+    await service.filesOf([itemOf(s)]);
+    await writeFile(join(CLONE(root), 'sentinel'), 'x');
+    clock = t0 + 60 * 60 * 1000;
+    const headSha = await newHeadOn(s);
+    const missing = '1234567890123456789012345678901234567890';
+    const [good, bad] = await service.filesOf([itemOf(s, { headSha }), itemOf(s, { number: 2, headSha: missing })]);
+    assert.deepEqual(good, ['a.txt', 'e.txt', 'r.txt']);
+    assert.equal(bad, null);
+    assert.equal(await readFile(MARKER(root), 'utf8'), new Date(t0).toISOString(), 'the marker moved although a PR failed');
+    clock = t0 + 25 * 60 * 60 * 1000;
+    await service.filesOf([itemOf(s, { number: 2, headSha: missing })]);
+    assert.equal(await present(join(CLONE(root), 'sentinel')), false, 'the clone was not made again');
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a saved-answers read still running when a call gives up is not an error: null until it finishes', async () => {
+  const root = await tempRoot();
+  try {
+    const s = await scenario(root);
+    const first = serviceFor(root, s);
+    await first.filesOf([itemOf(s)]);
+    await first.close();
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const readAnswers = async () => {
+      await held;
+      return readFile(join(root, 'data', 'conflicts', 'answers.json'), 'utf8');
+    };
+    const service = serviceFor(root, s, { readAnswers, deadlineMs: 100 });
+    assert.deepEqual(await service.filesOf([itemOf(s)]), [null]);
+    release();
+    assert.deepEqual(await service.filesOf([itemOf(s)]), [['a.txt', 'e.txt', 'r.txt']]);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a file name with a newline in it comes out exactly as it is', async () => {
+  const root = await tempRoot();
+  try {
+    const remote = join(root, 'remote');
+    await mkdir(remote);
+    await git(remote, 'init', '-q', '-b', 'main');
+    const odd = 'two\nlines.txt';
+    await writeFile(join(remote, odd), 'one\n');
+    await git(remote, 'add', '-A');
+    await git(remote, 'commit', '-q', '-m', 'base');
+    await git(remote, 'checkout', '-q', '-b', 'feature');
+    await writeFile(join(remote, odd), 'feature\n');
+    await git(remote, 'commit', '-q', '-am', 'feature');
+    const headSha = await git(remote, 'rev-parse', 'HEAD');
+    await git(remote, 'update-ref', 'refs/pull/1/head', headSha);
+    await git(remote, 'checkout', '-q', 'main');
+    await writeFile(join(remote, odd), 'main\n');
+    await git(remote, 'commit', '-q', '-am', 'main');
+    const baseSha = await git(remote, 'rev-parse', 'HEAD');
+    const service = serviceFor(root, { remote });
+    const [files] = await service.filesOf([{ repo: 'acme/rocket', number: 1, baseSha, headSha }]);
+    assert.deepEqual(files, [odd]);
+    await service.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Ctrl+C and TERM share one shutdown, and the handlers stay installed once it has started', async () => {
+  const target = new EventEmitter();
+  let stops = 0;
+  const handler = installShutdown({ target, stop: async () => { stops += 1; } });
+  target.emit('SIGINT');
+  assert.equal(target.listenerCount('SIGINT'), 1, 'the first signal removed the handler');
+  target.emit('SIGINT');
+  target.emit('SIGTERM');
+  assert.equal(target.listenerCount('SIGTERM'), 1, 'the TERM handler was removed');
+  assert.equal(stops, 1, 'the second signal started another shutdown');
+  assert.equal(handler(), handler(), 'two calls gave two shutdowns');
+});
+
+test('a second signal during shutdown does not cut it short: a git descendant that ignores TERM is still killed', async () => {
+  const root = await tempRoot();
+  try {
+    const pidFile = join(root, 'grandchild.pid');
+    const fake = await fakeGit(root, `if [ "$1" = "--version" ]; then echo "git version 2.43.0"; exit 0; fi\n(trap '' TERM; exec sleep 300 </dev/null >/dev/null 2>&1) & echo $! > ${pidFile}\nsleep 300`);
+    const service = createConflictFiles({ dataDir: join(root, 'data'), gitCommand: fake, deadlineMs: 300 });
+    const target = new EventEmitter();
+    const handler = installShutdown({ target, stop: () => service.close() });
+    const item = { repo: 'acme/rocket', number: 1, baseSha: TREE, headSha: TREE };
+    assert.deepEqual(await service.filesOf([item]), [null]);
+    const pid = await pidWrittenTo(pidFile);
+    target.emit('SIGINT');
+    target.emit('SIGINT');
+    await handler();
+    assert.equal(await gone(pid), true, 'the descendant was left running');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

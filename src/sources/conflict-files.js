@@ -72,10 +72,12 @@ export function createConflictFiles({
   parallel = 4,
   gitTimeoutMs = GIT_TIMEOUT_MS,
   killGraceMs = KILL_AFTER_MS,
+  maxOutput = MAX_OUTPUT,
+  readAnswers = () => readFile(join(dataDir, CONFLICTS, ANSWERS), 'utf8'),
   now = () => Date.now(),
 }) {
   const env = gitEnv(token);
-  const children = new Map(); // child process -> the promise of its answer
+  const children = new Map(); // child process -> { stop, done } of the call it runs
   let slots = parallel;
   const waiting = [];
   let closed = false;
@@ -103,22 +105,16 @@ export function createConflictFiles({
       }
     }
   }
-  // Stops a git call and everything in its group: TERM, then KILL if it is still there after the grace period.
-  function stopGroup(child, done) {
-    signalGroup(child.pid, 'SIGTERM');
-    const force = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), killGraceMs);
-    done.then(() => clearTimeout(force));
-  }
-
   // One git call, with arguments as an array. Its answer is { status, stdout }, where status is git's exit code, or null
-  // when git did not finish: it could not start, was killed, timed out, or printed more than the buffer holds.
+  // when git did not finish: it could not start, was killed, timed out, or printed more than the limit. Once a call is
+  // stopped (time limit, output limit, or close), its answer is null whatever its exit code.
   const NOT_RUN = { status: null, stdout: '' };
   function git(args) {
     if (closed) return Promise.resolve(NOT_RUN);
     return slot(() => {
       if (closed) return NOT_RUN;
       let child = null;
-      let limit = null;
+      let stop = () => {};
       // spawn, not execFile: execFile does not pass `detached` on, and the group is what stops git's own children.
       const done = new Promise((resolve) => {
         try {
@@ -127,22 +123,43 @@ export function createConflictFiles({
           resolve(NOT_RUN); // the call could not start at all
           return;
         }
-        let out = '';
-        child.stdout.setEncoding('utf8');
-        child.stdout.on('data', (text) => {
-          out += text;
-          if (out.length > MAX_OUTPUT) stopGroup(child, done); // too much to hold: stopped, and not an answer
+        let stopped = false;
+        let force = null;
+        let limit = null;
+        // TERM once to the group. KILL follows if the leader has not gone after the grace period; the timer is cleared
+        // when the leader closes, so it never fires at a group id whose leader was reaped.
+        stop = () => {
+          if (stopped) return;
+          stopped = true;
+          signalGroup(child.pid, 'SIGTERM');
+          force = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), killGraceMs);
+        };
+        const parts = [];
+        let bytes = 0;
+        child.stdout.on('data', (chunk) => {
+          if (stopped) return; // nothing more is collected once stopped; the pipe is still drained
+          bytes += chunk.length;
+          if (bytes > maxOutput) {
+            stop();
+            return;
+          }
+          parts.push(chunk);
         });
         child.stderr.resume();
         child.on('error', () => resolve(NOT_RUN)); // git could not start
         child.on('close', (code) => {
           clearTimeout(limit);
-          resolve(Number.isInteger(code) && !(out.length > MAX_OUTPUT) ? { status: code, stdout: out } : NOT_RUN);
+          clearTimeout(force);
+          // Whatever the stopped leader left in its group goes now, while the group is still ours (ESRCH if nothing is left).
+          if (stopped) signalGroup(child.pid, 'SIGKILL');
+          resolve(stopped || !Number.isInteger(code) ? NOT_RUN : { status: code, stdout: Buffer.concat(parts).toString('utf8') });
         });
-        limit = setTimeout(() => stopGroup(child, done), gitTimeoutMs);
+        limit = setTimeout(stop, gitTimeoutMs);
       });
-      if (child) children.set(child, done);
-      done.then(() => children.delete(child));
+      if (child) {
+        children.set(child, { stop: () => stop(), done });
+        done.then(() => children.delete(child));
+      }
       return done;
     });
   }
@@ -160,7 +177,7 @@ export function createConflictFiles({
   // One load for all callers: the map is filled before anyone can see it.
   let loading = null;
   function loadResults() {
-    loading ??= readFile(answersPath, 'utf8')
+    loading ??= readAnswers()
       .then((text) => new Map(Object.entries(JSON.parse(text).entries ?? {})))
       .catch(() => new Map()) // no file yet, or one that cannot be read: the answers are worked out again
       .then((loaded) => { results = loaded; });
@@ -254,13 +271,14 @@ export function createConflictFiles({
       await onClone(repo, async () => {
         const dir = await ensureClone(repo);
         const there = await fetchItems(dir, remoteOf(repo), items);
-        let worked = false;
+        // The marker moves only when every PR asked of this repo got its answer; one PR that keeps failing lets it age.
+        let complete = true;
         for (const item of items) {
           const files = there.has(item) ? await mergeFiles(dir, item) : null;
-          if (files !== null) worked = true;
+          if (files === null) complete = false;
           finish(item, files);
         }
-        if (worked) await touch(dir);
+        if (complete) await touch(dir);
       });
     } catch {
       for (const item of items) finish(item, null);
@@ -342,15 +360,15 @@ export function createConflictFiles({
     } finally {
       clearTimeout(timer);
     }
-    return items.map((item) => (validItem(item) ? results.get(keyOf(item))?.files ?? null : null));
+    return items.map((item) => (validItem(item) ? results?.get(keyOf(item))?.files ?? null : null));
   }
 
   // Stops the git processes this service started, and waits until they have stopped.
   async function close() {
     closed = true;
-    const live = [...children];
-    for (const [child, done] of live) stopGroup(child, done);
-    await Promise.all(live.map(([, done]) => done));
+    const live = [...children.values()];
+    for (const { stop } of live) stop();
+    await Promise.all(live.map(({ done }) => done));
     await Promise.all([...pending.values()].map((job) => job.promise));
     await saving;
   }
