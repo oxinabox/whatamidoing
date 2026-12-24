@@ -37,8 +37,9 @@ const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
 
 // Andrew's monotone chain. Returns the hull counter-clockwise (in x right, y down coordinates, left turns).
 export function hull(points) {
-  const unique = [...new Map(points.map((p) => [p.join(','), p])).values()];
-  const pts = unique.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  // Of equal points the last given is kept: the sort is stable, and a scallop's count is remembered by that very point.
+  const pts = points.toSorted((a, b) => a[0] - b[0] || a[1] - b[1])
+    .filter((p, i, all) => i === all.length - 1 || p[0] !== all[i + 1][0] || p[1] !== all[i + 1][1]);
   if (pts.length <= 2) return pts;
   const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const lower = [];
@@ -230,25 +231,43 @@ function outlineOf(rects, pad, prev) {
 // Shape of one blob from its cards, or null when it has none. d is the outline, left/right/top/bottom its
 // bounds, and crest the title's point: the middle of the cards, TITLE_LIFT above the plain outline's top there.
 // prev is the counts from the last draw (see scallopCount); counts is what this draw used.
-// The outline blobShape draws, as a polygon: its path sampled along each cubic piece.
-export function blobPolygon(rects, pad) {
-  const nums = blobShape(rects, pad).d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(Number);
-  let px = nums[0], py = nums[1];
-  const poly = [[px, py]];
-  for (let i = 2; i + 5 < nums.length; i += 6) {
-    const [c1x, c1y, c2x, c2y, ex, ey] = nums.slice(i, i + 6);
-    for (let s = 1; s <= 8; s++) {
-      const t = s / 8, u = 1 - t;
-      poly.push([
-        u * u * u * px + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * ex,
-        u * u * u * py + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ey,
-      ]);
-    }
-    px = ex;
-    py = ey;
+// The outline blobShape draws, with its path's own rounded numbers, so it can be sampled at any number of steps along each
+// cubic piece. It skips what only drawing needs: the path's text, the bounds and the title's point.
+export function blobOutline(rects, pad) {
+  const { start, pieces } = outlineOf(rects, pad);
+  const nums = [start, ...pieces.flat()].flat().map(f);
+  // The largest second difference of any piece's points: a piece's second derivative is at most 6 times it.
+  let bend = 0;
+  for (let i = 0; i + 7 < nums.length; i += 6) {
+    const [ax, ay, bx, by, cx, cy, dx, dy] = nums.slice(i, i + 8);
+    bend = Math.max(bend, Math.hypot(ax - 2 * bx + cx, ay - 2 * by + cy), Math.hypot(bx - 2 * cx + dx, by - 2 * cy + dy));
   }
-  return poly;
+  return {
+    // The furthest the polygon of `steps` can lie from the curve: a chord over a step h is within h*h/8 of the second derivative.
+    error: (steps) => (3 * bend) / (4 * steps * steps),
+    // The fewest steps whose error is at most `most`.
+    stepsWithin: (most) => Math.max(1, Math.ceil(Math.sqrt((3 * bend) / (4 * most)))),
+    polygon(steps) {
+      let px = nums[0], py = nums[1];
+      const poly = [[px, py]];
+      for (let i = 2; i + 5 < nums.length; i += 6) {
+        const [c1x, c1y, c2x, c2y, ex, ey] = nums.slice(i, i + 6);
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps, u = 1 - t;
+          poly.push([
+            u * u * u * px + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * ex,
+            u * u * u * py + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ey,
+          ]);
+        }
+        px = ex;
+        py = ey;
+      }
+      return poly;
+    },
+  };
 }
+// The outline as a polygon, 8 steps a piece unless told otherwise.
+export const blobPolygon = (rects, pad, steps = 8) => blobOutline(rects, pad).polygon(steps);
 
 // Whether a point is inside a polygon (even-odd rule).
 export function insidePolygon(pt, poly) {
@@ -408,7 +427,7 @@ export function createBlobs(svg, { titles } = {}) {
       rimLayer.append(rim);
     }
     (sub ? subTitles : groupTitles).append(title);
-    return { body, rim, title, pill, text, size, arms: [], hull: null, key: null, geom: null, counts: null, scale: 0, crest: null, width: 0, box: [0, 0], seen: 0 };
+    return { body, rim, title, pill, text, size, arms: [], hull: null, key: null, geom: null, counts: null, kept: false, scale: 0, crest: null, width: 0, box: [0, 0], seen: 0 };
   }
 
   // An arm is a rim, under the bodies, and a paint, at its own level. The rim is what shows past the arm's edge.
@@ -430,14 +449,17 @@ export function createBlobs(svg, { titles } = {}) {
     return far !== null && far[0] === rect.x && far[1] === rect.y && far[2] === rect.width && far[3] === rect.height;
   }
 
-  // Redraws only what changed: the outline when the cards move, the title's transform when the zoom does.
-  function draw(entry, blob, scale) {
+  // Redraws only what changed: the outline when the cards move, the title's transform when the zoom does. Scallop counts are
+  // kept from the last draw only with `keep`, for a drag. Without it the outline is the one a new page draws, which is what
+  // the layout works with, so a cloud last drawn with kept counts is drawn again.
+  function draw(entry, blob, scale, keep) {
     const pad = blob.parent === null ? GROUP_PAD : SUB_PAD;
     let moved = false;
-    if (!sameRects(entry.key, blob.rects, pad)) {
+    if ((entry.kept && !keep) || !sameRects(entry.key, blob.rects, pad)) {
       moved = true;
+      entry.kept = keep;
       entry.key = rectsKey(blob.rects, pad);
-      entry.geom = blobShape(blob.rects, pad, entry.counts);
+      entry.geom = blobShape(blob.rects, pad, keep ? entry.counts : null);
       entry.counts = entry.geom ? entry.geom.counts : null;
       entry.crest = entry.geom ? entry.geom.crest : null;
       const d = entry.geom ? entry.geom.d : '';
@@ -480,7 +502,7 @@ export function createBlobs(svg, { titles } = {}) {
     });
   }
 
-  function update(blobs, scale) {
+  function update(blobs, scale, { keep = false } = {}) {
     if (!(scale > 0)) throw new TypeError('update needs scale, the zoom');
     frame += 1;
     for (const blob of blobs) {
@@ -490,7 +512,7 @@ export function createBlobs(svg, { titles } = {}) {
         entries.set(blob.id, entry);
       }
       entry.seen = frame;
-      draw(entry, blob, scale);
+      draw(entry, blob, scale, keep);
     }
     // A subgroup's title gives way when it would touch its group's title.
     for (const blob of blobs) {

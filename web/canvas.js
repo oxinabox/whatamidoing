@@ -4,7 +4,7 @@
 // One animation frame does all the work: the layout step, the view's ease or glide, and one paint.
 import {
   CENTRE_GROUP, blobsFor, centreRect, createLayout, createPositionStore, fitRect, frameBoth, hintSpots,
-  homeOf, placeNew, rectOf, savedOf, takeNext, unionOf,
+  homeOf, placeNew, rectOf, savedOf, signatureOf, takeNext, unionOf,
 } from './layout.js';
 import { createMinimap } from './minimap.js';
 import { linkName, loopBow, loopRoom } from './links.js';
@@ -82,6 +82,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
   let groups = [], links = [];
   let sources = null; // the board's account of its sources; null before the first board
   let builtAt; // when the board on the screen was built
+  let shownBoard; // signatureOf that board, saved with the places
   let blobList = [], rects = new Map();
   let drawnK = null; // the zoom the cards, blobs and links were last drawn at
   let viewShown = null; // the view the tooltip was last closed for: a change of it closes the tooltip
@@ -224,7 +225,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       }
     }
     blobList = blobsFor(nodes, groups, new Set(layout.away()));
-    blobs.update(blobList, view.k);
+    blobs.update(blobList, view.k, { keep: dragging });
     lines.update({ links, rects, activeId: activeId(), scale: view.k });
     minimap.cards([...cards.values()].map((card) => ({ rect: cardRect(card), group: card.item.node.group })));
   }
@@ -316,20 +317,24 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     const failed = Object.values(sources).some((s) => s.error || !s.fetchedAt);
     let gone = failed ? [] : Object.keys(known).filter((id) => !items.has(id));
     const viewChanged = !sameJson(view, knownView);
-    if (!changed.length && !gone.length && !viewChanged) return;
     const older = Date.parse(builtAt) < Date.parse(stored.builtAt);
     changed = changed.filter(([id]) => held.has(id)
       || (!older && (!stored.nodes?.[id] || sameJson(stored.nodes[id], seen[id]))));
     if (older) gone = [];
     const nodes = { ...stored.nodes, ...Object.fromEntries(changed) };
-    for (const id of gone) {
-      delete nodes[id];
-      delete known[id];
-    }
+    for (const id of gone) delete nodes[id];
+    // A signature says these places were settled as this board, so it is left only with the places it belongs to: every
+    // bundle stored as this tab has it, and not the newer board's from an older one. A tab that writes places it cannot
+    // vouch for removes it, and the next opening settles once.
+    const vouched = Object.entries(now).every(([id, record]) => sameJson(nodes[id], record)) && (!older || stored.board === shownBoard);
+    const board = vouched ? shownBoard : changed.length || gone.length ? undefined : stored.board;
+    if (!changed.length && !gone.length && !viewChanged && board === stored.board) return;
+    for (const id of gone) delete known[id];
     const wrote = store.save({
       view: viewChanged || !stored.view ? view : stored.view,
       nodes,
       builtAt: older ? stored.builtAt : builtAt,
+      board,
     });
     Object.assign(known, Object.fromEntries(changed));
     if (wrote) { // only what this tab wrote: the rest of what is stored it has not taken over yet
@@ -831,7 +836,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
 
   // Places the queued bundles one at a time, each against the bundles that have a place: a bundle still waiting is not
   // a neighbour. Yields after each bundle.
-  function* placeWaiting(nodes, queue, bundleLinks) {
+  function* placeWaiting(nodes, queue, bundleLinks, same) {
     const waiting = new Set(queue);
     const placed = new Set(nodes.filter((n) => !waiting.has(n)).map((n) => n.id));
     while (queue.length) {
@@ -844,7 +849,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       items.get(node.id).element.classList.add('arriving');
       yield;
     }
-    layout.separate(); // only now that every bundle has a place, so every bundle counts when a cloud's body is chosen
+    layout.separate({ same }); // only now that every bundle has a place, so every bundle counts when a cloud's body is chosen
   }
 
   // The board in: keeps every bundle whose cards have not changed, adds new bundles and cards, removes gone ones.
@@ -971,13 +976,16 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
     for (const node of moved) Object.assign(node, { pinned: false, tether: 0 });
     for (const node of nodes) {
       const record = known[node.id];
-      node.was = { width: record?.[5] ?? node.width, height: record?.[6] ?? node.height };
       node.changed = !record || record[4] === undefined || moved.has(node) || (record[5] !== undefined && (record[5] !== node.width || record[6] !== node.height));
     }
     // The first board of this page is a refresh against the saved layout, so a bundle that went while the page was closed
     // still counts as drawn before.
     if (!booted) { booted = true; layout.setGraph(savedGraph(), [], groups, awayOfRecords(savedGraph(), known)); }
     layout.setGraph(nodes, bundleLinks, groups, awayOfRecords(nodes, known));
+    // The same board as was last settled: by this page, with nothing taken over since, or by whoever saved last.
+    const signature = signatureOf(nodes);
+    const same = (signature === shownBoard && !theirs.size) || signature === store.load().board;
+    shownBoard = signature;
     // A board with no saved place at all is placed from nothing, and again if a newer board comes meanwhile. A bundle
     // with a saved place always gets it: then only the others are placed.
     if (!nodes.some((n) => known[n.id]) && (placing || nodes.length)) {
@@ -985,7 +993,7 @@ export function createCanvas({ root, renderCard, createLinks, createBlobs, stora
       placing = true;
       layout.placeAll(nodes);
     } else {
-      const work = placeWaiting(nodes, nodes.filter((n) => moved.has(n) || !known[n.id]), bundleLinks);
+      const work = placeWaiting(nodes, nodes.filter((n) => moved.has(n) || !known[n.id]), bundleLinks, same);
       // A first placing that this board ends goes on hidden, a slice a frame: all at once would hold the page for a
       // second or more. Any other board is placed at once.
       if (placing) layout.run(work);

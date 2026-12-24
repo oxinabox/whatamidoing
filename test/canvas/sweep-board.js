@@ -1,5 +1,5 @@
 // A made-up board for the sweep and the browser check: 58 cards in 13 repos and 6 groups, one repo with 16
-// cards, 18 links, cards 240 wide and 100 to 190 high. The same seed always gives the same board.
+// cards, 18 links, cards 240 wide (or `width`) and 100 to 190 high. The same seed always gives the same board.
 // The checks here measure what the person sees: outline polygons from blobs.js's own blobShape, and
 // strict card overlap, not the layout's internal spacing.
 import { blobsFor, separation, solidOf } from '../../web/layout.js';
@@ -56,8 +56,10 @@ export function subgroupOf(group, repo, n) {
 // The fields a ticket card needs besides its identity and placement.
 const TICKET_FIELDS = { status: 'In Progress', mine: false, assignee: null, labels: [], description: '', priority: null };
 
+export const CARD_WIDTH = 240; // px: the width of a card on the sweep board
+
 // Board data in the shape canvas.show() takes: nodes with a group and a subgroup, and links.
-export function makeBoard(seed) {
+export function makeBoard(seed, width = CARD_WIDTH) {
   const rand = mulberry32(seed);
   const sizes = Array(12).fill(2); // the repos after the big one: 2 to 6 cards each, 42 cards in all
   for (let left = 18; left > 0;) {
@@ -75,7 +77,7 @@ export function makeBoard(seed) {
       const kind = group !== 'could-review' && rand() < 0.4 ? 'ticket' : 'pr';
       nodes.push({
         id, kind, title: `${repo.split('/')[1]} change ${k + 1}`, url: `https://example.test/${id}`,
-        group, subgroup: subgroupOf(group, repo, r), width: 240, height: 100 + Math.floor(rand() * 91),
+        group, subgroup: subgroupOf(group, repo, r), width, height: 100 + Math.floor(rand() * 91),
         ...(kind === 'ticket' ? { ...TICKET_FIELDS, identifier: id.toUpperCase() } : {}),
       });
     }
@@ -85,7 +87,7 @@ export function makeBoard(seed) {
     const id = `f${k}`;
     nodes.push({
       id, kind: 'pr', title: `floating ${k + 1}`, url: `https://example.test/${id}`, group: null, subgroup: null,
-      extra: true, width: 240, height: 100 + Math.floor(rand() * 91),
+      extra: true, width, height: 100 + Math.floor(rand() * 91),
     });
   }
   // The order the cards are dragged in: shuffled, so no repo is always first.
