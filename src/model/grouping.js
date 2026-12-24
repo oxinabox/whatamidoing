@@ -44,7 +44,7 @@ function isDraft(pr) {
   return pr.turn === 'draft';
 }
 
-function isBackOnMe(pr) {
+function isBackWithAuthor(pr) {
   return pr.turn === 'author' || pr.turn === 'ci-failing';
 }
 
@@ -80,8 +80,8 @@ function anyInProgressOrToDo(bundle) {
   return bundle.prs.some((pr) => !isWaitingForReviewer(pr)) || bundle.tickets.some(isToDoOrInProgress);
 }
 
-function anyPrBackOnMe(bundle) {
-  return bundle.prs.some(isBackOnMe);
+function anyPrBackWithAuthor(bundle) {
+  return bundle.prs.some(isBackWithAuthor);
 }
 
 function anyPrReadyToMerge(bundle) {
@@ -125,6 +125,10 @@ function anyUnassignedToDo(bundle) {
   return bundle.tickets.some(isUnassignedToDo);
 }
 
+function anyTicketAssigned(bundle) {
+  return bundle.tickets.some((ticket) => !!ticket.assignee);
+}
+
 function repoOf(bundle) {
   return bundle.prs[0].repository.nameWithOwner;
 }
@@ -134,7 +138,7 @@ export function chooseGroup(bundle) {
     if (!anyTicketInCurrentCycle(bundle)) return { group: 'my-other-prs', subgroup: repoOf(bundle) };
 
     if (anyInProgressOrToDo(bundle)) {
-      if (anyPrBackOnMe(bundle)) return { group: 'my-in-progress', subgroup: 'PR back on me' };
+      if (anyPrBackWithAuthor(bundle)) return { group: 'my-in-progress', subgroup: 'PR back on me' };
       if (anyPrReadyToMerge(bundle)) return { group: 'my-in-progress', subgroup: 'PR ready to merge' };
       if (anyStarted(bundle)) return { group: 'my-in-progress', subgroup: 'In progress' };
       return { group: 'my-in-progress', subgroup: 'Not started' };
@@ -157,4 +161,28 @@ export function chooseGroup(bundle) {
 
   if (anyUnassignedToDo(bundle)) return { group: 'could-pick-up', subgroup: null };
   return null;
+}
+
+// The same for everyone: nothing asks who is looking. Sprint backlog is what Could pick up becomes.
+export function chooseTeamGroup(bundle) {
+  if (!anyTicketInCurrentCycle(bundle)) {
+    if (anyOpenPr(bundle)) return { group: 'team-other-prs', subgroup: repoOf(bundle) };
+    return null;
+  }
+
+  if (anyInProgressOrToDo(bundle)) {
+    if (anyPrBackWithAuthor(bundle)) return { group: 'team-in-progress', subgroup: 'PR back with author' };
+    if (anyPrReadyToMerge(bundle)) return { group: 'team-in-progress', subgroup: 'PR ready to merge' };
+    if (anyStarted(bundle)) return { group: 'team-in-progress', subgroup: 'In progress' };
+    if (anyTicketAssigned(bundle)) return { group: 'team-in-progress', subgroup: 'Not started' };
+    return { group: 'team-sprint-backlog', subgroup: null };
+  }
+
+  if (anyOpenPr(bundle)) {
+    if (anyPrNotReviewedYet(bundle)) return { group: 'team-in-review', subgroup: 'Needs first review' };
+    return { group: 'team-in-review', subgroup: 'Needs re-review' };
+  }
+
+  if (anyTicketInReview(bundle)) return { group: 'team-in-review', subgroup: 'Outside of github' };
+  return { group: 'team-done', subgroup: null };
 }
