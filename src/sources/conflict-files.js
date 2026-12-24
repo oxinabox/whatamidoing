@@ -1,0 +1,289 @@
+// The files a conflicting PR conflicts on, as git itself says: `git merge-tree --write-tree` between the base branch and
+// the PR's head, in one blobless bare clone per repo under dataDir. An answer is kept by repo and commit ids, so a PR whose
+// commits did not change is never asked of git again, and it is kept in dataDir so a restart does not start over.
+// Nothing here fails the refresh: a PR whose files cannot be worked out is null.
+import { execFile } from 'node:child_process';
+import { Buffer } from 'node:buffer';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import process from 'node:process';
+import { clearTimeout, setTimeout } from 'node:timers';
+import { join } from 'node:path';
+
+const MIN_GIT = { major: 2, minor: 38 }; // merge-tree --write-tree arrived in 2.38
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000; // a clone or an answer not used for this long is removed
+const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
+const GIT_TIMEOUT_MS = 120_000; // one git call: a stalled one is stopped, not waited for
+const RESULTS = 'conflict-files.json';
+const OWNER_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\/[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
+const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// A branch name git would take as a ref, kept to a set that never needs a shell or an escape.
+function validBranch(name) {
+  return typeof name === 'string' && name.length <= 200 && /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name)
+    && !name.includes('..') && !name.includes('//') && !/[./]$/.test(name) && !name.endsWith('.lock');
+}
+
+const validItem = (item) => OWNER_NAME.test(item.repo) && Number.isInteger(item.number) && item.number > 0
+  && validBranch(item.base) && SHA.test(item.baseSha ?? '') && SHA.test(item.headSha ?? '');
+
+const keyOf = (item) => `${item.repo} ${item.baseSha} ${item.headSha}`;
+const cloneDirOf = (dataDir, repo) => join(dataDir, `${repo.replace('/', '__')}.git`);
+
+// "git version 2.43.0" -> [2, 43]; null when it does not say.
+function versionOf(text) {
+  const m = /git version (\d+)\.(\d+)/.exec(text);
+  return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
+}
+const atLeast = (v) => v !== null && (v.major > MIN_GIT.major || (v.major === MIN_GIT.major && v.minor >= MIN_GIT.minor));
+
+// The config git reads comes only from this environment: the person's own config, such as a rewrite of github.com to
+// ssh, is never read, and nothing is written to it. The token goes in an environment variable, never an argument.
+function gitEnv(token) {
+  const env = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  if (token) {
+    env.GIT_CONFIG_COUNT = '1';
+    env.GIT_CONFIG_KEY_0 = 'http.extraHeader';
+    env.GIT_CONFIG_VALUE_0 = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
+  }
+  return env;
+}
+
+const exists = (path) => stat(path).then(() => true, () => false);
+
+export function createConflictFiles({
+  dataDir,
+  token,
+  gitCommand = 'git',
+  remoteOf = (repo) => `https://github.com/${repo}.git`,
+  deadlineMs = 3000,
+  parallel = 4,
+  now = () => Date.now(),
+}) {
+  const env = gitEnv(token);
+  const children = new Map(); // child process -> the promise of its answer
+  const stats = { fetches: 0, merges: 0, maxRunning: 0 };
+  let running = 0;
+  let slots = parallel;
+  const waiting = [];
+  let closed = false;
+
+  // At most `parallel` git processes at once. A slot goes straight to the next waiter.
+  async function slot(task) {
+    if (slots > 0) slots -= 1;
+    else await new Promise((resolve) => waiting.push(resolve));
+    running += 1;
+    stats.maxRunning = Math.max(stats.maxRunning, running);
+    try {
+      return await task();
+    } finally {
+      running -= 1;
+      if (waiting.length > 0) waiting.shift()();
+      else slots += 1;
+    }
+  }
+
+  // One git call, with arguments as an array. Its answer is { code, stdout }; a failure to start is code 1.
+  function git(args) {
+    if (closed) return Promise.resolve({ code: 1, stdout: '' });
+    return slot(() => {
+      if (closed) return { code: 1, stdout: '' };
+      let child;
+      const done = new Promise((resolve) => {
+        child = execFile(gitCommand, args, { env, timeout: GIT_TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' }, (err, stdout) => {
+          resolve({ code: err ? (Number.isInteger(err.code) ? err.code : 1) : 0, stdout: stdout ?? '' });
+        });
+      });
+      children.set(child, done);
+      done.then(() => children.delete(child));
+      return done;
+    });
+  }
+
+  let gitOk = null;
+  function gitAvailable() {
+    gitOk ??= git(['--version']).then(({ code, stdout }) => code === 0 && atLeast(versionOf(stdout)));
+    return gitOk;
+  }
+
+  // Answers kept in memory and in dataDir. Only a worked-out answer is kept; a failure is asked again next time.
+  let results = null;
+  let saving = Promise.resolve();
+  async function loadResults() {
+    if (results !== null) return;
+    results = new Map();
+    try {
+      const saved = JSON.parse(await readFile(join(dataDir, RESULTS), 'utf8'));
+      for (const [key, value] of Object.entries(saved.entries ?? {})) results.set(key, value);
+    } catch {
+      // No file yet, or one that cannot be read: the answers are worked out again.
+    }
+  }
+  function save() {
+    saving = saving.then(async () => {
+      await mkdir(dataDir, { recursive: true });
+      const path = join(dataDir, RESULTS);
+      await writeFile(`${path}.tmp`, JSON.stringify({ entries: Object.fromEntries(results) }));
+      await rename(`${path}.tmp`, path);
+    }).catch(() => {}); // a save that fails loses only the saved answers
+    return saving;
+  }
+
+  // Work that is asked for is kept by key, so two refreshes that ask for one PR share one job.
+  const pending = new Map(); // key -> { promise, resolve }
+  // One job at a time per clone, across all refreshes.
+  const locks = new Map();
+  function onClone(repo, task) {
+    const next = (locks.get(repo) ?? Promise.resolve()).then(task);
+    locks.set(repo, next.catch(() => {}));
+    return next;
+  }
+
+  async function touch(dir) {
+    await writeFile(join(dir, 'last-used'), new Date(now()).toISOString());
+  }
+
+  // A clone is made under a .partial name and renamed when whole, so a stop in between leaves nothing that looks made.
+  // It is made by `git clone`, not `init` and `fetch`: on the same commits, merge-tree gave other answers for some PRs
+  // (5 names where a clone gave 6). The clone takes one branch; the other refs are fetched into it after.
+  async function ensureClone(repo, base, remote) {
+    const dir = cloneDirOf(dataDir, repo);
+    if (await exists(join(dir, 'HEAD'))) return dir;
+    await rm(dir, { recursive: true, force: true });
+    await rm(`${dir}.partial`, { recursive: true, force: true });
+    await mkdir(dataDir, { recursive: true });
+    const made = await git(['clone', '--bare', '--quiet', '--no-tags', '--filter=blob:none', '--single-branch', '--branch', base, remote, `${dir}.partial`]);
+    if (made.code !== 0) throw new Error('could not make the clone');
+    await rename(`${dir}.partial`, dir);
+    return dir;
+  }
+
+  async function mergeFiles(dir, item) {
+    stats.merges += 1;
+    const merged = await git(['--git-dir', dir, 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', item.baseSha, item.headSha]);
+    if (merged.code !== 0 && merged.code !== 1) return null; // 1 means files conflict; anything else is an error
+    const names = merged.stdout.split('\0').slice(1).filter(Boolean); // the first entry is the merged tree
+    // Exit 1 with no names is git refusing the commits (not in the clone), not a merge with conflicts.
+    if (merged.code === 1 && names.length === 0) return null;
+    return [...new Set(names)].sort();
+  }
+
+  function finish(item, files) {
+    const key = keyOf(item);
+    const job = pending.get(key);
+    if (!job) return; // already answered by this job
+    pending.delete(key);
+    if (files !== null) {
+      results.set(key, { files, seen: now() });
+      save();
+    }
+    job.resolve(files);
+  }
+
+  // The jobs of one repo: its clone made and the refs fetched once, then one merge-tree per PR as it is ready.
+  async function workRepo(repo, items) {
+    try {
+      await onClone(repo, async () => {
+        const dir = await ensureClone(repo, items[0].base, remoteOf(repo));
+        await touch(dir);
+        const refs = items.flatMap((item) => [
+          `+refs/heads/${item.base}:refs/cw/heads/${item.base}`,
+          `+refs/pull/${item.number}/head:refs/cw/pull/${item.number}`,
+        ]);
+        stats.fetches += 1;
+        const fetched = await git(['--git-dir', dir, 'fetch', '--quiet', '--no-tags', '--filter=blob:none', remoteOf(repo), ...new Set(refs)]);
+        for (const item of items) {
+          finish(item, fetched.code === 0 ? await mergeFiles(dir, item) : null);
+        }
+      });
+    } catch {
+      for (const item of items) finish(item, null);
+    }
+  }
+
+  async function sweep(at = now()) {
+    await loadResults();
+    const names = await readdir(dataDir).catch(() => []);
+    for (const name of names) {
+      if (name.endsWith('.git.partial')) {
+        await rm(join(dataDir, name), { recursive: true, force: true });
+      } else if (name.endsWith('.git')) {
+        const dir = join(dataDir, name);
+        const used = await readFile(join(dir, 'last-used'), 'utf8').then((text) => Date.parse(text), async () => (await stat(dir)).mtimeMs);
+        if (at - used > KEEP_MS) await rm(dir, { recursive: true, force: true });
+      }
+    }
+    let pruned = false;
+    for (const [key, value] of results) {
+      if (at - value.seen > KEEP_MS) {
+        results.delete(key);
+        pruned = true;
+      }
+    }
+    if (pruned) await save();
+  }
+
+  let lastSweep = null;
+
+  // Starts the work for the items not yet answered, and returns the promises to wait for. Null when git is not usable.
+  async function start(items) {
+    await loadResults();
+    if (closed || !(await gitAvailable())) return null;
+    if (lastSweep === null || now() - lastSweep > SWEEP_EVERY_MS) {
+      lastSweep = now();
+      await sweep().catch(() => {});
+    }
+    const byRepo = new Map();
+    const waits = [];
+    for (const item of items) {
+      if (!validItem(item)) continue;
+      const key = keyOf(item);
+      const hit = results.get(key);
+      if (hit) {
+        hit.seen = now();
+        continue;
+      }
+      if (!pending.has(key)) {
+        let resolve;
+        const promise = new Promise((done) => { resolve = done; });
+        pending.set(key, { promise, resolve });
+        if (!byRepo.has(item.repo)) byRepo.set(item.repo, []);
+        byRepo.get(item.repo).push(item);
+      }
+      waits.push(pending.get(key).promise);
+    }
+    for (const [repo, list] of byRepo) workRepo(repo, list);
+    return waits;
+  }
+
+  // The files for each item, in the same order, as the refresh needs them. The whole call waits at most `deadlineMs`,
+  // version check and sweep included; what is still being worked out is null now and is kept for the next refresh.
+  async function filesOf(items) {
+    let timer;
+    const deadline = new Promise((resolve) => { timer = setTimeout(resolve, deadlineMs); });
+    try {
+      const waits = await Promise.race([start(items).catch(() => null), deadline.then(() => null)]);
+      if (waits) await Promise.race([Promise.all(waits), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+    return items.map((item) => (validItem(item) ? results.get(keyOf(item))?.files ?? null : null));
+  }
+
+  // Stops the git processes this service started, and waits until they have stopped.
+  async function close() {
+    closed = true;
+    const live = [...children];
+    for (const [child] of live) child.kill('SIGTERM');
+    await Promise.all(live.map(([, done]) => done));
+    await Promise.all([...pending.values()].map((job) => job.promise));
+    await saving;
+  }
+
+  return { filesOf, sweep, close, stats, running: () => children.size };
+}

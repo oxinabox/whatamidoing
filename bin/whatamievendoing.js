@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { createGithubClient } from '../src/sources/github-client.js';
 import { fetchGithub } from '../src/sources/github.js';
+import { createConflictFiles } from '../src/sources/conflict-files.js';
 import { linearSource } from '../src/linear-source.js';
 import { buildBoard } from '../src/model/board.js';
 import { browserEnv } from '../src/browser.js';
@@ -51,9 +52,12 @@ async function main() {
   const org = process.env.WHATAMIEVENDOING_ORG;
   if (!org) throw new Error('Set WHATAMIEVENDOING_ORG to the GitHub organisation to watch, in the environment or in .env.');
 
-  const { graphql, rest } = createGithubClient({ token: await githubToken(), fetch: globalThis.fetch });
+  const token = await githubToken();
+  const { graphql, rest } = createGithubClient({ token, fetch: globalThis.fetch });
+  // The clones and saved file lists live in data/, which git ignores.
+  const conflictFiles = createConflictFiles({ dataDir: join(root, 'data'), token });
   const store = createStore({
-    loadGithub: () => fetchGithub({ org, graphql, rest }),
+    loadGithub: () => fetchGithub({ org, graphql, rest, conflictFiles }),
     loadLinear,
     build: buildBoard,
     intervalMs: refreshMs,
@@ -71,9 +75,18 @@ async function main() {
     console.log(`Board at ${server.url}. It refreshes every 5 minutes. Press Ctrl+C to stop.`);
     if (!values['no-open']) openBrowser(server.url);
   } catch (error) {
+    await conflictFiles.close();
     await server.close();
     throw error;
   }
+  // Stops the git this board started, so none keeps running after the board has stopped.
+  const stop = async () => {
+    await conflictFiles.close();
+    await server.close();
+    process.exit(0);
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
 }
 
 main().catch((error) => {

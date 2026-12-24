@@ -7,9 +7,8 @@ const MAX_IN_FLIGHT = 8; // GitHub requests at once, all of them: every call of 
 const PUSH_TYPES = new Set(['push', 'force_push']);
 const CI_STATE = { SUCCESS: 'SUCCESS', FAILURE: 'FAILURE', ERROR: 'FAILURE', PENDING: 'PENDING', EXPECTED: 'PENDING' };
 const ITEM_TYPES = 'PULL_REQUEST_REVIEW, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, REVIEW_REQUESTED_EVENT';
-const CONFLICT_FILES = 300; // a PR with more changed files is not worked out: the compare API gives no more than this
-const CONFLICT_LIST = 100; // paths kept per PR: the count still holds the full number
-const CONFLICT_GROUP = 100; // paths per blob request, two aliases each
+const CONFLICT_LIST = 1000; // paths kept per PR: the count still holds the full number
+const TIP_GROUP = 20; // base branches per tips request, one alias each
 const RECHECK = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id mergeable } } }`;
 
 const timeline = (after = '') => `timelineItems(first: 100${after}, itemTypes: [${ITEM_TYPES}]) {
@@ -456,54 +455,43 @@ async function baseBranches(graphql, soft, prs, halt) {
   return found.filter((branch) => branch !== null);
 }
 
-// GitHub says whether a PR conflicts, not which files. The files are worked out: a file the PR changes counts when its
-// blob on the base branch now differs from its blob at the merge base. A file missing on one side is a state of its own,
-// and a rename also checks its old path. Git may still merge some of these by itself, so the text says "changed on both sides".
-const encodeRef = (name) => name.split('/').map(encodeURIComponent).join('/');
-const unknownConflicts = (pr) => ({ base: pr.baseRefName, files: null, count: null });
-// One alias per commit and path, so one request reads a group of paths. A missing file answers null.
-function blobsQuery(repo, exprs) {
-  const [owner, name] = repo.split('/');
-  const fields = exprs.map((expr, i) => `b${i}: object(expression: ${JSON.stringify(expr)}) { oid }`);
-  return `query { repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${fields.join(' ')} } }`;
+// The tip of each base branch, one alias per branch, so one request reads a group of them. The PR's own base commit
+// is not used: GitHub keeps it as the PR was opened, and the merge must be with the branch as it is now.
+function tipsQuery(count) {
+  const vars = [];
+  const fields = [];
+  for (let i = 0; i < count; i += 1) {
+    vars.push(`$o${i}: String!, $n${i}: String!, $q${i}: String!`);
+    fields.push(`tip${i}: repository(owner: $o${i}, name: $n${i}) { ref(qualifiedName: $q${i}) { target { oid } } }`);
+  }
+  return `query(${vars.join(', ')}) { ${fields.join(' ')} }`;
 }
 
-async function conflictFilesOf(graphql, rest, pr, headSha) {
-  const repo = pr.repository.nameWithOwner;
-  const compare = await rest(`/repos/${repo}/compare/${encodeRef(pr.baseRefName)}...${headSha}`, (answer) => answer.data);
-  const mergeBase = compare.merge_base_commit?.sha;
-  const changed = compare.files;
-  if (typeof mergeBase !== 'string' || !Array.isArray(changed) || changed.some((f) => typeof f?.filename !== 'string')) {
-    throw new Error('compare answer not as expected');
+// The current tip of every base branch the conflicting PRs merge into. A branch whose tip cannot be read is null, and
+// its PRs get no files. The request is soft: a failure here leaves the files out, never the refresh.
+async function tipsOf(soft, prs) {
+  const branches = new Map();
+  for (const pr of prs) {
+    const repo = pr.repository.nameWithOwner;
+    branches.set(key(repo, pr.baseRefName), { repo, branch: pr.baseRefName });
   }
-  if (changed.length >= CONFLICT_FILES) return unknownConflicts(pr);
-
-  const paths = [...new Set(changed.flatMap((f) => [f.filename, f.previous_filename].filter((p) => typeof p === 'string')))];
-  const blobs = new Map(); // path -> [blob at the merge base, blob on the base branch now]
-  for (let i = 0; i < paths.length; i += CONFLICT_GROUP) {
-    const group = paths.slice(i, i + CONFLICT_GROUP);
-    const exprs = group.flatMap((path) => [`${mergeBase}:${path}`, `${pr.baseRefName}:${path}`]);
-    const found = await graphql(blobsQuery(repo, exprs), {}, (data) => data.repository);
-    group.forEach((path, j) => blobs.set(path, [found[`b${2 * j}`]?.oid ?? null, found[`b${2 * j + 1}`]?.oid ?? null]));
+  const list = [...branches];
+  const tips = new Map();
+  for (let i = 0; i < list.length; i += TIP_GROUP) {
+    const group = list.slice(i, i + TIP_GROUP);
+    const vars = {};
+    group.forEach(([, { repo, branch }], j) => {
+      const [owner, name] = repo.split('/');
+      Object.assign(vars, { [`o${j}`]: owner, [`n${j}`]: name, [`q${j}`]: `refs/heads/${branch}` });
+    });
+    try {
+      const data = await soft(tipsQuery(group.length), vars);
+      group.forEach(([k], j) => tips.set(k, data[`tip${j}`]?.ref?.target?.oid ?? null));
+    } catch {
+      group.forEach(([k]) => tips.set(k, null));
+    }
   }
-  const changedOnBase = (path) => {
-    const [atBase, now] = blobs.get(path);
-    return atBase !== now;
-  };
-  const kept = changed
-    .filter((f) => [f.filename, f.previous_filename].some((p) => typeof p === 'string' && changedOnBase(p)))
-    .map((f) => f.filename);
-  const names = [...new Set(kept)].sort();
-  return { base: pr.baseRefName, files: names.slice(0, CONFLICT_LIST), count: names.length };
-}
-
-// Never fails the refresh: a PR whose files cannot be worked out keeps its conflict, with files null.
-async function conflictsOf(graphql, rest, pr, headSha) {
-  try {
-    return await conflictFilesOf(graphql, rest, pr, headSha);
-  } catch {
-    return unknownConflicts(pr);
-  }
+  return tips;
 }
 
 // A PR GitHub has not worked out yet is asked once more, in groups. Still unknown, it has no conflicts and no icon.
@@ -523,14 +511,22 @@ async function recheckUnknown(graphql, prs, facts) {
   }));
 }
 
-// The conflicts of the PRs that GitHub says conflict. No such PR means no request here at all.
-async function conflictsFor(graphql, rest, prs, facts) {
-  await recheckUnknown(graphql, prs, facts);
-  await Promise.all(prs
-    .filter((pr) => pr.mergeable === 'CONFLICTING')
-    .map(async (pr) => {
-      pr.conflicts = await conflictsOf(graphql, rest, pr, facts.get(pr).headRefOid);
-    }));
+// The conflicts of the PRs that GitHub says conflict. The files come from git (conflict-files.js), for the base tip
+// and the head commit. No such PR means no request here at all. Files stay null while git works, or when it fails.
+async function conflictsFor(soft, prs, facts, conflictFiles) {
+  await recheckUnknown(soft, prs, facts);
+  const conflicting = prs.filter((pr) => pr.mergeable === 'CONFLICTING');
+  if (conflicting.length === 0) return;
+  const tips = await tipsOf(soft, conflicting);
+  const items = conflicting.map((pr) => {
+    const repo = pr.repository.nameWithOwner;
+    return { repo, number: pr.number, base: pr.baseRefName, baseSha: tips.get(key(repo, pr.baseRefName)), headSha: facts.get(pr).headRefOid };
+  });
+  const files = await conflictFiles.filesOf(items).catch(() => items.map(() => null));
+  conflicting.forEach((pr, i) => {
+    const base = pr.baseRefName;
+    pr.conflicts = files[i] === null ? { base, files: null, count: null } : { base, files: files[i].slice(0, CONFLICT_LIST), count: files[i].length };
+  });
 }
 
 // Every open PR of the org, a page at a time, with what the later steps need. Checks the count first.
@@ -551,12 +547,14 @@ async function listOpenPrs(graphql, org) {
   return { viewer, listed };
 }
 
-export async function fetchGithub({ org, graphql: send, rest: sendRest }) {
+// Without a git service the conflicting PRs keep their conflict with files null.
+const NO_GIT = { filesOf: async (items) => items.map(() => null) };
+
+export async function fetchGithub({ org, graphql: send, rest: sendRest, conflictFiles = NO_GIT }) {
   const { halt, turn } = runner();
   const graphql = (query, variables, read = (data) => data) => turn(() => send(query, variables), read);
   const softGraphql = (query, variables, read = (data) => data) => turn(() => send(query, variables), read, true);
   const rest = (path, read = (answer) => answer) => turn(() => sendRest(path), read);
-  const softRest = (path, read = (answer) => answer) => turn(() => sendRest(path), read, true);
 
   const { viewer, listed } = await listOpenPrs(graphql, org);
 
@@ -574,7 +572,7 @@ export async function fetchGithub({ org, graphql: send, rest: sendRest }) {
   const [prs, pushes, branches] = settled.map((result) => result.value);
   for (const pr of prs) pr.pushes = pushesOf(pr, pushes);
   // Last, after every other request: a failure here only leaves files out, never the refresh.
-  await conflictsFor(softGraphql, softRest, prs, facts);
+  await conflictsFor(softGraphql, prs, facts, conflictFiles);
 
   return {
     fetchedAt: new Date().toISOString(),

@@ -89,7 +89,7 @@ function ciLines(state, checks) {
 
 // The merge conflict tooltip: the files git says conflict, from the base line on. Up to 5 files are listed by path. More
 // than 5 are grouped by folder when they sit in at most 3 folders, else by top-level folder, else only counted. A file
-// list cut short (over 100 files) gives its count alone. Null files (not worked out) or no files leave the base line alone.
+// list cut short (over 1000 files) gives its count alone. Null files (not worked out) or no files leave the base line alone.
 const LIST_FILES = 5;
 const FOLDERS = 3;
 const PATH_MAX = 60;

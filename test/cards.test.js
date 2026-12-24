@@ -621,9 +621,14 @@ test('markup-like names are plain text in the lines, never read as markup', () =
   assert.deepEqual(conflictLines(conflict(evil)), ['Conflicts with main', 'In:', ...evil]);
 });
 
-test('a list cut at 100 files gives the count alone, since the folders of the rest are not known', () => {
-  const hundred = pathsIn('src', 100);
-  assert.deepEqual(conflictLines({ base: 'main', files: hundred, count: 150 }), ['Conflicts with main', '150 files']);
+test('a list cut at 1000 files gives the count alone, since the folders of the rest are not known', () => {
+  const thousand = pathsIn('src', 1000);
+  assert.deepEqual(conflictLines({ base: 'main', files: thousand, count: 1200 }), ['Conflicts with main', '1200 files']);
+});
+
+test('a list of 1000 files or fewer still gets its folder lines, however big', () => {
+  const thousand = pathsIn('src', 1000);
+  assert.deepEqual(conflictLines({ base: 'main', files: thousand, count: 1000 }), ['Conflicts with main', '1000 files:', 'src: 1000 files']);
 });
 
 test('a PR that conflicts shows an alert icon in the failing red, with its tooltip, and its spoken name says so', () => {
