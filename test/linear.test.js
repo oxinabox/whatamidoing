@@ -21,6 +21,22 @@ test('returns the fixture snapshot by value', async () => {
   assert.deepEqual(snapshot, fixture);
 });
 
+test('a label group is null or has a name, and a label with no group field still reads', async () => {
+  const grouped = JSON.parse(JSON.stringify(fixture));
+  grouped.data.issues.nodes[0].labels.nodes.push({ name: 'x', color: '#000000', parent: { name: 'Triage' } });
+  grouped.data.issues.nodes[0].labels.nodes.push({ name: 'y', color: '#000000', parent: null });
+  const path = await writeTemp('groups.json', JSON.stringify(grouped));
+  assert.deepEqual(await readLinear({ path }), grouped);
+});
+
+test('a label group that is not an object throws and says which field', async () => {
+  const broken = JSON.parse(JSON.stringify(fixture));
+  broken.data.issues.nodes[0].labels.nodes.push({ name: 'x', color: '#000000', parent: 'Triage' });
+  const path = await writeTemp('bad-group.json', JSON.stringify(broken));
+  await assert.rejects(readLinear({ path }), (err) => err instanceof Error
+    && err.message.includes(path) && err.message.includes('parent'));
+});
+
 test('a missing file throws an Error that names the file', async () => {
   const path = join(tempDir, 'nope.json');
   await assert.rejects(readLinear({ path }), (err) => err instanceof Error

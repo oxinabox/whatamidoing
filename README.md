@@ -36,6 +36,21 @@ LINEAR_API_KEY=your-read-only-key
 
 `.env` is in `.gitignore`. Never commit the key, and never paste it into an issue.
 
+## Hide labels
+
+`config.json` in the repo root names the Linear labels and label groups that the board leaves off every ticket. The committed file hides the Triage group, so its labels never show:
+
+```json
+{
+  "hiddenLabels": [],
+  "hiddenLabelGroups": ["Triage"]
+}
+```
+
+`hiddenLabels` are single label names. `hiddenLabelGroups` are Linear label group names, and every label in such a group is hidden. Names match whole, ignoring capitals and spaces at the ends. Pull request labels are not affected. A list left out of the file counts as empty. With no file, nothing is hidden. The file is read at start, so restart the board after you change it. A broken file, a list that is not a list of strings, or a key other than these two stops the start, with a message that names the file.
+
+Groups come from Linear. Without `LINEAR_API_KEY` the board reads the saved `data/linear.json`, and a file saved before label groups were read has no group on its labels. Its Triage labels then still show, until you replace the file with a snapshot that includes label groups. To hide them meanwhile, list their names in `hiddenLabels`.
+
 ## Two views
 
 The board has two views, built from the same tickets and PRs.

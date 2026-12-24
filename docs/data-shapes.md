@@ -136,7 +136,7 @@ Issue:
 | `updatedAt` | string | no | |
 | `state` | `{ name, type }` | no | `type` is `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. Any other value is allowed too and counts as unfinished. `completed`, `canceled` and `duplicate` are finished. |
 | `assignee` | `{ id, name, displayName, avatarUrl }` or null | yes | |
-| `labels` | `{ nodes: [{ name, color }] }` | no | |
+| `labels` | `{ nodes: [{ name, color, parent }] }` | no | `parent` is the label's group, `{ name }`, or `null` when it has none. A snapshot saved before groups existed has no `parent` field, which means no group. |
 | `project` | `{ name }` | yes | |
 | `relations` | `{ nodes: [{ type, relatedIssue }] }` | yes | Optional. The board never reads it. |
 | `inverseRelations` | `{ nodes: [{ type, issue }] }` | no | `type` is `blocks` or `related`. A `blocks` entry means `issue` blocks this ticket. |
@@ -210,7 +210,7 @@ Nodes have no bundle field. The `bundles` list says which nodes belong together.
 | `assignee` | string or null | yes | Assignee's name. Null means nobody. A blocker outside the cycle has no `assignee` field at all, because its assignee is not known. |
 | `mine` | bool | no | Assignee is the viewer. In the me view only: always false in the team view. |
 | `priority` | string or null | yes | `priorityLabel`. Null only for a blocker outside the cycle. |
-| `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. |
+| `labels` | array of `{ name, color }` | no | Empty for a blocker outside the cycle. Labels hidden by `config.json` are left out, and no group is kept. |
 | `description` | string or null | yes | Null only for a blocker outside the cycle. |
 
 A ticket that is only a blocker outside the cycle is built from its inverse-relation object, which holds only `identifier`, `title`, `url` and `state`. It has no `assignee` field, its `avatarUrl` and `description` are null, `mine` is false, `priority` is null and `labels` is `[]`.
@@ -385,7 +385,8 @@ Names and arguments only.
 - `src/model/turn.js`: `prTurn(pr)`, returns `{ turn, approved, reviews }`.
 - `src/model/stacks.js`: `findStacks(prs, branches)`, returns the `stack` links between PR and branch ids. Matches within one repository only.
 - `src/model/grouping.js`: `chooseGroup(bundle)`, returns `{ group, subgroup }`, or null. `bundle` is `{ viewer: { id, login }, tickets, prs }`, where each ticket carries `prs` (its open PRs) and each PR carries `turn` and `reviews`. `isFinished(ticket)`, returns whether the ticket is finished. `chooseTeamGroup(bundle)`, the team view's grouping, with the same arguments and return.
-- `src/model/board.js`: `buildBoard({ github, linear, errors, now })`, returns `{ builtAt, sources, views: { me, team } }`. `github` and `linear` are a snapshot or null; for Linear, a snapshot with no `data` gives no nodes. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string.
+- `src/model/board.js`: `buildBoard({ github, linear, errors, now, hidden })`, returns `{ builtAt, sources, views: { me, team } }`. `github` and `linear` are a snapshot or null; for Linear, a snapshot with no `data` gives no nodes. `errors` is `{ github, linear }`, each a string or null. `now` is an ISO string. `hidden` is what `readHidden` returns in `src/hidden-labels.js`: `{ labels, groups }`, two sets of lower-case names, the labels and the label groups to hide. It defaults to nothing hidden, `{ labels: new Set(), groups: new Set() }`. `buildBoard` never changes the snapshots it is given.
+- `src/board-store.js`: `createBoardStore({ root, loadGithub, loadLinear, intervalMs })` reads `config.json` under `root` once and returns the store whose every board hides those labels. The start uses it.
 - `src/server.js`: `startServer({ port, store, webDir })`, serves the files of `webDir`, `GET /api/board` and `POST /api/refresh`. `POST /api/refresh` answers 500 with `{ error }` when the board cannot be built, and `GET /api/board` keeps the last good board. The last good snapshot per source is kept by `createStore` in `src/store.js`.
 
 ## Fixture cases

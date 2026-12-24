@@ -508,6 +508,12 @@ test('empty parts take no space: no description and no labels when there are non
   assert.equal(withClass(render('pr:acme/rocket#101'), 'labels').length, 1);
 });
 
+test('a ticket with every label hidden, so no labels at all, has no labels row and no Labels text', () => {
+  const card = renderCard({ ...byId('ticket:ROCK-101'), labels: [] });
+  assert.equal(withClass(card, 'labels').length, 0);
+  assert.ok(!describedText(card).includes('Labels:'), describedText(card));
+});
+
 test('a hostile ticket shows its text as text, with no links, pictures or markup', () => {
   const node = {
     id: 'ticket:ROCK-999', kind: 'ticket', title: '<img src="x" onerror="alert(1)"><b>bold</b>', url: 'javascript:alert(1)',

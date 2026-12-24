@@ -11,7 +11,7 @@ const BY_STATUS = new Set([401, 403, 429]);
 
 // Nested lists: how many each call asks for, and the fields of each node.
 const NESTED = {
-  labels: { first: 10, fields: 'name color' },
+  labels: { first: 10, fields: 'name color parent { name }' },
   inverseRelations: { first: 20, fields: 'type issue { id identifier title url state { name type } }' },
   attachments: { first: 10, fields: 'sourceType title url' },
 };

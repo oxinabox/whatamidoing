@@ -10,9 +10,8 @@ import { fetchGithub } from '../src/sources/github.js';
 import { createConflictFiles } from '../src/sources/conflict-files.js';
 import { installShutdown } from '../src/shutdown.js';
 import { linearSource } from '../src/linear-source.js';
-import { buildBoard } from '../src/model/board.js';
 import { browserEnv } from '../src/browser.js';
-import { createStore } from '../src/store.js';
+import { createBoardStore } from '../src/board-store.js';
 import { startServer } from '../src/server.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -52,7 +51,6 @@ async function main() {
 
   const org = process.env.WHATAMIEVENDOING_ORG;
   if (!org) throw new Error('Set WHATAMIEVENDOING_ORG to the GitHub organisation to watch, in the environment or in .env.');
-
   const token = await githubToken();
   const { graphql, rest } = createGithubClient({ token, fetch: globalThis.fetch });
   // The clones and saved file lists live in data/, which git ignores.
@@ -67,10 +65,10 @@ async function main() {
       process.exit(0);
     },
   });
-  const store = createStore({
+  const store = await createBoardStore({
+    root,
     loadGithub: () => fetchGithub({ org, graphql, rest, conflictFiles }),
     loadLinear,
-    build: buildBoard,
     intervalMs: refreshMs,
   });
 
