@@ -4,12 +4,12 @@
 // cloud, rows of cards, and how far the other cards move.
 /* global console */
 import assert from 'node:assert/strict';
-import { createLayout, createPositionStore, GROUP_TETHER, NO_TETHER, savedOf } from '../../web/layout.js';
+import { createLayout, createPositionStore, GROUP_TETHER, NO_TETHER, savedOf, signatureOf } from '../../web/layout.js';
 import {
-  bundleLayoutNodes, bundleLinks, bundled, layoutNode, makeBoard, singles, subgroupOf, worstRows, ROWS_MAX,
+  bundleLayoutNodes, bundleLinks, bundled, CARD_WIDTH, layoutNode, makeBoard, singles, subgroupOf, worstRows, ROWS_MAX,
 } from './sweep-board.js';
 import {
-  assertFloatingPlaced, assertSettled, awayOfSaved, CALL_MS, cpuMs, drawnFaults, memoryStorage, mount, newOverlaps, settle,
+  assertFloatingPlaced, assertSettled, awayOfSaved, CALL_MS, cpuMs, drawnFaults, drawnOverlaps, memoryStorage, mount, newOverlaps, settle,
 } from './sweep-helpers.js';
 
 const DRAG = 250; // px each card is dragged, then dropped
@@ -25,8 +25,8 @@ const SHARE_MOVED = 8; // at least SHARE_LIMIT of the drags move no more than th
 const SHARE_LIMIT = 0.985;
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
-function runSeed(env, seed) {
-  const board = bundled(makeBoard(seed));
+function runSeed(env, seed, width) {
+  const board = bundled(makeBoard(seed, width));
   const groups = board.groups;
   const nodes = bundleLayoutNodes(board);
   const layout = createLayout({ reduced: true });
@@ -70,7 +70,7 @@ function runSeed(env, seed) {
   // Save to the real store, then show the board through the canvas: the same cards at the same places, nothing moves.
   const storage = memoryStorage();
   const store = createPositionStore(storage);
-  store.save({ view: { x: 0, y: 0, k: 1 }, nodes: savedOf(nodes, new Set(layout.away())) });
+  store.save({ view: { x: 0, y: 0, k: 1 }, board: signatureOf(nodes), nodes: savedOf(nodes, new Set(layout.away())) }); // as the page saves a drop
   const reload = mount(env, storage, board);
   const same = (at) => nodes.every((n) => Math.abs(at.get(n.id).x - n.x) < 0.01 && Math.abs(at.get(n.id).y - n.y) < 0.01);
   assert.ok(same(reload.at), `seed ${seed}: a card moved on reload`);
@@ -80,7 +80,7 @@ function runSeed(env, seed) {
   const added = [
     { repo: 'acme/rocket', group: 'my-in-progress' }, { repo: 'acme/brand-new', group: 'could-review' }, { repo: 'acme/orbit', group: 'could-pick-up' },
   ].map((v, k) => ({
-    id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: subgroupOf(v.group, v.repo, k), width: 240, height: 130,
+    id: `new${k}`, kind: 'pr', title: `new ${k}`, url: `https://example.test/new${k}`, group: v.group, subgroup: subgroupOf(v.group, v.repo, k), width, height: 130,
   }));
   const grownNodes = [...board.nodes, ...added];
   const grownBundles = [...board.bundles, ...singles(added)];
@@ -128,6 +128,35 @@ function runSeed(env, seed) {
     const tethers = new Map(before.map((n) => [n.id, n.tether]));
     for (const n of afterG) if (tethers.has(n.id)) assert.equal(n.tether, tethers.get(n.id), `seed ${seed}: ${n.id} changed its tether on a refresh`);
     before = afterG;
+  });
+
+  // Then one-card bundles in a cloud with several subgroups grow into two columns, one refresh at a time: a PR goes in the
+  // same subgroup beside its ticket, and the drawn outlines must be clear after each refresh.
+  const groupOfNode = new Map(shown.nodes.map((n) => [n.id, n.group]));
+  const subsOf = (gid) => new Set(shown.nodes.filter((n) => n.group === gid && n.subgroup != null).map((n) => n.subgroup));
+  const lone = shown.bundles.filter((b) => b.tickets.length + b.prs.length === 1
+    && subsOf(groupOfNode.get(b.tickets[0] ?? b.prs[0])).size >= 2);
+  assert.ok(lone.length > 0, `seed ${seed}: a one-card bundle in a cloud with several subgroups to grow`);
+  lone.slice(0, 3).forEach((b, k) => {
+    const host = shown.nodes.find((n) => n.id === (b.tickets[0] ?? b.prs[0]));
+    const ticketHost = b.tickets.length === 1; // the card that grows gets a card of the other kind beside it
+    const kind = ticketHost ? 'pr' : 'ticket';
+    // One, three and then five cards of the other kind, so the later two make tall two-column bundles.
+    const beside = Array.from({ length: 2 * k + 1 }, (_, i) => ({
+      id: `w${k}_${i}`, kind, title: `widened ${k}-${i}`, url: `https://example.test/w${k}_${i}`, group: host.group, subgroup: host.subgroup, width, height: kind === 'pr' ? 144 : 120,
+    }));
+    const ids = beside.map((c) => c.id);
+    const grown = ticketHost ? { ...b, prs: ids } : { ...b, tickets: ids };
+    shown = { ...shown, nodes: [...shown.nodes, ...beside], bundles: shown.bundles.map((x) => (x === b ? grown : x)) };
+    const mountedW = mount(env, storage, shown);
+    const storedW = store.load().nodes;
+    const afterW = bundleLayoutNodes(shown).map((n) => {
+      const at = mountedW.at.get(n.id);
+      return { ...n, x: at.x, y: at.y, tether: storedW[n.id][3] };
+    });
+    assertSettled(afterW, groups, layout.away(), `seed ${seed} after ${b.id} grew into two columns`);
+    assert.deepEqual([...drawnOverlaps(afterW, groups, new Set(layout.away()))], [], `seed ${seed} after ${b.id} grew into two columns: drawn outlines cross`);
+    before = afterW;
   });
 
   // Then a refresh that moves three bundles to another group: each joins its new cloud, with no arm, and no overlap is new.
@@ -211,9 +240,9 @@ function runSeed(env, seed) {
   return stats;
 }
 
-export function runAndCheck(env, seeds) {
+export function runAndCheck(env, seeds, width = CARD_WIDTH) {
   const t0 = cpuMs();
-  const all = seeds.map((s) => runSeed(env, s));
+  const all = seeds.map((s) => runSeed(env, s, width));
   const total = cpuMs() - t0;
   const moved = all.flatMap((s) => s.dragMoved);
   const avg = moved.reduce((a, b) => a + b, 0) / moved.length;

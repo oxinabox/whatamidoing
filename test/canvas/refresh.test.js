@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { installDom, FakeEvent } from './fake-dom.js';
 import { createCanvas } from '../../web/canvas.js';
 import { GROUP_TETHER, NO_TETHER } from '../../web/layout.js';
-import { floatingInClouds, makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
-import { awayOfSaved, drawnFaults, drawnOverlaps, memoryStorage, newOverlaps } from './sweep-helpers.js';
-import { crossingPairs } from './outlines.js';
+import { bundleLayoutNodes, floatingInClouds, makeBoard, mulberry32, overlappingPairs, singles, subgroupOf } from './sweep-board.js';
+import { awayOfSaved, drawnFaults, drawnOverlaps, memoryStorage, mount, newOverlaps } from './sweep-helpers.js';
+import { createBlobs } from '../../web/blobs.js';
+import { crossingPairs, drawnPaths, pathCrossings } from './outlines.js';
 
 const env = installDom();
 const KEY = 'whatamievendoing.canvas.3';
@@ -27,7 +28,7 @@ const whole = (places, board) => Object.fromEntries(Object.entries(places).map((
 }));
 // Records with their away flag: true for the homes in `away`, as a save has them.
 const flagged = (records, away = []) => Object.fromEntries(Object.entries(records).map(([id, r]) => [id, Array.isArray(r) && r.length === 7 ? [...r, away.includes(r[4])] : r]));
-function open(board, places = null, storage = memoryStorage(), { run = true, away = [] } = {}) {
+function open(board, places = null, storage = memoryStorage(), { run = true, away = [], draw = false } = {}) {
   if (places) storage.setItem(KEY, JSON.stringify({ view: { x: 0, y: 0, k: 1 }, nodes: flagged(whole(places, board), away) }));
   const root = env.newRoot();
   const canvas = createCanvas({
@@ -40,7 +41,7 @@ function open(board, places = null, storage = memoryStorage(), { run = true, awa
       return el;
     },
     createLinks: () => ({ update() {} }),
-    createBlobs: () => ({ update() {} }),
+    createBlobs: draw ? createBlobs : () => ({ update() {} }),
     storage,
     reduced: true,
   });
@@ -275,6 +276,15 @@ test('a source that fails and answers again in one session puts its cards back w
   view.show(failing(TICKETS.filter((n) => n.id === 'pr:x')));
   view.show(good(TICKETS));
   assert.deepEqual(view.at(), before);
+});
+
+// Three pinned cards, and a board on which Linear has failed and lacks the third: its place is kept, so it is not gone.
+const THREE = [card('a', 'my-in-review', 120, { subgroup: 'Not started' }), card('b', 'my-in-review', 120, { subgroup: 'In progress' }), card('c', 'could-pick-up')];
+test('reopening a board whose source failed moves nothing, though a card of it is missing', () => {
+  const storage = memoryStorage();
+  open(good(THREE), { a: [0, 0, true, 0], b: [315, 0, true, 0], c: [1500, 0, true, 0] }, storage);
+  const reopened = open(failing(THREE.filter((n) => n.id !== 'c')), null, storage);
+  assert.deepEqual(reopened.at(), { a: [0, 0], b: [315, 0] });
 });
 
 test('a good answer without a card forgets its place', () => {
@@ -863,4 +873,154 @@ test('codex 8: a bundle shown in an older board\'s subgroup comes back to its ow
   assert.deepEqual(crossingPairs(view.nodes(), groups, new Set(), 1), [], 'no crossing of In progress and Not started');
   assert.deepEqual(overlapping(view), []);
   assert.ok(distance(view.at()['ticket:A-1'], view.at()['ticket:X-4']) < 600, `A is by X, at ${view.at()['ticket:A-1']}`);
+});
+
+// Codex's rounds 14 and 15. A source fails and a bundle goes missing, its place kept. The person drags another bundle up to
+// a third one. The same board shown again moves nothing, live or reopened, whatever records are kept.
+const dragTo = (view, id, x, y) => drag(view, id, x - view.at()[id][0], y - view.at()[id][1]);
+const under = (id, subgroup) => card(id, 'my-in-review', 120, { subgroup });
+const KEPT = {
+  'codex 14.1: the missing card has a group of its own': {
+    nodes: [card('a', 'my-in-review'), card('gone', 'my-other-prs'), card('b', 'could-pick-up')], places: { a: [0, 0], b: [400, 0], gone: [1500, 0] }, to: 315,
+  },
+  'codex 15.3: the missing card belongs to a subgroup that stays': {
+    nodes: [under('a', 'Not started'), under('gone', 'Not started'), under('b', 'In progress')], places: { a: [0, 0], gone: [-400, 0], b: [400, 0] }, to: 315,
+  },
+};
+for (const [label, { nodes, places, to }] of Object.entries(KEPT)) {
+  test(`${label}: the same board again moves nothing`, () => {
+    const storage = memoryStorage();
+    const pinned = Object.fromEntries(Object.entries(places).map(([id, [x, y]]) => [id, [x, y, true, 0]]));
+    const view = open(good(nodes), pinned, storage);
+    const down = failing(nodes.filter((n) => n.id !== 'gone'));
+    view.show(down);
+    dragTo(view, 'b', to, 0);
+    const dropped = view.at();
+    view.show(down);
+    assert.deepEqual(view.at(), dropped, 'live');
+    assert.deepEqual(open(down, null, storage).at(), dropped, 'reopened');
+    assert.ok(saved(storage).nodes.gone, 'its place is kept');
+  });
+}
+
+// Codex 15.4: the drop makes a crossing while the card is missing. The answer that confirms it is gone shows the same board,
+// so the crossing stays until the board differs: drops stop making crossings elsewhere.
+test('a crossing a drop made while a source was down stays while the board stays the same, and goes when it differs', () => {
+  const nodes = [under('a', 'Not started'), card('gone', 'my-other-prs'), under('b', 'In progress'), card('far', 'could-pick-up')];
+  const storage = memoryStorage();
+  const view = open(good(nodes), { a: [0, 0, true, 0], gone: [1500, 0, true, 0], b: [400, 0, true, 0], far: [-1500, 0, true, 0] }, storage);
+  const without = nodes.filter((n) => n.id !== 'gone');
+  view.show(failing(without));
+  dragTo(view, 'b', 280, 0);
+  const dropped = view.at();
+  assert.equal(crossing(view).length, 1, 'the drop left the two subgroups crossing');
+  view.show(good(without));
+  assert.deepEqual(view.at(), dropped, 'recovered without it: the board on the screen did not change');
+  assert.equal(saved(storage).nodes.gone, undefined, 'its place is forgotten');
+  assert.deepEqual(open(good(without), null, storage).at(), dropped, 'and reopened');
+  view.show(good(change(without, 'far', { height: 170 })));
+  assert.deepEqual(crossing(view), [], 'a changed board is settled');
+});
+
+test('a source that fails, answers and fails again: each new board is settled, and each reopen moves nothing', () => {
+  const nodes = [under('a', 'Not started'), card('gone', 'my-other-prs', 200), under('b', 'In progress')];
+  const storage = memoryStorage();
+  const view = open(good(nodes), { a: [0, 0, false, 0], gone: [900, 0, false, 0], b: [500, 0, false, 0] }, storage);
+  const down = failing(nodes.filter((n) => n.id !== 'gone'));
+  const check = (board, label) => {
+    view.show(board);
+    assert.deepEqual(overlapping(view), [], `${label}: cards overlap`);
+    assert.deepEqual(crossing(view), [], `${label}: clouds cross`);
+    assert.deepEqual(open(board, null, storage).at(), view.at(), `${label}: a reopen moves cards`);
+  };
+  check(down, 'failed');
+  dragTo(view, 'b', 900, 0); // onto the missing card's kept place
+  check(good(nodes), 'answered again');
+  check(down, 'failed again');
+  check(good(nodes), 'and answered');
+});
+
+// Codex's round 16. A tab may only leave a board signature that belongs to the places it writes.
+const TODOS = [card('a', 'could-pick-up', 120, { kind: 'ticket' }), card('b', 'could-pick-up', 120, { kind: 'ticket' })];
+const TODOS_AT = { a: [0, 0, true, 0], b: [600, 0, true, 0] };
+const overlapsOf = (board, storage) => {
+  const shown = mount(env, storage, board);
+  return [...drawnOverlaps(bundleLayoutNodes(board).map((n) => ({ ...n, ...shown.at.get(n.id) })), board.groups, new Set())];
+};
+test('codex 16.1: a tab with an older board drags, and the newer board opens with nothing overlapping', () => {
+  const storage = memoryStorage();
+  const older = open(boardOf(TODOS), TODOS_AT, storage);
+  const tab = open(boardOf(TODOS), null, storage);
+  const pr = card('p', 'could-pick-up', 144);
+  const newer = builtAt(3, { ...boardOf([...TODOS, pr]), bundles: [{ id: 'a', tickets: ['a'], prs: ['p'] }, ...singles([TODOS[1]])] });
+  tab.canvas.show(newer);
+  env.runFrames();
+  dragTo(older, 'b', 300, 0);
+  assert.deepEqual(overlapsOf(newer, storage), []);
+});
+
+test('two tabs on one board, each dragging without having seen the other: the next opening has nothing overlapping', () => {
+  const storage = memoryStorage();
+  const one = open(boardOf(TODOS), TODOS_AT, storage);
+  const two = open(boardOf(TODOS), null, storage);
+  dragTo(one, 'a', 1200, 0);
+  dragTo(two, 'b', 1200, 0);
+  assert.deepEqual(overlapsOf(boardOf(TODOS), storage), []);
+});
+
+test('a drag keeps the board signature, in one tab and in a tab with an older copy of the same board', () => {
+  const storage = memoryStorage();
+  open(builtAt(3, boardOf(TODOS)), TODOS_AT, storage);
+  const signature = saved(storage).board;
+  assert.ok(signature);
+  const older = open(builtAt(1, boardOf(TODOS)), null, storage);
+  dragTo(older, 'b', 900, 0);
+  assert.equal(saved(storage).board, signature);
+});
+
+// Codex 16.2: a cloud keeps its scallop counts while it is dragged, and nothing else. A refresh draws what the layout worked
+// out, as a new opening does. Two tickets with two draft PRs each, 492 px wide; the first was 340 px tall and is now 310.
+test('codex 16.2: after a refresh the clouds drawn do not cross, though one was drawn taller before', () => {
+  const groups = [{ id: 'my-in-progress', title: 'A' }, { id: 'could-pick-up', title: 'B' }, { id: 'my-done', title: 'C' }];
+  const two = (id, group, height) => [card(id, group, 120), card(`${id}1`, group, Math.floor(height / 2)), card(`${id}2`, group, Math.ceil(height / 2))];
+  const board = (a, c) => {
+    const third = card('c', 'my-done', c);
+    const bundles = [...['a', 'b'].map((id) => ({ id, tickets: [id], prs: [`${id}1`, `${id}2`] })), ...singles([third])];
+    return { ...boardOf([], groups), nodes: [...two('a', 'my-in-progress', a), ...two('b', 'could-pick-up', 295), third], bundles };
+  };
+  const at = (storage, id) => saved(storage).nodes[id].slice(0, 2);
+  const storage = memoryStorage();
+  const view = open(board(325, 120), { a: [0, 0, true, 0], b: [1500, 0, true, 0], c: [-1500, 0, true, 0] }, storage, { draw: true });
+  view.show(board(295, 120));
+  assert.deepEqual([saved(storage).nodes.a[5], saved(storage).nodes.a[6]], [492, 310]);
+  const other = open(board(295, 120), null, storage);
+  const [x, y] = at(storage, 'b');
+  drag(other, 'b', 45 - x, 560 - y);
+  view.show(board(295, 170));
+  assert.deepEqual([at(storage, 'a'), at(storage, 'b')], [[0, 0], [45, 560]], 'the two are clear, so neither moves');
+  assert.equal(drawnPaths(view.root).length, 3);
+  assert.deepEqual(pathCrossings(drawnPaths(view.root)), []);
+});
+
+// The kept count is what stops a drag from flickering: a scallop's edge that goes back and forth over the length where the
+// count would round the other way stays as it is, until the drop.
+test('a drag keeps each cloud\'s scallops while its edge wavers, and the drop draws what a new opening draws', () => {
+  const nodes = [card('a', 'my-in-review'), card('b', 'my-in-review')];
+  const storage = memoryStorage();
+  const view = open(boardOf(nodes), { a: [0, 0, true, 0], b: [372, 0, true, 0] }, storage, { draw: true });
+  const pieces = () => drawnPaths(view.root)[0].d.split(' C').length;
+  const card1 = cardIn(view.slot('b'));
+  const at = (x) => ({ pointerId: 1, button: 0, clientX: x, clientY: 300, target: card1 });
+  view.root.dispatchEvent(new FakeEvent('pointerdown', at(400)));
+  const seen = [];
+  for (const dx of [8, 1, 8, 1, 8, 1, 8]) {
+    env.window.dispatchEvent(new FakeEvent('pointermove', at(400 + dx)));
+    env.runFrames();
+    seen.push(pieces());
+  }
+  env.window.dispatchEvent(new FakeEvent('pointerup', at(408)));
+  env.runFrames();
+  assert.equal(new Set(seen).size, 1, `the outline flickered: ${seen}`);
+  const fresh = open(boardOf(nodes), null, storage, { draw: true });
+  assert.deepEqual(drawnPaths(view.root), drawnPaths(fresh.root));
 });

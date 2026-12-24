@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { blobsFor } from '../../web/layout.js';
 import { createCanvas } from '../../web/canvas.js';
 import { insidePolygon } from '../../web/blobs.js';
-import { crossingPairs, realOutlines } from './outlines.js';
+import { crossingPairs, curveOf, realOutlines } from './outlines.js';
 import { cloudlessGroups, floatingInClouds, overlappingPairs } from './sweep-board.js';
 
 export const LAYOUT_MS = 4; // the canvas gives the layout this much of each frame
@@ -80,7 +80,7 @@ export function drawnFaults(nodes, groups, awayIds) {
   const away = new Set(awayIds);
   const blobs = blobsFor(nodes, groups, away);
   const outlines = realOutlines(nodes, groups, away);
-  const polyOf = new Map(outlines.map((o) => [o.id, o.poly]));
+  const polyOf = new Map(outlines.map((o) => [o.id, curveOf(o).poly]));
   const inside = (p, id) => {
     const poly = polyOf.get(id);
     if (!poly) return false;
@@ -163,7 +163,12 @@ export function drawnOverlaps(nodes, groups, away = new Set()) {
   const out = new Set([...overlappingPairs(nodes), ...crossingPairs(nodes, groups, away, 1)]);
   const clouds = realOutlines(nodes, groups, away);
   for (const n of nodes.filter((m) => m.group == null)) {
-    for (const c of clouds) if (coversRect(c.poly, n)) out.add(`${n.id}>${c.id}`);
+    const x0 = n.x - n.width / 2, y0 = n.y - n.height / 2;
+    // A cloud whose box is further than 10 px from the card cannot reach it: its curve is only looked at when it could.
+    for (const c of clouds) {
+      const near = c.box.x0 - 10 <= x0 + n.width && x0 <= c.box.x1 + 10 && c.box.y0 - 10 <= y0 + n.height && y0 <= c.box.y1 + 10;
+      if (near && coversRect(curveOf(c).poly, n)) out.add(`${n.id}>${c.id}`);
+    }
   }
   return out;
 }
@@ -190,10 +195,10 @@ export function newOverlaps(before, after, groups, awayBefore = new Set(), awayA
     return !b || !a || Math.abs(a.x - b.x) > 0.01 || Math.abs(a.y - b.y) > 0.01 || a.width !== b.width || a.height !== b.height
       || a.group !== b.group || (a.subgroup ?? null) !== (b.subgroup ?? null);
   };
-  const shape = (outlines) => new Map(outlines.map((c) => [c.id, JSON.stringify(c.poly.map(([x, y]) => [Math.round(x * 100), Math.round(y * 100)]))]));
+  const shape = (outlines) => new Map(outlines.map((c) => [c.id, JSON.stringify(curveOf(c).poly.map(([x, y]) => [Math.round(x * 100), Math.round(y * 100)]))]));
   const beforeOutlines = realOutlines(before, groups, awayBefore);
   const beforeOutline = shape(beforeOutlines);
-  const beforeClouds = new Map(beforeOutlines.map((c) => [c.id, c.poly]));
+  const beforeClouds = new Map(beforeOutlines.map((c) => [c.id, curveOf(c).poly]));
   const afterOutlines = realOutlines(after, groups, awayAfter);
   const afterOutline = shape(afterOutlines);
   const groupOf = new Map(afterOutlines.map((c) => [c.id, c.parent ?? c.id]));
