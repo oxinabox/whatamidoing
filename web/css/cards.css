@@ -114,12 +114,15 @@
   white-space: nowrap;
 }
 
-/* Ticket cards' first row only (PR cards keep theirs): the gaps, the pills' side padding and the id are as tight as the
-   row needs for a 9-character id, "In Progress" and a one-digit badge on a 240 px card. */
+/* Ticket cards' first row only (PR cards keep theirs): the gaps, the pills' side padding, the TICKET letter spacing, and
+   the id and status font size are as tight as the row needs for a 9-character id, "In Progress" and a one-digit badge
+   on a 240 px card. */
 .card[data-kind="ticket"] .card-head { column-gap: 4px; }
 .card[data-kind="ticket"] .kind,
 .card[data-kind="ticket"] .status { padding: 0 3px; }
-.card[data-kind="ticket"] .keep { font-size: 10.5px; }
+.card[data-kind="ticket"] .kind { letter-spacing: 0; }
+.card[data-kind="ticket"] .keep,
+.card[data-kind="ticket"] .status { font-size: 10.5px; }
 
 .card-turn { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; line-height: 1.2; }
 .card-turn .icon { width: 18px; height: 18px; }
