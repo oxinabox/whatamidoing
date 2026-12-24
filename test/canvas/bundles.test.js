@@ -378,10 +378,10 @@ test('a focused link stop keeps the focus when its card moves to another bundle 
 
 test("the team view saves its places under its own key, and the me view's key is left alone", () => {
   const storage = memoryStorage();
-  const team = open(storage, { storageKey: 'whatamievendoing.canvas.3.team' });
+  const team = open(storage, { storageKey: 'whatamievendoing.canvas.4.team' });
   team.show(boardOf([card('T1', 'ticket'), card('P1', 'pr')], [{ id: 'T1', tickets: ['T1'], prs: ['P1'] }]));
   dragCard(team.root, cardEl(bundleOf(team.cards, 'T1'), 'P1'), 80, 40);
   env.runFrames();
   assert.equal(storage.getItem(KEY), null, 'nothing under the me key');
-  assert.deepEqual(Object.keys(JSON.parse(storage.getItem('whatamievendoing.canvas.3.team')).nodes), ['T1']);
+  assert.deepEqual(Object.keys(JSON.parse(storage.getItem('whatamievendoing.canvas.4.team')).nodes), ['T1']);
 });

@@ -14,6 +14,6 @@ test('the address picks the view: /?view=team is Team, and anything else is Me',
 });
 
 test('Me keeps its saved positions and its centre group; Team has its own key and its own centre', () => {
-  assert.deepEqual(VIEWS.me, { centre: 'my-in-progress', storageKey: 'whatamievendoing.canvas.3' });
-  assert.deepEqual(VIEWS.team, { centre: 'team-in-progress', storageKey: 'whatamievendoing.canvas.3.team' });
+  assert.deepEqual(VIEWS.me, { centre: 'my-in-progress', storageKey: 'whatamievendoing.canvas.4' });
+  assert.deepEqual(VIEWS.team, { centre: 'team-in-progress', storageKey: 'whatamievendoing.canvas.4.team' });
 });

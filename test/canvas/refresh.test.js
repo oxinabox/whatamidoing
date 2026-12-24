@@ -800,7 +800,7 @@ test('a board saved with the old In progress subgroups opens clean: every card d
 
 // The same for Team: its saved places are under their own key, and its old subgroups are gone the same way.
 test('a Team board saved with the old In progress subgroups opens clean under its own key: four places kept, none overlapping, no subgroup kept', () => {
-  const TEAM_KEY = 'whatamievendoing.canvas.3.team';
+  const TEAM_KEY = 'whatamievendoing.canvas.4.team';
   const g = 'team-in-progress';
   const groups = [{ id: g, title: 'In progress' }];
   const ticket = (id) => card(id, g, 120, { kind: 'ticket', subgroup: null });
