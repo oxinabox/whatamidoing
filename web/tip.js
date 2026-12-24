@@ -3,7 +3,7 @@
 // can cover it, and it keeps its size at every zoom. It opens over an icon that carries lines (its data-tip attribute,
 // a JSON list), is placed once when the pointer enters the icon, and closes when the pointer leaves it or canvas.js
 // closes it. It never takes the pointer, and it stays shut from a press until the button is released.
-const ICON = '.state, .reviewer, .comments';
+const ICON = '.state, .reviewer, .comments, .points';
 const GAP = 6, PAD = 8; // px between the icon and the tooltip, and the least the tooltip keeps from the window's edge
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const linesOf = (icon) => JSON.parse(icon.getAttribute('data-tip') ?? '[]');
